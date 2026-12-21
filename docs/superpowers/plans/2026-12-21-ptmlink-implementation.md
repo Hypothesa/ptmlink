@@ -58,7 +58,7 @@ rebased onto `main`). The owner reviews, merges and tags; the agent never pushes
 - [x] **1.3 Compact cache**: convert to `f32` position-major, kinase-contiguous arrays and sorted reference scores;
   store under the cache dir keyed by the source sha256 with a small header (format version, shapes, sha256); load
   with a check. Test round trip and invalidation.
-- [ ] **1.4 `fetch`**: PyPI JSON API → sdist URL and sha256 for the requested version (default 1.8.0), stream
+- [x] **1.4 `fetch`**: PyPI JSON API → sdist URL and sha256 for the requested version (default 1.8.0), stream
   download with progress, verify sha256, extract `databases/` only, write `provenance.json`. `--from-installed`.
   Network code only in `src/fetch.rs`; unit tests use a local HTTP stub or a file URL; a `#[ignore]` live test.
 

@@ -7,6 +7,8 @@
 //! each user fetches it (CC BY-NC-SA 3.0).
 
 pub mod data;
+#[cfg(feature = "fetch")]
+pub mod fetch;
 
 /// Version of this crate, from `Cargo.toml`.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

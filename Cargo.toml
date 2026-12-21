@@ -19,7 +19,10 @@ default-members = [".", "ptmlink-py"]
 [features]
 default = ["parquet"]
 # Command-line binary `ptmlink`.
-cli = []
+cli = ["fetch"]
+# Download the Kinase Library sdist from PyPI (blocking HTTPS client, rustls). The only code that uses the network is
+# `src/fetch.rs`. Off in a bare library build (`default-features = false`); the CLI and the Python bindings enable it.
+fetch = ["dep:ureq", "dep:flate2", "dep:tar", "dep:serde_json"]
 # Read and write .parquet files.
 parquet = ["dep:parquet", "dep:arrow-array", "dep:arrow-schema"]
 
@@ -34,6 +37,10 @@ parquet = { version = "59.3.3", default-features = false, features = ["arrow", "
 arrow-array = { version = "59.3.3", optional = true }
 arrow-schema = { version = "59.3.3", optional = true }
 sha2 = "0.11.0"
+ureq = { version = "3.6.0", default-features = false, features = ["rustls"], optional = true }
+flate2 = { version = "1.1.11", optional = true }
+tar = { version = "0.4.47", optional = true }
+serde_json = { version = "1.0.157", optional = true }
 
 [dev-dependencies]
 tempfile = "3.27.0"
