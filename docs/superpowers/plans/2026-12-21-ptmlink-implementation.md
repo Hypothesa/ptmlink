@@ -48,7 +48,7 @@ rebased onto `main`). The owner reviews, merges and tags; the agent never pushes
 
 ## Phase 1: Kinase Library data
 
-- [ ] **1.1 Fake library fixture.** `tests/fixtures/fake_kl/` in the sdist's layout with 3 invented Ser/Thr and 2
+- [x] **1.1 Fake library fixture.** `tests/fixtures/fake_kl/` in the sdist's layout with 3 invented Ser/Thr and 2
   invented Tyr matrices (random values, seeded generator script `tests/fixtures/make_fake_kl.py` committed), an
   invented `st_favorability.tsv`, `kinome_information.tsv` with invented names and real-looking but fake accessions
   (`Q0FAK1` …), and small scored-reference parquet files. README row: invented. All later unit tests use it.
