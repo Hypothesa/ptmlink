@@ -1,0 +1,33 @@
+[package]
+name = "ptmlink"
+version = "0.1.0"
+edition = "2024"
+# Lowest version that edition 2024 allows (1.85); see CONTRIBUTING.md.
+rust-version = "1.85"
+license = "BSD-3-Clause"
+authors = ["Abhinav Mishra"]
+description = "Link each PTM site to the enzymes likely to modify it: motif scores, network context, calibrated probability"
+repository = "https://github.com/bibymaths/ptmlink"
+readme = "README.md"
+keywords = ["proteomics", "ptm", "kinase", "phosphoproteomics", "motif"]
+categories = ["science", "command-line-utilities"]
+
+[workspace]
+members = [".", "ptmlink-py"]
+default-members = ["."]
+
+[features]
+default = ["parquet"]
+# Command-line binary `ptmlink`.
+cli = []
+# Read and write .parquet files.
+parquet = []
+
+[[bin]]
+name = "ptmlink"
+path = "src/bin/ptmlink/main.rs"
+required-features = ["cli"]
+
+[profile.release]
+codegen-units = 1
+lto = "thin"

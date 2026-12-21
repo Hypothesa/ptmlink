@@ -29,8 +29,11 @@ cargo deny check
 python3 tools/check_public_safe.py
 ```
 
-The minimum supported Rust version is set in `Cargo.toml`; the reason for it is written here once the first
-dependencies are chosen.
+The minimum supported Rust version (MSRV) is 1.85, set as `rust-version` in `Cargo.toml`. It is the lowest version
+that edition 2024 allows. The only dependency so far, `pyo3` 0.30.1 (Python bindings), declares 1.85 in its own
+manifest (checked with `cargo info pyo3` on 2026-12-21), so it does not raise it. Verified with
+`cargo +1.85 check --locked --all-targets --all-features -p ptmlink` and `cargo +1.85 check --locked -p ptmlink-py`.
+The reason is extended here whenever a dependency raises the minimum; CI will check the MSRV build once it exists.
 
 ## Pull requests
 

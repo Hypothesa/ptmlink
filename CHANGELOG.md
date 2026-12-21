@@ -9,3 +9,4 @@ All notable changes to this project are documented here. The format follows
 ### Added
 
 - Design, implementation plan, contribution and community files.
+- Cargo workspace: library crate `ptmlink` (features `cli`, `parquet`) and PyO3 bindings `ptmlink-py` (abi3-py311); MSRV 1.85.

@@ -1,0 +1,10 @@
+//! # ptmlink
+//!
+//! Link each PTM site to the enzymes likely to modify it: Kinase Library motif scores (v0.1), then network context,
+//! an expression gate and a calibrated probability (v0.2).
+//!
+//! The design is in `docs/superpowers/specs/2026-12-21-ptmlink-design.md`. This crate bundles no Kinase Library data;
+//! each user fetches it (CC BY-NC-SA 3.0).
+
+/// Version of this crate, from `Cargo.toml`.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");

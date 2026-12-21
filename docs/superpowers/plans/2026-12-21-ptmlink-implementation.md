@@ -25,7 +25,7 @@ rebased onto `main`). The owner reviews, merges and tags; the agent never pushes
 
 ## Phase 0: scaffold
 
-- [ ] **0.1 Workspace.** `Cargo.toml` workspace with members `.` (crate `ptmlink`, lib + bin `ptmlink` behind feature
+- [x] **0.1 Workspace.** `Cargo.toml` workspace with members `.` (crate `ptmlink`, lib + bin `ptmlink` behind feature
   `cli`) and `ptmlink-py` (cdylib, PyO3, `abi3-py311`). Edition 2024; set `rust-version` to the lowest version the
   chosen dependencies allow and state why in CONTRIBUTING (as ptmcurve does). Features: `default = ["parquet"]`,
   `cli`, `parquet`. `[profile.release] codegen-units = 1, lto = "thin"`. Empty `src/lib.rs` with crate docs; a
