@@ -385,6 +385,10 @@ impl Cols {
         }
     }
 
+    fn has_identity_columns(&self) -> bool {
+        self.uniprot.is_some() && self.residue.is_some() && self.position.is_some()
+    }
+
     fn shape(&self) -> Option<Shape> {
         if self.kind.is_some() && self.id.is_some() && self.uniprot.is_some() {
             Some(Shape::Entities)
@@ -486,6 +490,20 @@ fn identity_from_columns(
     SiteId::new(acc, residue, position, ptm).map_err(id_refusal)
 }
 
+/// An id cell next to identity columns must be the id of those columns.
+fn check_given_id(column: Option<usize>, cells: &[String], id: &SiteId) -> Result<(), Refusal> {
+    if let Some(text) = cell(cells, column) {
+        let parsed = SiteId::parse(text.trim()).map_err(id_refusal)?;
+        if &parsed != id {
+            return Err((
+                "id_columns_disagree",
+                format!("id '{text}' is not the id of the row's own columns ({id})"),
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn identity_from_id(text: &str, rec: &mut SiteRecord) -> Result<SiteId, Refusal> {
     let id = SiteId::parse(text.trim()).map_err(id_refusal)?;
     rec.uniprot = Some(id.accession().clone());
@@ -548,21 +566,21 @@ fn fill(
             } else {
                 cols.site_id
             };
-            if let Some(text) = cell(cells, given) {
-                let parsed = SiteId::parse(text.trim()).map_err(id_refusal)?;
-                if parsed != id {
-                    return Err((
-                        "id_columns_disagree",
-                        format!("id '{text}' is not the id of the row's own columns ({id})"),
-                    ));
-                }
-            }
+            check_given_id(given, cells, &id)?;
             Some(id)
         }
         Shape::SiteId => Some(identity_from_id(
             cell(cells, cols.site_id).unwrap_or(""),
             rec,
         )?),
+        // `window` with identity columns: the columns are the identity (and a `site_id` column is compared with
+        // them), so the window is checked against the sequence like any other. Spec 6 names only `window` plus an
+        // optional `site_id`; this is the stated precedence for the combination (phase 2 review I2).
+        Shape::Window if cols.has_identity_columns() => {
+            let id = identity_from_columns(cols, cells, rec)?;
+            check_given_id(cols.site_id, cells, &id)?;
+            Some(id)
+        }
         Shape::Window => match cell(cells, cols.site_id) {
             Some(text) => Some(identity_from_id(text, rec)?),
             None => None,
@@ -758,7 +776,10 @@ pub fn read(
         shape,
         // Assumed when the table says nothing about the PTM: no `ptm` column next to identity columns, or a window
         // row without any id. A `site_id` or an entities `ptm` carries the PTM itself.
-        ptm_assumed: row_assumed || (shape == Shape::Columns && cols.ptm.is_none()),
+        ptm_assumed: row_assumed
+            || (cols.ptm.is_none()
+                && (shape == Shape::Columns
+                    || (shape == Shape::Window && cols.has_identity_columns()))),
     };
     Ok(SiteTable {
         records,
@@ -1040,6 +1061,45 @@ mod tests {
             "id,kind,uniprot,residue,position,ptm\nQ0SEQ1-S-13-phospho,site,Q0SEQ1,S,13,phospho\n",
         );
         assert!(!r.ptm_assumed);
+    }
+
+    #[test]
+    fn window_with_identity_columns_is_checked_against_the_sequence() {
+        // Spec 6 lists window + optional site_id; a table with window AND uniprot,residue,position takes the columns
+        // as the identity (they are what the user wrote) and the window is checked like any given window.
+        let s = store();
+        let text = "uniprot,residue,position,window\n\
+            Q0SEQ1,S,13,IAKQRQISFVKSHFS\n\
+            Q0SEQ1,S,13,XXXXXXXSXXXXXXX\n\
+            Q0SEQ1,T,13,IAKQRQISFVKSHFS\n\
+            Q0SEQ1,S,14,IAKQRQISFVKSHFS\n";
+        let (_d, p) = write_temp("a.csv", text);
+        let t = read(&p, Some(&s), &SiteOptions::default()).unwrap();
+        assert_eq!(t.report.shape, Shape::Window);
+        assert_eq!(reason(&t, 1), None);
+        assert_eq!(
+            t.records[0].site_id.as_ref().unwrap().to_string(),
+            "Q0SEQ1-S-13-phospho"
+        );
+        assert_eq!(reason(&t, 2), Some("window_sequence_mismatch"));
+        assert_eq!(reason(&t, 3), Some("window_site_mismatch"));
+        // Row 4: residue S at 14 is F in the sequence, whatever the window says.
+        assert_eq!(reason(&t, 4), Some("residue_mismatch"));
+        assert!(t.report.ptm_assumed);
+        assert_accounted(&t);
+        // A site_id column that disagrees with the columns is refused too.
+        let text = "uniprot,residue,position,window,site_id\n\
+            Q0SEQ1,S,13,IAKQRQISFVKSHFS,Q0SEQ1-S-14-phospho\n";
+        let (_d, p) = write_temp("b.csv", text);
+        let t = read(&p, Some(&s), &SiteOptions::default()).unwrap();
+        assert_eq!(reason(&t, 1), Some("id_columns_disagree"));
+        // Without sequences nothing can be compared, so the window is used as given.
+        let (_d, p) = write_temp(
+            "c.csv",
+            "uniprot,residue,position,window\nQ0SEQ1,S,13,XXXXXXXSXXXXXXX\n",
+        );
+        let t = read(&p, None, &SiteOptions::default()).unwrap();
+        assert_eq!(reason(&t, 1), None);
     }
 
     #[test]
