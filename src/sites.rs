@@ -242,7 +242,7 @@ fn read_text(path: &Path, bytes: Vec<u8>, options: &SiteOptions) -> Result<RawTa
         path: path.to_path_buf(),
     })?;
     let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
-    let mut lines = text.lines().filter(|l| !l.trim().is_empty());
+    let mut lines = text.lines().skip_while(|l| l.trim().is_empty());
     let Some(header_line) = lines.next() else {
         return Err(SitesError::Empty {
             path: path.to_path_buf(),
@@ -263,7 +263,10 @@ fn read_text(path: &Path, bytes: Vec<u8>, options: &SiteOptions) -> Result<RawTa
         },
     };
     let header = split_fields(header_line, delim);
+    // A blank line is not a row; a line of only delimiters is an all-empty record (what pandas writes for an all-NaN
+    // row) and is counted, never dropped (hard rule 4).
     let rows = lines
+        .filter(|l| !l.chars().all(|c| c.is_whitespace() && c != delim))
         .map(|line| {
             let cells = split_fields(line, delim);
             (cells.len() == header.len()).then_some(cells)
@@ -1144,6 +1147,24 @@ mod tests {
             t.records.iter().map(|r| r.input_row).collect::<Vec<_>>(),
             [1, 2]
         );
+    }
+
+    #[test]
+    fn delimiter_only_rows_are_counted_with_a_reason_and_blank_lines_are_not() {
+        let s = store();
+        let tsv = "uniprot\tresidue\tposition\nQ0SEQ1\tS\t13\n\t\t\n   \n\t\t\nQ0SEQ1\tT\t3\r\n";
+        let (_d, p) = write_temp("a.tsv", tsv);
+        let t = read(&p, Some(&s), &SiteOptions::default()).unwrap();
+        assert_eq!(t.report.input_rows, 4, "two tab-only rows are rows");
+        assert_eq!(reason(&t, 2), Some("empty"));
+        assert_eq!(reason(&t, 3), Some("empty"));
+        assert_eq!(t.report.used, 2);
+        assert_accounted(&t);
+        // The same in CSV.
+        let (_d, p) = write_temp("a.csv", "uniprot,residue,position\nQ0SEQ1,S,13\n,,\n\n");
+        let t = read(&p, Some(&s), &SiteOptions::default()).unwrap();
+        assert_eq!(t.report.input_rows, 2);
+        assert_eq!(reason(&t, 2), Some("empty"));
     }
 
     #[test]
