@@ -11,4 +11,5 @@ All notable changes to this project are documented here. The format follows
 - Design, implementation plan, contribution and community files.
 - Cargo workspace: library crate `ptmlink` (features `cli`, `parquet`) and PyO3 bindings `ptmlink-py` (abi3-py311); MSRV 1.85.
 - CI workflow: fmt, clippy matrix, tests on Linux/macOS/Windows, docs with `-D warnings`, MSRV read from `Cargo.toml`, cargo-deny, package and `cargo publish --dry-run`, Python 3.11 and 3.14 bindings, public-safe check. Parity job deliberately commented out until task 3.4.
+- `tools/check_release.py`: checks that the versions agree across `Cargo.toml`, `ptmlink-py/Cargo.toml`, `ptmlink-py/pyproject.toml` (dynamic or literal), `CITATION.cff` and `.zenodo.json`, that the first released CHANGELOG heading matches the crate, and that the packaged schema copies are identical; `--strict-release` makes missing release metadata a failure. Tested on temporary trees.
 - `tools/check_public_safe.py`: fails on data files over 8 KB outside `tests/fixtures/`, on the Kinase Library matrix header line in any text file, and on fixtures without a README row that says "invented"; tested on temporary trees.
