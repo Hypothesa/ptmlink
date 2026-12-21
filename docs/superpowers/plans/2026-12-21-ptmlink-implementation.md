@@ -143,7 +143,7 @@ rebased onto `main`). The owner reviews, merges and tags; the agent never pushes
 - [x] **8.3** Degree-corrected context; null for missing nodes, counted per network; both networks in one run
   (`--omnipath <dir> --string-links <f> --string-aliases <f>`), columns per spec 5.2; `ptmlink context` CLI and Python
   function.
-- [ ] **8.4** Speed on an invented graph of 2·10^4 nodes and 5·10^5 edges; report.
+- [x] **8.4** Speed on an invented graph of 2·10^4 nodes and 5·10^5 edges; report.
 
 ## Phase 9: gate and calibration
 

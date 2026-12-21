@@ -85,6 +85,10 @@ required-features = ["cli"]
 name = "score"
 harness = false
 
+[[bench]]
+name = "context"
+harness = false
+
 [dependencies]
 thiserror = "2.0.21"
 parquet = { version = "59.3.3", default-features = false, features = ["arrow", "snap"], optional = true }

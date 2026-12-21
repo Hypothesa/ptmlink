@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Speed of network context (task 8.4): `benches/context.rs` (criterion), `examples/speed_context.rs` (peak memory) and the
+  doc-hidden seeded generator `ptmlink::context::invented` for an invented 2 x 10^4-node, 5 x 10^5-edge graph, with the
+  report `benchmarks/reports/SPEED_CONTEXT.md` (graph build 246 ms, one walk 15 to 22 ms, 300 walks 5.8 s on 1 thread and
+  0.44 s on 16). The walk parameters used there are for the benchmark only, not defaults. Invented data; no network file.
 - `ptmlink::context`: network readers and the sparse graph for v0.2 network context (task 8.1). Readers for a ptmweave
   network directory (`ptmweave-network/1`, the OmniPath network), the STRING v12 human links and aliases files (names
   and columns checked against the real files on 2026-12-21; STRING ids mapped to UniProt through the `UniProt_AC`

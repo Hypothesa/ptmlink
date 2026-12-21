@@ -26,6 +26,8 @@
 mod apply;
 mod edgelist;
 mod graph;
+#[doc(hidden)]
+pub mod invented;
 #[cfg(feature = "parquet")]
 mod ptmweave;
 mod rwr;
