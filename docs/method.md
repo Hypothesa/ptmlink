@@ -205,6 +205,49 @@ off (a lower-case `s`, `t`, `y` flank scores as the unmodified residue).
 **Rounding and ranks.** See "The rule". Ranks are `method="min"` on the rounded values: rank 1 is the highest, ties
 share the lowest rank. Matrix values are `f64` (the gate cannot be passed with `f32` storage, spec 5.1).
 
+## Network context (v0.2)
+
+Context asks how close the kinase is to the site's protein in a protein network. For each network (OmniPath, read from
+a ptmweave network folder through its `protein-protein` edges, and STRING v12, read from its human links and aliases
+files) ptmlink builds an undirected weighted graph whose nodes are UniProt accessions and runs a **random walk with
+restart** from the kinase.
+
+**The graph.** Edge weights are in (0, 1]: a score or weight in (0, 1] as given; no score gives 1; a score above 1
+gives 1 (ptmweave scores are on the source's own scale); a non-positive or non-numeric one skips the edge. STRING's
+`combined_score / 1000` is the weight, and links below the threshold you give are dropped. Pairs are undirected, and a
+pair given several times keeps the largest weight. A STRING protein id is mapped to UniProt through the aliases file
+(rows from source `UniProt_AC`); an id with several accessions is mapped only through the known set (the kinome's
+accessions and the accessions of the sequences you gave), otherwise it is counted as ambiguous and left out. Every row
+and id not used is counted with its reason in the manifest.
+
+**The walk.** With `W` the symmetric weight matrix, `d_j` the weighted degree of node `j` and `M = W D^-1`, the
+distribution `p_k` after infinitely many steps from kinase `k` with restart probability `r` solves
+`p = r e_k + (1 - r) M' p`, where `M'` is `M` with the column of every isolated node replaced by `e_k` (a walker with no
+edge to follow restarts at once, so `p` stays a probability distribution). ptmlink iterates
+`p <- (1 - r) M p + (r + (1 - r) * mass on isolated nodes) e_k` from `e_k` until the L1 change is below `tol` or
+`max_iter` steps were made; a walk that stopped at the limit is counted (`rwr.not_converged`,
+`links_non_converged_source`), not hidden. The raw context of a link is `c(k, s) = p_k(s)` for the site's protein `s`.
+
+**Degree correction.** Raw walks favour hubs. The baseline is the stationary distribution of the walk without restart,
+`pi(s) = d_s / vol(C)` on the connected component `C` of `s` (normalised within each component, because a walk never
+leaves its component), and `c_dc(k, s) = c(k, s) / pi(s)`. The two columns are `context_<network>` and
+`context_<network>_dc`.
+
+**Null is not zero.** A value is null, and counted by reason per network, when the kinase has no accession, its id is not
+a canonical accession, or it is not a node of the network; when the site has no UniProt accession; or when the site's
+protein is not a node of the network. The degree-corrected value is also null where `pi(s) = 0` (a protein listed
+without an edge). A raw value of exactly 0 is real: the protein is in another connected component than the kinase. A
+network that is not given has null columns and is recorded as such in the manifest.
+
+**No defaults.** The restart probability, the tolerance, the iteration limit and the STRING threshold are given by the
+caller. Their defaults will be chosen on training folds and recorded with the fold (calibration phase); until then the
+tool refuses a run that gives a network and no parameters. Nothing here claims how good the context is: that is measured
+by the benchmark, not by this page.
+
+**Cost.** The walks of all kinases that are nodes of the network are computed once, in parallel and deterministically for
+any number of threads, before the links are written; the table holds 8 bytes times kinases times nodes per network. A
+link is then two table lookups.
+
 ## Speed
 
 On the machine of this run (48 hardware threads), the package's batch route took 10.6 s for the 3 951 windows

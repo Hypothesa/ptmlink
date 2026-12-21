@@ -75,6 +75,22 @@ is null, never zero.
 | `rank_score` | uint32, null | rank by score |
 | `input_row` | uint32 | 1-based data row of the input table; joins to `sites.csv` (a window-only row has no `site_id`) |
 
+With network context (v0.2) four more columns follow `input_row`, all float64 and nullable. They are present exactly
+when the manifest has a `context` block, in this order, and the schema lists them as optional (`x-context-columns`); the
+format stays `ptmlink-links/1` (additive):
+
+| column | meaning |
+|---|---|
+| `context_omnipath` | random walk with restart from the kinase to the site's protein in the OmniPath network (a ptmweave network): a probability in [0, 1] |
+| `context_omnipath_dc` | the same divided by the stationary probability of the walk without restart at that protein (degree correction), >= 0 |
+| `context_string` | as `context_omnipath` for STRING v12 |
+| `context_string_dc` | as `context_omnipath_dc` for STRING v12 |
+
+A value is null when the kinase (`enzyme_id`) or the protein (the site's UniProt accession) is not a node of the
+network, when the kinase has no accession, or the site has none (a site given only by its window); a network that was not
+given has both its columns null on every link. A raw value of 0 is real: the protein is in another connected component
+than the kinase. The manifest counts every reason per network (below). `links.csv` has the same columns.
+
 The meaning of the values is in [Method](method.md). `input_row` is an addition to the columns of the design (a site
 given only by its window has no id).
 
@@ -118,6 +134,20 @@ sorted by ptmweave's key; two matrices with one accession would give two edges f
 | `outputs` | each file with rows, bytes and sha256 |
 | `licences` | `licences`, `non_commercial`, `no_redistribution`, `notes`, `inputs` (licence blocks of other inputs) |
 | `citations` | the two Kinase Library papers with DOIs |
+| `context` | only with network context: `rwr` (`restart`, `tol`, `max_iter`), `degree_correction` (in words), `networks.omnipath` and `networks.string` (null when the network was not given), `parent` (set by `ptmlink context`) |
+
+`context.networks.<name>` records `kind`, the input `files` with sha256, `format` (a ptmweave folder) or `source_version`
+(STRING), `licence`, `licence_url` and `licences_block` (the network's own licence statement, copied), `changes` (what
+ptmlink did to the data), `weights` (the rule), `threshold` (STRING `combined_score`), `credit` (STRING: the credit and
+changes statement CC BY 4.0 asks for), `graph` (rows read, nodes, edges, isolated nodes, skipped rows by reason, merged
+duplicates), `mapping` (STRING id to UniProt: ids mapped, ambiguous, outside the known set), `rwr` (walks made,
+walks that did not converge) and `counts`: `kinases` (`distinct`, `present`, `missing`, `invalid_accession`,
+`without_accession`), `substrates` (`distinct`, `present`, `missing`), `links`, `links_null_context`,
+`links_null_context_dc`, `null_by_reason` (`no_enzyme_id`, `enzyme_id_not_accession`, `kinase_not_in_network`,
+`no_substrate_accession`, `substrate_not_in_network`), `dc_null_substrate_isolated` and `links_non_converged_source`.
+`context.parent` (a bundle made by `ptmlink context`) holds the sha256 of the parent's `manifest.json`, its `created`,
+its `ptmlink` version and its `outputs` with their sha256. STRING asks users to credit it and indicate changes; the
+STRING `credit` statement does that, and `licences.inputs` lists the licence of every network used.
 
 Two keys tell you how far to trust the numbers:
 
@@ -132,7 +162,13 @@ Two keys tell you how far to trust the numbers:
 
 The counts obey identities that `check` verifies: `sites.read = used + unused = sum(unused_by_reason)`;
 `sites.used = scored_serthr + scored_tyr + encode_failed`; `links.evaluated = kept + dropped.total`;
-`links.kept = links.written`; `edges.written + sum(not_written) = links.written`.
+`links.kept = links.written`; `edges.written + sum(not_written) = links.written`. With context, per network:
+`counts.links = counts.links.written`; `links_null_context = sum(null_by_reason)`;
+`links_null_context_dc = links_null_context + dc_null_substrate_isolated`; `kinases.distinct = present + missing +
+invalid_accession`; `substrates.distinct = present + missing`; and the nulls in each context column of
+`links.parquet` equal the manifest's counts (a network that was not given has only nulls). `check` also requires the
+context columns to be present exactly when `context` is, raw values to be in [0, 1], degree-corrected values to be
+>= 0, and a degree-corrected value to have a raw one.
 
 ## Schemas and `check`
 

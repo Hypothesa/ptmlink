@@ -46,9 +46,11 @@ pub(crate) const SITES_COLUMNS: [&str; 10] = [
     "links",
 ];
 
-pub(crate) fn links_schema() -> Arc<Schema> {
+/// The schema of `links.parquet`; with `context` the four nullable context columns of
+/// [`CONTEXT_COLUMNS`](crate::context::CONTEXT_COLUMNS) follow `input_row`.
+pub(crate) fn links_schema(context: bool) -> Arc<Schema> {
     let f = |n: &str, t: DataType, nullable: bool| Field::new(n, t, nullable);
-    Arc::new(Schema::new(vec![
+    let mut fields = vec![
         f("site_id", DataType::Utf8, true),
         f("enzyme_id", DataType::Utf8, true),
         f("enzyme_gene", DataType::Utf8, true),
@@ -59,7 +61,15 @@ pub(crate) fn links_schema() -> Arc<Schema> {
         f("rank_percentile", DataType::UInt32, true),
         f("rank_score", DataType::UInt32, true),
         f("input_row", DataType::UInt32, false),
-    ]))
+    ];
+    if context {
+        fields.extend(
+            crate::context::CONTEXT_COLUMNS
+                .iter()
+                .map(|n| f(n, DataType::Float64, true)),
+        );
+    }
+    Arc::new(Schema::new(fields))
 }
 
 /// ptmweave writes `sign` as int8, `score` as float64 and the rest as strings, with nulls only in `score`,
@@ -92,7 +102,13 @@ mod tests {
                 .map(|f| f.name().clone())
                 .collect::<Vec<_>>()
         };
-        assert_eq!(names(links_schema()), LINKS_COLUMNS);
+        assert_eq!(names(links_schema(false)), LINKS_COLUMNS);
+        let with: Vec<String> = LINKS_COLUMNS
+            .iter()
+            .chain(crate::context::CONTEXT_COLUMNS.iter())
+            .map(|s| (*s).to_string())
+            .collect();
+        assert_eq!(names(links_schema(true)), with);
         assert_eq!(names(edges_schema()), EDGE_COLUMNS);
     }
 }

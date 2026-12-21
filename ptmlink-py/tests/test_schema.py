@@ -20,10 +20,12 @@ def expected_nullable(prop: dict) -> bool:
     return isinstance(t, list) and "null" in t
 
 
-def assert_matches_schema(table: pa.Table, schema: dict) -> None:
-    assert table.schema.names == schema["required"]
-    assert set(schema["properties"]) == set(schema["required"])
-    for name in schema["required"]:
+def assert_matches_schema(table: pa.Table, schema: dict, context: bool = False) -> None:
+    """The required columns, plus the optional context columns (listed in ``x-context-columns``) when ``context``."""
+    expected = schema["required"] + (schema["x-context-columns"] if context else [])
+    assert table.schema.names == expected
+    assert set(schema["properties"]) == set(schema["required"]) | set(schema["x-context-columns"])
+    for name in expected:
         prop = schema["properties"][name]
         field = table.schema.field(name)
         assert field.type == ARROW_TYPES[prop["x-arrow-type"]], name

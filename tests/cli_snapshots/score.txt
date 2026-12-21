@@ -23,17 +23,17 @@ Options:
           Cache folder for the fetched library and the compact cache (default: PTMLINK_CACHE, else
           the platform one)
 
-  -q, --quiet
-          Show nothing on stdout or as progress, except errors (a warning still prints)
-
       --out <DIR>
           Output folder for the bundle
 
-  -v, --verbose...
-          More log lines on stderr: -v info, -vv debug (RUST_LOG overrides)
+  -q, --quiet
+          Show nothing on stdout or as progress, except errors (a warning still prints)
 
       --min-percentile <P>
           Keep a link only if its percentile is at least this (0 to 100). Default: keep all
+
+  -v, --verbose...
+          More log lines on stderr: -v info, -vv debug (RUST_LOG overrides)
 
       --progress <PROGRESS>
           Progress on stderr: bars and spinners (only when stderr is a terminal), one JSON object
@@ -72,6 +72,30 @@ Options:
 
   -h, --help
           Print help (see a summary with '-h')
+
+Network context:
+      --omnipath <DIR>
+          A ptmweave network folder (the OmniPath network): manifest.json with nodes and edges as
+          parquet or csv
+
+      --string-links <FILE>
+          The STRING v12 human links file (9606.protein.links.v12.0.txt or .gz). Needs
+          --string-aliases and --string-threshold
+
+      --string-aliases <FILE>
+          The STRING v12 human aliases file (9606.protein.aliases.v12.0.txt or .gz)
+
+      --string-threshold <N>
+          Keep STRING links with combined_score at least N (0 to 1000). No default
+
+      --rwr-restart <R>
+          Restart probability of the random walk, in (0, 1]. No default
+
+      --rwr-tol <T>
+          L1 tolerance of the walk (a positive number). No default
+
+      --rwr-max-iter <N>
+          Most iterations of the walk (at least 1). No default
 
 EXAMPLE:
   ptmlink score --sites sites.csv --sequences human.fasta --out links/ --top-k 10

@@ -23,7 +23,9 @@ print(links.to_pandas().head())                    # a pyarrow.Table; .to_pandas
 ```python
 ptmlink.score(sites, sequences=None, library=None, *, min_percentile=None, top_k=None,
               include_noncanonical=False, parity=True, out=None, csv=False, overwrite=False,
-              progress=None, threads=None, verify=False, cache=None, library_version="1.8.0") -> pyarrow.Table
+              progress=None, threads=None, verify=False, cache=None, library_version="1.8.0",
+              omnipath=None, string_links=None, string_aliases=None, string_threshold=None,
+              rwr=None) -> pyarrow.Table
 ```
 
 | argument | meaning |
@@ -37,6 +39,9 @@ ptmlink.score(sites, sequences=None, library=None, *, min_percentile=None, top_k
 | `out`, `csv`, `overwrite` | also write the bundle to `out` (with `links.csv`, replacing an earlier bundle); without `out` a temporary bundle is used and removed |
 | `progress` | a callable, see below |
 | `threads`, `verify`, `cache`, `library_version` | worker threads; re-hash the library files; cache folder; version of the fetched copy |
+| `omnipath` | a ptmweave network folder (the OmniPath network); adds the context columns |
+| `string_links`, `string_aliases`, `string_threshold` | the STRING v12 human links and aliases files as downloaded (`.txt` or `.txt.gz`), and the `combined_score` threshold (0 to 1000, no default) |
+| `rwr` | `(restart, tol, max_iter)` or a dict with those keys; no default; required with any network |
 
 It returns the links table with the columns of [Formats](formats.md) (`site_id, enzyme_id, enzyme_gene, matrix,
 kin_type, log2_score, percentile, rank_percentile, rank_score, input_row`); a value that does not exist is null. The
@@ -48,6 +53,25 @@ The Rust side always writes an ordinary bundle (into `out` or a temporary folder
 `links.parquet` back, so the table is exactly what the command line writes. The cost is one local parquet round trip.
 A large run with `out=None` therefore writes a temporary bundle and holds the whole table in memory; use `top_k`, or
 the command line, for very large inputs.
+
+### Network context
+
+With a network the table has four more nullable float64 columns, `context_omnipath`, `context_omnipath_dc`,
+`context_string`, `context_string_dc` (see [Formats](formats.md) and [Method](method.md)): the random-walk probability from
+the kinase to the site's protein, and the degree-corrected one. A value is null, never zero, where the kinase or the
+protein is not in the network or the site has no UniProt accession, and a network that was not given has null columns.
+The manifest (in the table's metadata) counts every reason per network. There are no defaults for `rwr` and
+`string_threshold`: a call with a network and without them raises `InputError`, with a hint.
+
+```python
+ctx = ptmlink.context(bundle, *, omnipath=None, string_links=None, string_aliases=None, string_threshold=None,
+                      rwr=None, out=None, overwrite=False, progress=None, threads=None) -> pyarrow.Table
+```
+
+`context` adds the columns to an existing bundle (a folder written by `score` without context, which must pass
+`check`); the bundle is not changed and the new one goes to `out` (a temporary folder when `out` is not given). The
+values equal those of `score(..., omnipath=..., rwr=...)` on the same inputs, and the new manifest's `context.parent`
+records the parent's sha256 values.
 
 ## `fetch`, `read`, `check`
 

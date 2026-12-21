@@ -116,6 +116,59 @@ def edge_lists(out: Path) -> None:
     (d / "no_b.csv").write_text("a,weight\nQ0LST1,0.5\n")
 
 
+def context_networks(out: Path) -> None:
+    """Networks whose accessions meet the invented fake Kinase Library (`fake_kl`: kinases Q0FAK1..Q0FAK5) and the invented
+    sites and sequences (`Q0SEQ1`, `Q0SEQ2`), for the tests of the context columns (task 8.3). Layouts as above; every
+    protein, edge and score is invented.
+
+    omnipath/: kinases Q0FAK1..3 and substrates Q0SEQ1, Q0SEQ2 in one component, Q0FAK3 with Q0NETA in another
+    (so FAK3 cannot reach the substrates: a real zero), Q0ISO1 listed without an edge (isolated); Q0FAK4 and Q0FAK5
+    are not nodes.
+    string/: Q0FAK1..4 and Q0SEQ1 (whose STRING id also lists a second accession, Q0TREM, so it maps only with the
+    known set); Q0SEQ2 and Q0FAK5 are not in it.
+    """
+    pp = "protein-protein"
+    d = out / "context" / "omnipath"
+    d.mkdir(parents=True, exist_ok=True)
+    proteins = ["Q0FAK1", "Q0FAK2", "Q0FAK3", "Q0SEQ1", "Q0SEQ2", "Q0NETA", "Q0ISO1"]
+    nodes = [dict(id=q, kind="protein", uniprot=q, gene=f"G{q[-4:]}", residue=None, position=None, ptm=None,
+                  in_input=True) for q in proteins]
+
+    def e(a, b, score):
+        return dict(source_id=a, target_id=b, edge_type=pp, sign=0, score=score, evidence_class="curated",
+                    source_db="invented", db_version="invented-1", reference=None, licence="invented")
+
+    edges = [e("Q0FAK1", "Q0FAK2", 0.9), e("Q0FAK2", "Q0SEQ1", 0.8), e("Q0FAK1", "Q0SEQ1", 0.5),
+             e("Q0SEQ1", "Q0SEQ2", 0.4), e("Q0FAK2", "Q0SEQ2", 0.6), e("Q0FAK3", "Q0NETA", 1.0)]
+    pd.DataFrame(nodes, columns=NODE_COLUMNS).astype({"position": "Int64"}).to_parquet(d / "nodes.parquet", index=False)
+    pd.DataFrame(edges, columns=EDGE_COLUMNS).astype({"score": "float64", "sign": "int8"}).to_parquet(
+        d / "edges.parquet", index=False)
+    manifest = {
+        "format": "ptmweave-network/1", "ptmweave_version": "invented", "created": "2026-12-21T00:00:00+00:00",
+        "sources": {"invented": {"title": "Invented network", "status": "on", "version": "invented-1",
+                                 "licence": "invented", "licence_url": "https://example.invalid/invented",
+                                 "non_commercial": False, "no_redistribution": False}},
+        "unmapped": [],
+        "licences": {"licences": ["invented"], "non_commercial": False, "no_redistribution": False,
+                     "notes": ["invented fixture"]},
+        "counts": {"nodes": len(nodes), "edges": len(edges)},
+    }
+    (d / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
+
+    d = out / "context" / "string"
+    d.mkdir(parents=True, exist_ok=True)
+    p = lambda n: f"9606.ENSP9990001{n:04d}"  # noqa: E731
+    alias = [(p(1), "Q0FAK1", "UniProt_AC"), (p(2), "Q0FAK2", "UniProt_AC"), (p(3), "Q0SEQ1", "UniProt_AC"),
+             (p(3), "Q0TREM", "UniProt_AC"), (p(4), "Q0FAK3", "UniProt_AC"), (p(5), "Q0FAK4", "UniProt_AC")]
+    (d / "9606.protein.aliases.v12.0.txt").write_text(
+        "#string_protein_id\talias\tsource\n" + "".join(f"{a}\t{b}\t{c}\n" for a, b, c in alias))
+    links = [(1, 2, 900), (1, 3, 700), (2, 4, 450), (3, 4, 999), (5, 3, 800)]
+    text = "protein1 protein2 combined_score\n"
+    for a, b, sc in links:
+        text += f"{p(a)} {p(b)} {sc}\n{p(b)} {p(a)} {sc}\n"
+    (d / "9606.protein.links.v12.0.txt").write_text(text)
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", type=Path, default=Path(__file__).resolve().parent / "networks")
@@ -123,3 +176,4 @@ if __name__ == "__main__":
     ptmweave_dir(args.out)
     string_like(args.out)
     edge_lists(args.out)
+    context_networks(args.out)

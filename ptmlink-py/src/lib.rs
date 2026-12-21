@@ -154,11 +154,62 @@ fn no_panic<T>(f: impl FnOnce() -> Result<T, PipelineError>) -> Result<T, Pipeli
     })
 }
 
+/// The network options of a call, validated before any work is done.
+fn context_options(
+    py: Python<'_>,
+    omnipath: Option<PathBuf>,
+    string_links: Option<PathBuf>,
+    string_aliases: Option<PathBuf>,
+    string_threshold: Option<u32>,
+    rwr: Option<(f64, f64, usize)>,
+) -> PyResult<ptmlink::context::ContextOptions> {
+    let rwr = match rwr {
+        None => None,
+        Some((r, tol, max_iter)) => Some(
+            ptmlink::context::RwrParams::new(r, tol, max_iter)
+                .map_err(|e| raise(py, Kind::Input, &format!("rwr: {e}"), None))?,
+        ),
+    };
+    let options = ptmlink::context::ContextOptions {
+        omnipath,
+        string_links,
+        string_aliases,
+        string_threshold,
+        rwr,
+    };
+    options.validate().map_err(|e| {
+        let pe = pipeline::context_err(e);
+        pipeline_err(py, &pe)
+    })?;
+    Ok(options)
+}
+
+/// A rayon pool of `threads` workers, or `None` for the global one.
+fn thread_pool(py: Python<'_>, threads: Option<usize>) -> PyResult<Option<rayon::ThreadPool>> {
+    match threads {
+        Some(0) => Err(raise(py, Kind::Input, "threads must be at least 1", None)),
+        Some(n) => rayon::ThreadPoolBuilder::new()
+            .num_threads(n)
+            .build()
+            .map(Some)
+            .map_err(|e| {
+                raise(
+                    py,
+                    Kind::Input,
+                    &format!("cannot set {n} threads: {e}"),
+                    None,
+                )
+            }),
+        None => Ok(None),
+    }
+}
+
 /// Score `sites` and write the bundle to `out`; returns a dict of counts. See `ptmlink.score`.
 #[pyfunction]
 #[pyo3(signature = (
     sites, sites_label, sequences, sequences_label, library, library_version, cache, out,
-    min_percentile, top_k, include_noncanonical, parity, csv, overwrite, verify, threads, progress
+    min_percentile, top_k, include_noncanonical, parity, csv, overwrite, verify, threads, progress,
+    omnipath, string_links, string_aliases, string_threshold, rwr
 ))]
 #[allow(clippy::too_many_arguments)]
 fn run_score<'py>(
@@ -180,7 +231,20 @@ fn run_score<'py>(
     verify: bool,
     threads: Option<usize>,
     progress: Option<Py<PyAny>>,
+    omnipath: Option<PathBuf>,
+    string_links: Option<PathBuf>,
+    string_aliases: Option<PathBuf>,
+    string_threshold: Option<u32>,
+    rwr: Option<(f64, f64, usize)>,
 ) -> PyResult<Bound<'py, PyDict>> {
+    let context = context_options(
+        py,
+        omnipath,
+        string_links,
+        string_aliases,
+        string_threshold,
+        rwr,
+    )?;
     let mut options = ptmlink::score::Options::default();
     options.parity = parity;
     options.min_percentile = min_percentile;
@@ -199,25 +263,10 @@ fn run_score<'py>(
         csv,
         overwrite,
         verify,
+        context,
     };
     let reporter = PyProgress::new(progress);
-    let pool = match threads {
-        Some(0) => return Err(raise(py, Kind::Input, "threads must be at least 1", None)),
-        Some(n) => Some(
-            rayon::ThreadPoolBuilder::new()
-                .num_threads(n)
-                .build()
-                .map_err(|e| {
-                    raise(
-                        py,
-                        Kind::Input,
-                        &format!("cannot set {n} threads: {e}"),
-                        None,
-                    )
-                })?,
-        ),
-        None => None,
-    };
+    let pool = thread_pool(py, threads)?;
     // The GIL is released while the core runs; the reporter takes it again for each callback.
     let result = py.detach(|| {
         no_panic(|| match &pool {
@@ -245,6 +294,99 @@ fn run_score<'py>(
     }
     d.set_item("unused", unused)?;
     d.set_item("warnings", PyList::new(py, &done.warnings)?)?;
+    let t = PyDict::new(py);
+    for (k, v) in &done.timings {
+        t.set_item(k, v)?;
+    }
+    d.set_item("timings", t)?;
+    d.set_item("context", context_dict(py, done.summary.context.as_ref())?)?;
+    Ok(d)
+}
+
+/// The per-network counts of a run as a dict (`omnipath` and `string`, each a dict or `None` when omitted).
+fn context_dict<'py>(
+    py: Python<'py>,
+    counts: Option<&ptmlink::context::ContextCounts>,
+) -> PyResult<Option<Bound<'py, PyDict>>> {
+    let Some(counts) = counts else {
+        return Ok(None);
+    };
+    let d = PyDict::new(py);
+    for (name, c) in [("omnipath", counts.omnipath()), ("string", counts.string())] {
+        match c {
+            None => d.set_item(name, py.None())?,
+            Some(c) => {
+                let n = PyDict::new(py);
+                n.set_item("links", c.links())?;
+                n.set_item("links_null_context", c.null_raw())?;
+                n.set_item("links_null_context_dc", c.null_dc())?;
+                n.set_item("kinases_present", c.kinases_present())?;
+                n.set_item("kinases_missing", c.kinases_missing())?;
+                let (sp, sm) = c.substrates();
+                n.set_item("substrates_present", sp)?;
+                n.set_item("substrates_missing", sm)?;
+                let r = PyDict::new(py);
+                for (k, v) in c.null_by_reason() {
+                    r.set_item(k, v)?;
+                }
+                n.set_item("null_by_reason", r)?;
+                n.set_item("walks_not_converged", c.not_converged())?;
+                d.set_item(name, n)?;
+            }
+        }
+    }
+    Ok(Some(d))
+}
+
+/// Add network context columns to a bundle; returns a dict of counts. See `ptmlink.context`.
+#[pyfunction]
+#[pyo3(signature = (
+    bundle, out, overwrite, omnipath, string_links, string_aliases, string_threshold, rwr, threads, progress
+))]
+#[allow(clippy::too_many_arguments)]
+fn run_context<'py>(
+    py: Python<'py>,
+    bundle: PathBuf,
+    out: PathBuf,
+    overwrite: bool,
+    omnipath: Option<PathBuf>,
+    string_links: Option<PathBuf>,
+    string_aliases: Option<PathBuf>,
+    string_threshold: Option<u32>,
+    rwr: Option<(f64, f64, usize)>,
+    threads: Option<usize>,
+    progress: Option<Py<PyAny>>,
+) -> PyResult<Bound<'py, PyDict>> {
+    let context = context_options(
+        py,
+        omnipath,
+        string_links,
+        string_aliases,
+        string_threshold,
+        rwr,
+    )?;
+    let req = pipeline::ContextRequest {
+        bundle,
+        out,
+        overwrite,
+        context,
+    };
+    let reporter = PyProgress::new(progress);
+    let pool = thread_pool(py, threads)?;
+    let result = py.detach(|| {
+        no_panic(|| match &pool {
+            Some(p) => p.install(|| pipeline::run_context(&req, &reporter)),
+            None => pipeline::run_context(&req, &reporter),
+        })
+    });
+    if let Some(e) = reporter.take_error() {
+        return Err(e);
+    }
+    let done = result.map_err(|e| pipeline_err(py, &e))?;
+    let d = PyDict::new(py);
+    d.set_item("out", done.out.display().to_string())?;
+    d.set_item("links", done.links)?;
+    d.set_item("context", context_dict(py, Some(&done.counts))?)?;
     let t = PyDict::new(py);
     for (k, v) in &done.timings {
         t.set_item(k, v)?;
@@ -358,6 +500,7 @@ fn _ptmlink(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("FetchError", py.get_type::<FetchError>())?;
     m.add("BundleError", py.get_type::<BundleError>())?;
     m.add_function(wrap_pyfunction!(run_score, m)?)?;
+    m.add_function(wrap_pyfunction!(run_context, m)?)?;
     m.add_function(wrap_pyfunction!(run_fetch, m)?)?;
     m.add_function(wrap_pyfunction!(run_check, m)?)?;
     Ok(())

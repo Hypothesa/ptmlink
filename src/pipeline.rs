@@ -6,6 +6,7 @@
 //! [`PipelineError`] with a [`ErrorKind`] (so a front end can pick an exception type or an exit code) and an optional
 //! hint that says what to do. Thread pools, progress rendering and the summary text are the caller's.
 
+use crate::context::{ContextOptions, ContextTable, KinaseSet};
 use crate::data::cache::{
     Origin, cache_dir as default_cache_dir, load_or_build_verified, load_or_build_with_progress,
 };
@@ -259,6 +260,43 @@ pub fn installed_version(databases: &Path) -> Option<String> {
     .then(|| version.to_string())
 }
 
+/// A [`ContextError`](crate::context::ContextError) as a pipeline error: the options and the network files are input.
+pub fn context_err(e: crate::context::ContextError) -> PipelineError {
+    use crate::context::ContextError as C;
+    let hint = match &e {
+        C::RwrMissing => {
+            "give --rwr-restart, --rwr-tol and --rwr-max-iter (Python: rwr=(restart, tol, max_iter)); there are no defaults until the calibration phase has chosen them on training folds"
+        }
+        C::StringThresholdUnset => {
+            "give --string-threshold N (0 to 1000; Python: string_threshold=N)"
+        }
+        C::StringPair => "give both --string-links and --string-aliases",
+        C::NoNetwork(_) => {
+            "give a network (--omnipath DIR, or --string-links and --string-aliases), or drop the parameter"
+        }
+        C::Network { .. } => {
+            "the files are read as downloaded: a ptmweave network directory (manifest.json, nodes and edges as parquet or csv), the STRING v12 human links and aliases (.txt or .txt.gz); ptmlink never downloads them"
+        }
+        C::Unavailable(_) => "build ptmlink with the default features",
+    };
+    PipelineError::new(ErrorKind::Input, e.to_string()).hint(hint)
+}
+
+/// The network files of `options` as `(what, path)` for [`check_inputs_outside_out`].
+pub fn context_inputs(options: &ContextOptions) -> Vec<(&'static str, &Path)> {
+    let mut v: Vec<(&'static str, &Path)> = Vec::new();
+    if let Some(p) = &options.omnipath {
+        v.push(("OmniPath network folder", p));
+    }
+    if let Some(p) = &options.string_links {
+        v.push(("STRING links file", p));
+    }
+    if let Some(p) = &options.string_aliases {
+        v.push(("STRING aliases file", p));
+    }
+    v
+}
+
 /// Everything [`run_score`] needs.
 #[derive(Debug, Clone)]
 pub struct ScoreRequest {
@@ -287,6 +325,10 @@ pub struct ScoreRequest {
     pub overwrite: bool,
     /// Rebuild the compact cache and compare it with a stored one before use.
     pub verify: bool,
+    /// Network context (v0.2): the networks and the walk parameters. Empty (`ContextOptions::default()`): no context
+    /// columns. With a network, the restart probability, tolerance and iteration limit and, for STRING, the
+    /// threshold are required (there are no defaults).
+    pub context: ContextOptions,
 }
 
 /// What a finished run returns.
@@ -313,6 +355,41 @@ pub struct ScoreOutcome {
     pub parity_library_verified: bool,
 }
 
+/// Everything [`run_context`] needs (`ptmlink context`).
+#[derive(Debug, Clone)]
+pub struct ContextRequest {
+    /// The bundle folder to read (`ptmlink score` without context; never changed).
+    pub bundle: PathBuf,
+    /// The new bundle folder.
+    pub out: PathBuf,
+    /// Replace the files of an earlier bundle in `out`.
+    pub overwrite: bool,
+    /// The networks and parameters (at least one network).
+    pub context: ContextOptions,
+}
+
+/// What [`run_context`] returns.
+#[derive(Debug)]
+pub struct ContextOutcome {
+    /// The new bundle folder.
+    pub out: PathBuf,
+    /// Links written.
+    pub links: u64,
+    /// Per-network counts (null context by reason).
+    pub counts: crate::context::ContextCounts,
+    /// Seconds per stage.
+    pub timings: Vec<(String, f64)>,
+}
+
+/// `ptmlink context`: read a bundle and write a new one with the network context columns added; see
+/// [`crate::io::derive`](crate::io).
+pub fn run_context(
+    req: &ContextRequest,
+    progress: &dyn Progress,
+) -> Result<ContextOutcome, PipelineError> {
+    crate::io::derive::derive_context_bundle(req, progress)
+}
+
 /// What the sink of the scoring stream can fail with.
 #[derive(Debug, thiserror::Error)]
 enum SinkError {
@@ -332,6 +409,7 @@ pub fn run_score(
     req: &ScoreRequest,
     progress: &dyn Progress,
 ) -> Result<ScoreOutcome, PipelineError> {
+    req.context.validate().map_err(context_err)?;
     check_out_dir(&req.out, req.overwrite)?;
     let cache = cache_dir(req.cache.as_deref())?;
     let databases = resolve_library(req.library.as_deref(), &cache, &req.library_version)?;
@@ -340,6 +418,7 @@ pub fn run_score(
     if let Some(p) = &req.sequences {
         inputs.push(("sequences file", p));
     }
+    inputs.extend(context_inputs(&req.context));
     check_inputs_outside_out(&req.out, &inputs)?;
     let mut warnings = Vec::new();
 
@@ -391,6 +470,7 @@ pub fn run_score(
         total: Some(1),
     });
     let t_read = t1.elapsed().as_secs_f64();
+    let mut t_context = 0.0;
     if table.report.used == 0 {
         warnings.push(format!(
             "no row can be scored ({} rows, all unused); the bundle will list them in sites.csv. Run `ptmlink inspect` for the reasons",
@@ -415,6 +495,33 @@ pub fn run_score(
             ),
         });
     }
+    // The context is computed before scoring: it needs only the kinase set (the kinome) and the networks, so the links
+    // can stream through the writer afterwards (task 8.3).
+    let context = if req.context.is_empty() {
+        None
+    } else {
+        let t2 = Instant::now();
+        let kinases = KinaseSet::new(
+            [crate::data::Kind::SerThr, crate::data::Kind::Tyrosine]
+                .into_iter()
+                .filter_map(|k| kl_cache.kind(k))
+                .flat_map(|kc| kc.kinases().iter().map(|k| Some(k.uniprot_id.as_str()))),
+        );
+        let known: std::collections::BTreeSet<crate::ids::Accession> = seqs
+            .as_ref()
+            .map(|(_, (st, _))| st.iter().map(|(a, _)| a.clone()).collect())
+            .unwrap_or_default();
+        let table =
+            ContextTable::build(&req.context, &kinases, &known, progress).map_err(context_err)?;
+        t_context = t2.elapsed().as_secs_f64();
+        Some(table)
+    };
+    if progress.cancelled() {
+        return Err(
+            PipelineError::new(ErrorKind::Cancelled, "the run was cancelled")
+                .hint("the output folder holds no manifest.json and is not a complete bundle"),
+        );
+    }
     let label = |label: &Option<String>, p: &Path| label.clone().unwrap_or(p.display().to_string());
     let spec = BundleSpec {
         sites: &table,
@@ -431,7 +538,7 @@ pub fn run_score(
         created: utc_now(),
         deterministic: false,
     };
-    let mut writer = BundleWriter::create(&req.out, spec).map_err(|e| {
+    let mut writer = BundleWriter::create_with_context(&req.out, spec, context).map_err(|e| {
         PipelineError::new(ErrorKind::Bundle, e.to_string())
             .hint("the --out folder must be writable and empty (or pass --overwrite)")
     })?;
@@ -460,10 +567,13 @@ pub fn run_score(
     if progress.cancelled() {
         return Err(cancelled());
     }
-    let timings = vec![
+    let mut timings = vec![
         ("load_cache".to_string(), t_load),
         ("read".to_string(), t_read),
     ];
+    if !req.context.is_empty() {
+        timings.push(("context".to_string(), t_context));
+    }
     let summary = writer.finish(&stats, &timings).map_err(|e| {
         PipelineError::new(ErrorKind::Bundle, e.to_string())
             .hint("the output folder holds no manifest.json and is not a complete bundle")
@@ -614,6 +724,7 @@ mod tests {
             csv: false,
             overwrite: false,
             verify: false,
+            context: ContextOptions::default(),
         };
         let e = run_score(&req, &crate::progress::NoProgress).unwrap_err();
         assert_eq!(e.kind, ErrorKind::Bundle);

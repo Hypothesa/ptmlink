@@ -17,7 +17,12 @@
 //! * `outputs`: file, rows, bytes and sha256 of every file written (what `ptmlink check` verifies);
 //! * `licences`: the Kinase Library licence (CC BY-NC-SA 3.0) and the licences of other inputs passed in, in the
 //!   shape of ptmweave's `licences` block (`licences`, `non_commercial`, `no_redistribution`, `notes`);
-//! * `citations`: the two Kinase Library papers ([`CITATIONS`]).
+//! * `citations`: the two Kinase Library papers ([`CITATIONS`]);
+//! * `context` (only when the run had network context): the walk parameters, the degree correction in words, and per
+//!   network (`omnipath`, `string`; null when it was omitted) its files with sha256, version, licence and credit
+//!   statement, the changes ptmlink made, the graph and mapping reports, and the counts of kinases, substrates and
+//!   links with null context by reason (see [`crate::context`]). `context.parent` is set for a bundle written by
+//!   `ptmlink context` from another bundle. Additive: the format stays `ptmlink-links/1`.
 //!
 //! Paths are recorded as given (`inputs.*.file`, `inputs.library.path`): the sha256 identifies the file, the path is
 //! provenance and can reveal a folder layout, so remove it before sharing a bundle if that matters (review M3).
@@ -28,6 +33,7 @@
 
 use super::writer::{BundleSpec, Counters};
 use super::{GIT_COMMIT, KL_LICENCE, MANIFEST_FORMAT};
+use crate::context::{ContextCounts, ContextTable};
 use crate::data::Kind;
 use crate::links::ScoreStats;
 use crate::percentile::ScoringMode;
@@ -136,6 +142,7 @@ pub(crate) fn build(
     counters: &Counters,
     timings: &[(String, f64)],
     outputs: &[(String, u64, u64, String)],
+    context: Option<(&ContextTable, &ContextCounts)>,
 ) -> Value {
     let report = &spec.sites.report;
     let o = &spec.options;
@@ -169,10 +176,21 @@ pub(crate) fn build(
         .map(|w| json!({"kind": kind_value(w.kind), "subject": w.subject, "reason": w.reason}))
         .collect();
     let lib = &spec.library;
+    let mut input_licences: Vec<(String, String, Option<String>)> = spec
+        .input_licences
+        .iter()
+        .map(|l| (l.name.clone(), l.licence.clone(), l.note.clone()))
+        .collect();
+    let mut no_redistribution = false;
+    if let Some((t, _)) = context {
+        let (network, no_redist) = t.licences();
+        no_redistribution = no_redist;
+        input_licences.extend(network.into_iter().map(|l| (l.name, l.licence, l.note)));
+    }
     let mut licences = vec![KL_LICENCE.to_string()];
-    for l in &spec.input_licences {
-        if !licences.contains(&l.licence) {
-            licences.push(l.licence.clone());
+    for (_, l, _) in &input_licences {
+        if !licences.contains(l) {
+            licences.push(l.clone());
         }
     }
     let seq = spec.sequences.as_ref().map_or(Value::Null, |s| {
@@ -185,7 +203,7 @@ pub(crate) fn build(
             "nonstandard": s.nonstandard,
         })
     });
-    json!({
+    let mut manifest = json!({
         "format": MANIFEST_FORMAT,
         "ptmlink": {"version": crate::VERSION, "git_commit": GIT_COMMIT},
         "created": spec.created,
@@ -260,12 +278,16 @@ pub(crate) fn build(
         "licences": {
             "licences": licences,
             "non_commercial": true,
-            "no_redistribution": false,
+            "no_redistribution": no_redistribution,
             "notes": LICENCE_NOTES,
-            "inputs": spec.input_licences.iter()
-                .map(|l| json!({"name": l.name, "licence": l.licence, "note": l.note}))
+            "inputs": input_licences.iter()
+                .map(|(n, l, note)| json!({"name": n, "licence": l, "note": note}))
                 .collect::<Vec<_>>(),
         },
         "citations": citations_value(),
-    })
+    });
+    if let Some((table, counts)) = context {
+        manifest["context"] = table.manifest_block(counts, None);
+    }
+    manifest
 }

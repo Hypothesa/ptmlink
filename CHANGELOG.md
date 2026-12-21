@@ -21,6 +21,18 @@ All notable changes to this project are documented here. The format follows
   non-convergence, missing and repeated sources are counted. `stationary_no_restart` (degree-proportional, normalised
   per component) and `degree_corrected` (null when the baseline is 0). Checked against a dense linear solve to 1e-9.
 - Progress stage `context`.
+- Network context columns on the links (task 8.3): `context_omnipath`, `context_omnipath_dc`, `context_string`,
+  `context_string_dc` (random walk with restart from the kinase to the site's protein, raw and degree-corrected; null,
+  never zero, where the kinase or the protein is not in the network or the site has no accession, counted per network
+  and reason; a network not given has null columns). Optional and additive: format stays `ptmlink-links/1`; the schema
+  lists them under `x-context-columns` and the manifest gains an optional `context` block (walk parameters, per
+  network: files with sha256, version, licence, STRING credit and changes, graph and mapping reports, counts of
+  kinases, substrates and null links). `ptmlink score` takes `--omnipath`, `--string-links`, `--string-aliases`,
+  `--string-threshold`, `--rwr-restart`, `--rwr-tol`, `--rwr-max-iter` (no defaults: the walk parameters and the STRING
+  threshold must be given); new `ptmlink context --links DIR` adds the columns to an existing bundle and writes a new
+  one whose manifest records the parent's sha256 values; `ptmlink check` validates both. Python: `score(...,
+  omnipath=, string_links=, string_aliases=, string_threshold=, rwr=)` and `context(bundle, ...)`. STRING ids with
+  several UniProt accessions are mapped through the kinome and sequence accessions.
 - Cargo feature `gzip` (default on) for reading `.gz` network files; `fetch` enables it.
 
 ## [0.1.0] - 2026-12-21

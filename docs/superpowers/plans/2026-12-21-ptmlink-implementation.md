@@ -140,7 +140,7 @@ rebased onto `main`). The owner reviews, merges and tags; the agent never pushes
   isolated nodes counted. Invented fixtures in both layouts.
 - [x] **8.2** RWR by power iteration, parallel over kinases; tests against a dense linear solve on small random graphs
   (equal to 1e-9) and invariants (probabilities sum to 1, restart = 1 gives the indicator).
-- [ ] **8.3** Degree-corrected context; null for missing nodes, counted per network; both networks in one run
+- [x] **8.3** Degree-corrected context; null for missing nodes, counted per network; both networks in one run
   (`--omnipath <dir> --string-links <f> --string-aliases <f>`), columns per spec 5.2; `ptmlink context` CLI and Python
   function.
 - [ ] **8.4** Speed on an invented graph of 2·10^4 nodes and 5·10^5 edges; report.

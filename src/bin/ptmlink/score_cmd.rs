@@ -84,8 +84,48 @@ pub fn mode_line(no_parity: bool, version: Option<&str>, verified: bool) -> Stri
     )
 }
 
+/// The context lines of the summary, per network.
+pub fn context_summary(counts: &ptmlink::context::ContextCounts) -> String {
+    let mut s = String::new();
+    for (name, c) in [("omnipath", counts.omnipath()), ("string", counts.string())] {
+        match c {
+            None => {
+                let _ = writeln!(s, "context {name}: not given, its columns are null");
+            }
+            Some(c) => {
+                let (sp, sm) = c.substrates();
+                let _ = writeln!(
+                    s,
+                    "context {name}: kinases in the network {}, not {}; substrates in the network {}, not {}; links with null context {} of {}",
+                    c.kinases_present(),
+                    c.kinases_missing(),
+                    sp,
+                    sm,
+                    c.null_raw(),
+                    c.links(),
+                );
+                for (reason, n) in c.null_by_reason() {
+                    let _ = writeln!(s, "  null context: {n:>6}  {reason}");
+                }
+                if c.not_converged() > 0 {
+                    let _ = writeln!(
+                        s,
+                        "  walks that did not converge: {} ({} links); values written, see manifest.json",
+                        c.not_converged(),
+                        c.links_non_converged_source()
+                    );
+                }
+            }
+        }
+    }
+    s
+}
+
 pub fn run(a: &ScoreArgs, reporter: &Reporter, quiet: bool) -> Result<(), Fail> {
     let started = Instant::now();
+    let context = a.network.to_options().map_err(|m| {
+        Fail::new(m).hint("give a network (--omnipath DIR, or --string-links with --string-aliases and --string-threshold) with --rwr-restart, --rwr-tol and --rwr-max-iter")
+    })?;
     if let Some(n) = a.threads {
         rayon::ThreadPoolBuilder::new()
             .num_threads(n)
@@ -105,6 +145,7 @@ pub fn run(a: &ScoreArgs, reporter: &Reporter, quiet: bool) -> Result<(), Fail> 
         csv: a.csv,
         overwrite: a.overwrite,
         verify: a.verify,
+        context,
     };
     let done = run_score(&req, reporter)?;
     tracing::info!(library = %done.databases.display(), "Kinase Library read");
@@ -133,6 +174,10 @@ pub fn run(a: &ScoreArgs, reporter: &Reporter, quiet: bool) -> Result<(), Fail> 
             ),
             &all,
         );
+        let mut text = text;
+        if let Some(c) = &done.summary.context {
+            text.push_str(&context_summary(c));
+        }
         crate::util::out(&text)
             .map_err(|f| f.hint("the bundle was written; only the summary could not be printed"))?;
     }

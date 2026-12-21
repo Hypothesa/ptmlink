@@ -2,6 +2,7 @@
 
 use super::tables::{SITES_COLUMNS, edges_schema, links_schema};
 use super::{EDGE_SOURCE_DB, KL_LICENCE, csvw, manifest};
+use crate::context::{CONTEXT_COLUMNS, ContextCounts, ContextTable};
 use crate::data::cache::{Cache, hex};
 use crate::links::{Links, LinksChunk, ScoreStats};
 use crate::score::Options;
@@ -237,14 +238,19 @@ pub struct BundleSummary {
     pub sites: usize,
     /// Links that have no edge (no enzyme accession or no site id).
     pub edges_not_written: u64,
+    /// The counts of the network context (per network, null links by reason), when the run had context.
+    pub context: Option<ContextCounts>,
 }
 
-struct Pq {
+pub(crate) struct Pq {
     w: ArrowWriter<BufWriter<File>>,
 }
 
 impl Pq {
-    fn create(path: &Path, schema: Arc<arrow_schema::Schema>) -> Result<Pq, BundleError> {
+    pub(crate) fn create(
+        path: &Path,
+        schema: Arc<arrow_schema::Schema>,
+    ) -> Result<Pq, BundleError> {
         let file = File::create(path).map_err(|source| BundleError::Io {
             path: path.to_path_buf(),
             source,
@@ -261,13 +267,13 @@ impl Pq {
         })?;
         Ok(Pq { w })
     }
-    fn write(&mut self, path: &Path, batch: &RecordBatch) -> Result<(), BundleError> {
+    pub(crate) fn write(&mut self, path: &Path, batch: &RecordBatch) -> Result<(), BundleError> {
         self.w.write(batch).map_err(|e| BundleError::Parquet {
             path: path.to_path_buf(),
             message: e.to_string(),
         })
     }
-    fn close(self, path: &Path) -> Result<(), BundleError> {
+    pub(crate) fn close(self, path: &Path) -> Result<(), BundleError> {
         let mut inner = self.w.into_inner().map_err(|e| BundleError::Parquet {
             path: path.to_path_buf(),
             message: e.to_string(),
@@ -290,6 +296,7 @@ pub struct BundleWriter<'a> {
     counters: Counters,
     reference: String,
     write_time: f64,
+    context: Option<(ContextTable, ContextCounts)>,
 }
 
 fn io_err(path: &Path) -> impl FnOnce(std::io::Error) -> BundleError + '_ {
@@ -306,6 +313,17 @@ impl<'a> BundleWriter<'a> {
     /// `manifest.json`) are removed first and nothing else is touched; a `manifest.json` that is not a ptmlink manifest
     /// ([`BundleError::NotABundle`]) stops the run before anything is removed.
     pub fn create(dir: &Path, spec: BundleSpec<'a>) -> Result<Self, BundleError> {
+        Self::create_with_context(dir, spec, None)
+    }
+
+    /// As [`BundleWriter::create`], with the network context of the run: `links.parquet` (and `links.csv`) then have
+    /// the four context columns, and the manifest has the `context` block. The columns are present, null where a
+    /// network was omitted, whenever a [`ContextTable`] is given.
+    pub fn create_with_context(
+        dir: &Path,
+        spec: BundleSpec<'a>,
+        context: Option<ContextTable>,
+    ) -> Result<Self, BundleError> {
         std::fs::create_dir_all(dir).map_err(io_err(dir))?;
         let busy = std::fs::read_dir(dir)
             .map_err(io_err(dir))?
@@ -336,12 +354,16 @@ impl<'a> BundleWriter<'a> {
                 std::fs::remove_file(&p).map_err(io_err(&p))?;
             }
         }
-        let links = Pq::create(&dir.join("links.parquet"), links_schema())?;
+        let links = Pq::create(&dir.join("links.parquet"), links_schema(context.is_some()))?;
         let edges = Pq::create(&dir.join("edges.parquet"), edges_schema())?;
         let csv = if spec.csv {
             let p = dir.join("links.csv");
             let mut w = BufWriter::new(File::create(&p).map_err(io_err(&p))?);
-            csvw::row(&mut w, &super::LINKS_COLUMNS).map_err(io_err(&p))?;
+            let mut header: Vec<&str> = super::LINKS_COLUMNS.to_vec();
+            if context.is_some() {
+                header.extend(CONTEXT_COLUMNS);
+            }
+            csvw::row(&mut w, &header).map_err(io_err(&p))?;
             Some(w)
         } else {
             None
@@ -357,6 +379,10 @@ impl<'a> BundleWriter<'a> {
             counters: Counters::default(),
             reference: manifest::edge_reference(),
             write_time: 0.0,
+            context: context.map(|t| {
+                let c = t.counts();
+                (t, c)
+            }),
         })
     }
 
@@ -413,6 +439,9 @@ impl<'a> BundleWriter<'a> {
         let mut e_ver = StringBuilder::new();
         let mut e_ref = StringBuilder::new();
         let mut e_lic = StringBuilder::new();
+        let mut ctx_cols: Vec<Float64Builder> = (0..CONTEXT_COLUMNS.len())
+            .map(|_| Float64Builder::new())
+            .collect();
         let mut csv_line: Vec<String> = Vec::new();
         let version = self.spec.library.version.as_deref();
         let mut edges_in_chunk = 0u64;
@@ -439,6 +468,14 @@ impl<'a> BundleWriter<'a> {
             rank_p.append_option(rp);
             rank_s.append_option(rs);
             input_row.append_value(input);
+            let ctx: Option<[Option<f64>; 4]> = self.context.as_mut().map(|(t, counts)| {
+                t.link(counts, eid, self.spec.sites.records[row].uniprot.as_ref())
+            });
+            if let Some(values) = &ctx {
+                for (b, v) in ctx_cols.iter_mut().zip(values) {
+                    b.append_option(*v);
+                }
+            }
             if p.is_none() {
                 self.counters.missing_percentile += 1;
             }
@@ -474,6 +511,13 @@ impl<'a> BundleWriter<'a> {
                     rs.map_or(String::new(), |x| x.to_string()),
                     input.to_string(),
                 ]);
+                if let Some(values) = &ctx {
+                    csv_line.extend(
+                        values
+                            .iter()
+                            .map(|v| v.map_or(String::new(), |x| x.to_string())),
+                    );
+                }
                 let refs: Vec<&str> = csv_line.iter().map(String::as_str).collect();
                 csvw::row(w, &refs).map_err(io_err(&self.dir.join("links.csv")))?;
             }
@@ -490,11 +534,21 @@ impl<'a> BundleWriter<'a> {
             Arc::new(rank_s.finish()),
             Arc::new(input_row.finish()),
         ];
+        let mut cols = cols;
+        if self.context.is_some() {
+            cols.extend(
+                ctx_cols
+                    .iter_mut()
+                    .map(|b| Arc::new(b.finish()) as ArrayRef),
+            );
+        }
         let lp = self.dir.join("links.parquet");
         let batch =
-            RecordBatch::try_new(links_schema(), cols).map_err(|e| BundleError::Parquet {
-                path: lp.clone(),
-                message: e.to_string(),
+            RecordBatch::try_new(links_schema(self.context.is_some()), cols).map_err(|e| {
+                BundleError::Parquet {
+                    path: lp.clone(),
+                    message: e.to_string(),
+                }
             })?;
         self.links.write(&lp, &batch)?;
         if edges_in_chunk > 0 {
@@ -632,7 +686,18 @@ impl<'a> BundleWriter<'a> {
                 self.write_time + started.elapsed().as_secs_f64(),
             ),
         ]);
-        let m = manifest::build(&self.spec, stats, &self.counters, &all_timings, &outputs);
+        if let Some((t, _)) = &self.context {
+            all_timings.extend(t.timings());
+        }
+        let ctx = self.context.as_ref().map(|(t, c)| (t, c));
+        let m = manifest::build(
+            &self.spec,
+            stats,
+            &self.counters,
+            &all_timings,
+            &outputs,
+            ctx,
+        );
         let mp = dir.join("manifest.json");
         // `to_string_pretty` cannot fail on a `Value`.
         let mut text = serde_json::to_string_pretty(&m).unwrap_or_default();
@@ -644,11 +709,12 @@ impl<'a> BundleWriter<'a> {
             edges: self.counters.edges,
             sites: self.spec.sites.records.len(),
             edges_not_written,
+            context: self.context.map(|(_, counts)| counts),
         })
     }
 }
 
-fn digest_file(path: &Path) -> Result<(u64, String), BundleError> {
+pub(crate) fn digest_file(path: &Path) -> Result<(u64, String), BundleError> {
     let mut f = File::open(path).map_err(io_err(path))?;
     let mut h = Sha256::new();
     let mut buf = vec![0u8; 1 << 20];

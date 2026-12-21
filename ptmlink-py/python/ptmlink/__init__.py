@@ -1,7 +1,9 @@
 """ptmlink: link each PTM site to the enzymes likely to modify it.
 
 Version 0.1 scores sites against the Kinase Library motif matrices and writes a result bundle (links, edges, sites,
-manifest). The scoring runs in Rust with the GIL released; this module converts inputs, forwards progress and reads
+manifest). Version 0.2 adds network context: with a network (OmniPath through a ptmweave network folder, and/or STRING
+v12) every link also gets the context columns of a random walk with restart from the kinase to the site's protein
+(:func:`score` with ``omnipath=...``, or :func:`context` on an existing bundle). The scoring runs in Rust with the GIL released; this module converts inputs, forwards progress and reads
 the results back as pyarrow tables.
 
 How the tables reach Python. The Rust side always writes a normal bundle (``links.parquet`` and the other files, into
@@ -21,7 +23,7 @@ import json as _json
 import os as _os
 import tempfile as _tempfile
 import warnings as _warnings
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path as _Path
 from typing import TYPE_CHECKING, Any
@@ -51,6 +53,7 @@ __all__ = [
     "PtmlinkWarning",
     "__version__",
     "check",
+    "context",
     "fetch",
     "read",
     "score",
@@ -158,6 +161,11 @@ def score(
     verify: bool = False,
     cache: str | _os.PathLike[str] | None = None,
     library_version: str = DEFAULT_LIBRARY_VERSION,
+    omnipath: str | _os.PathLike[str] | None = None,
+    string_links: str | _os.PathLike[str] | None = None,
+    string_aliases: str | _os.PathLike[str] | None = None,
+    string_threshold: int | None = None,
+    rwr: tuple[float, float, int] | Mapping[str, float] | None = None,
 ) -> "pa.Table":
     """Score PTM sites against the Kinase Library and return the links.
 
@@ -201,15 +209,31 @@ def score(
         folder).
     library_version : str, default "1.8.0"
         Version of the fetched copy to look for when ``library`` is not given.
+    omnipath : str or os.PathLike, optional
+        A ptmweave network folder (the OmniPath network): ``manifest.json`` with ``nodes`` and ``edges`` as parquet or
+        csv. With any network, the links get the four context columns (see below) and ``rwr`` is required.
+    string_links, string_aliases : str or os.PathLike, optional
+        The STRING v12 human links and aliases files as downloaded (``.txt`` or ``.txt.gz``); both are needed, and
+        ``string_threshold``. ptmlink never downloads a network.
+    string_threshold : int, optional
+        Keep STRING links with ``combined_score >= string_threshold`` (0 to 1000). No default: it is chosen on
+        training folds in the calibration phase.
+    rwr : tuple (restart, tol, max_iter) or dict with those keys, optional
+        The random walk with restart: restart probability in (0, 1], L1 tolerance, and the most iterations. No
+        defaults, for the same reason as the threshold. Required with a network.
 
     Returns
     -------
     pyarrow.Table
         One row per kept (site, enzyme) pair with the columns of ``schema/links.schema.json``: ``site_id``,
         ``enzyme_id``, ``enzyme_gene``, ``matrix``, ``kin_type``, ``log2_score``, ``percentile``,
-        ``rank_percentile``, ``rank_score``, ``input_row``. A value that does not exist is null, never zero. The
-        run's ``manifest.json`` text is in ``table.schema.metadata[b"ptmlink.manifest"]``. Use ``.to_pandas()`` for a
-        DataFrame.
+        ``rank_percentile``, ``rank_score``, ``input_row``. A value that does not exist is null, never zero. With a
+        network, four more nullable float64 columns follow: ``context_omnipath``, ``context_omnipath_dc``,
+        ``context_string``, ``context_string_dc`` (the random-walk probability from the kinase to the site's protein,
+        and the same divided by the protein's stationary probability; null where the kinase or the protein is not in
+        the network or the site has no UniProt accession, and null in both columns of a network that was not given;
+        the manifest counts each reason per network). The run's ``manifest.json`` text is in
+        ``table.schema.metadata[b"ptmlink.manifest"]``. Use ``.to_pandas()`` for a DataFrame.
 
     Raises
     ------
@@ -260,6 +284,7 @@ def score(
             verify,
             threads,
             progress,
+            *_network_args(omnipath, string_links, string_aliases, string_threshold, rwr),
         )
         try:
             table = pq.read_table(bundle / "links.parquet", memory_map=False)
@@ -273,6 +298,38 @@ def score(
     return table
 
 
+def _rwr_tuple(rwr: Any) -> tuple[float, float, int] | None:
+    """``(restart, tol, max_iter)`` from a tuple or a dict with those keys."""
+    if rwr is None:
+        return None
+    if hasattr(rwr, "keys"):
+        missing = [k for k in ("restart", "tol", "max_iter") if k not in rwr]
+        extra = [k for k in rwr if k not in ("restart", "tol", "max_iter")]
+        if missing or extra:
+            raise InputError(
+                f"rwr: a dict needs the keys restart, tol and max_iter (missing {missing}, unexpected {extra})"
+            )
+        rwr = (rwr["restart"], rwr["tol"], rwr["max_iter"])
+    try:
+        restart, tol, max_iter = rwr
+        return float(restart), float(tol), int(max_iter)
+    except (TypeError, ValueError) as e:
+        raise InputError("rwr: expected (restart, tol, max_iter) or a dict with those keys") from e
+
+
+def _network_args(omnipath: Any, string_links: Any, string_aliases: Any, string_threshold: Any, rwr: Any) -> tuple:
+    """The network arguments of the compiled functions, as paths and numbers."""
+
+    def path(p: Any) -> str | None:
+        return None if p is None else _os.fspath(p)
+
+    if string_threshold is not None and (isinstance(string_threshold, bool) or not isinstance(string_threshold, int)):
+        raise InputError(f"string_threshold: expected an integer from 0 to 1000, got {string_threshold!r}")
+    if string_threshold is not None and not 0 <= string_threshold <= 1000:
+        raise InputError(f"string_threshold: {string_threshold} is outside 0..=1000")
+    return (path(omnipath), path(string_links), path(string_aliases), string_threshold, _rwr_tuple(rwr))
+
+
 def _warn_about(info: dict[str, Any]) -> None:
     if info["sites_unused"]:
         reasons = ", ".join(f"{n} {r}" for r, n in sorted(info["unused"].items()))
@@ -284,6 +341,77 @@ def _warn_about(info: dict[str, Any]) -> None:
         )
     for w in info["warnings"]:
         _warnings.warn(w, PtmlinkWarning, stacklevel=3)
+
+
+def context(
+    bundle: str | _os.PathLike[str],
+    *,
+    omnipath: str | _os.PathLike[str] | None = None,
+    string_links: str | _os.PathLike[str] | None = None,
+    string_aliases: str | _os.PathLike[str] | None = None,
+    string_threshold: int | None = None,
+    rwr: tuple[float, float, int] | Mapping[str, float] | None = None,
+    out: str | _os.PathLike[str] | None = None,
+    overwrite: bool = False,
+    progress: Callable[[dict[str, Any]], None] | None = None,
+    threads: int | None = None,
+) -> "pa.Table":
+    """Add network context columns to the links of an existing bundle (the Python form of ``ptmlink context``).
+
+    The bundle given is never changed. The new bundle (``links.parquet`` with the four context columns, copies of
+    ``edges.parquet`` and ``sites.csv``, and a ``manifest.json`` whose ``context.parent`` records the sha256 of the
+    parent's manifest and outputs) is written to ``out``, or to a temporary folder that is removed when ``out`` is
+    not given. The values equal those of ``score(..., omnipath=..., rwr=...)`` on the same inputs.
+
+    Parameters
+    ----------
+    bundle : str or os.PathLike
+        A bundle written by :func:`score` (or ``ptmlink score``) without network context. It must pass :func:`check`.
+    omnipath, string_links, string_aliases, string_threshold, rwr
+        As in :func:`score`; at least one network, and ``rwr`` (no default) are required.
+    out : str or os.PathLike, optional
+        The folder of the new bundle.
+    overwrite : bool, default False
+        Replace the files of an earlier bundle in a non-empty ``out``.
+    progress : callable, optional
+        As in :func:`score` (stages ``context`` for the walks and ``write``).
+    threads : int, optional
+        Worker threads for this call.
+
+    Returns
+    -------
+    pyarrow.Table
+        The links with the context columns; the new manifest text is in ``table.schema.metadata[b"ptmlink.manifest"]``.
+
+    Raises
+    ------
+    InputError
+        No network, missing parameters, a bundle that does not pass the check or already has context, or unusable
+        network files.
+    BundleError
+        The output folder cannot be used or written.
+    """
+    pa = _pa()
+    import pyarrow.parquet as pq
+
+    with _tempfile.TemporaryDirectory(prefix="ptmlink-") as tmp_name:
+        target = _Path(out) if out is not None else _Path(tmp_name) / "bundle"
+        _ptmlink.run_context(
+            _os.fspath(bundle),
+            str(target),
+            overwrite,
+            *_network_args(omnipath, string_links, string_aliases, string_threshold, rwr),
+            threads,
+            progress,
+        )
+        try:
+            table = pq.read_table(target / "links.parquet", memory_map=False)
+            manifest_text = (target / "manifest.json").read_text(encoding="utf-8")
+        except (OSError, pa.ArrowException) as e:
+            raise BundleError(f"{target}: the bundle just written cannot be read back: {e}") from e
+    metadata = dict(table.schema.metadata or {})
+    metadata[MANIFEST_METADATA_KEY] = manifest_text.encode("utf-8")
+    return table.replace_schema_metadata(metadata)
 
 
 def fetch(

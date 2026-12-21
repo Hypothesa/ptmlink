@@ -150,11 +150,19 @@ pub(super) struct LinksAcc<'a> {
     csv: Option<&'a [Vec<String>]>,
     /// Parquet rows seen.
     pub rows: usize,
+    /// The manifest has a `context` block, so the four context columns are expected.
+    context: bool,
 }
 
 impl<'a> LinksAcc<'a> {
-    pub(super) fn new(sites: &'a [SiteRow], facts: Facts, csv: Option<&'a [Vec<String>]>) -> Self {
+    pub(super) fn new(
+        sites: &'a [SiteRow],
+        facts: Facts,
+        csv: Option<&'a [Vec<String>]>,
+        context: bool,
+    ) -> Self {
         LinksAcc {
+            context,
             csv,
             rows: 0,
             sites,
@@ -202,6 +210,12 @@ impl<'a> LinksAcc<'a> {
         else {
             return;
         };
+        let ctx_cols: Option<Vec<&Float64Array>> = if self.context {
+            let cols: Vec<&Float64Array> = (10..14).filter_map(f64s).collect();
+            (cols.len() == 4).then_some(cols)
+        } else {
+            None
+        };
         for i in 0..b.num_rows() {
             let row = input.value(i);
             let sid = cell(site, i);
@@ -215,7 +229,7 @@ impl<'a> LinksAcc<'a> {
 
             if let Some(csv) = self.csv {
                 let text = |v: Option<String>| v.unwrap_or_default();
-                let want = [
+                let mut want = vec![
                     sid.unwrap_or("").to_string(),
                     eid.unwrap_or("").to_string(),
                     cell(gene, i).unwrap_or("").to_string(),
@@ -227,11 +241,47 @@ impl<'a> LinksAcc<'a> {
                     text(rs.map(|x| x.to_string())),
                     row.to_string(),
                 ];
+                if let Some(cols) = &ctx_cols {
+                    want.extend((0..4).map(|c| {
+                        text((!cols[c].is_null(i)).then(|| cols[c].value(i).to_string()))
+                    }));
+                }
                 if csv.get(self.rows).is_none_or(|r| r.as_slice() != want) {
                     let at = self.rows + 1;
                     self.issues.add("links.csv", "differs", || {
                         format!("links.csv row {at} is not the same as row {at} of links.parquet")
                     });
+                }
+            }
+            if let Some(cols) = &ctx_cols {
+                let v: Vec<Option<f64>> = (0..4)
+                    .map(|c| (!cols[c].is_null(i)).then(|| cols[c].value(i)))
+                    .collect();
+                for (c, x) in v.iter().enumerate() {
+                    let raw = c % 2 == 0;
+                    if let Some(x) = x {
+                        let bad = !x.is_finite() || *x < 0.0 || (raw && *x > 1.0);
+                        if bad {
+                            self.issues.add("links.values", "context_range", || {
+                                format!(
+                                    "{} is {x} for input_row {row}; a raw context is a probability in 0 to 1 and a degree-corrected one is >= 0",
+                                    crate::context::CONTEXT_COLUMNS[c]
+                                )
+                            });
+                        }
+                    }
+                }
+                for n in [0, 2] {
+                    if v[n].is_none() && v[n + 1].is_some() {
+                        self.issues
+                            .add("links.values", "context_dc_without_raw", || {
+                                format!(
+                                    "{} has a value but {} is null (input_row {row})",
+                                    crate::context::CONTEXT_COLUMNS[n + 1],
+                                    crate::context::CONTEXT_COLUMNS[n]
+                                )
+                            });
+                    }
                 }
             }
             self.rows += 1;
@@ -571,7 +621,25 @@ pub(super) fn manifest_constants(m: &Value, has_scores: bool) -> Vec<String> {
     };
     want("/citations", citations_value());
     want("/licences/notes", serde_json::json!(LICENCE_NOTES));
-    want("/licences/no_redistribution", Value::Bool(false));
+    // No redistribution: false, unless a network input says otherwise (or states no licence at all).
+    let network_forbids = m
+        .pointer("/context/networks")
+        .and_then(Value::as_object)
+        .is_some_and(|nets| {
+            nets.values().filter(|n| !n.is_null()).any(|n| {
+                n.get("kind").and_then(Value::as_str) == Some("omnipath")
+                    && match n.get("licences_block") {
+                        Some(Value::Object(b)) => {
+                            b.get("no_redistribution").and_then(Value::as_bool) == Some(true)
+                                || b.get("licences")
+                                    .and_then(Value::as_array)
+                                    .is_none_or(Vec::is_empty)
+                        }
+                        _ => true,
+                    }
+            })
+        });
+    want("/licences/no_redistribution", Value::Bool(network_forbids));
     want("/inputs/library/licence", Value::String(KL_LICENCE.into()));
     if has_scores {
         want("/licences/non_commercial", Value::Bool(true));

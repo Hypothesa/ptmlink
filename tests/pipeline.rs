@@ -33,6 +33,7 @@ fn request(cache: &std::path::Path, out: &std::path::Path) -> ScoreRequest {
         csv: false,
         overwrite: false,
         verify: false,
+        context: Default::default(),
     }
 }
 

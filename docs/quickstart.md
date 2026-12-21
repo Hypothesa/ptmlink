@@ -91,6 +91,31 @@ The bundle holds `links.parquet` (one row per site and kinase kept), `edges.parq
 network format v1 edges), `sites.csv` (every input row, used or not, and why) and `manifest.json`; see
 [Formats](formats.md).
 
+## 6. Add network context (v0.2)
+
+Context says how close a kinase is to the site's protein in a protein network: a random walk with restart from the
+kinase. It needs a network you bring (ptmlink never downloads one) and the walk parameters, which have **no default**
+(they are chosen on training folds in the calibration phase, so you give them):
+
+```bash
+# a ptmweave network folder (OmniPath) and/or the STRING v12 human files as downloaded
+ptmlink score --sites sites.csv --sequences human.fasta --out links/ \
+    --omnipath omnipath-net/ \
+    --string-links 9606.protein.links.v12.0.txt.gz --string-aliases 9606.protein.aliases.v12.0.txt.gz \
+    --string-threshold N --rwr-restart R --rwr-tol T --rwr-max-iter M
+
+# or add it to a bundle you already have; the bundle given is not changed, a new one is written
+ptmlink context --links links/ --omnipath omnipath-net/ \
+    --rwr-restart R --rwr-tol T --rwr-max-iter M --out links-ctx/
+ptmlink check links-ctx/
+```
+
+(`N`, `R`, `T` and `M` stand for the values you choose: ptmlink states none.) The links get four more columns,
+`context_omnipath`, `context_omnipath_dc`, `context_string`, `context_string_dc`. A value is **null**, never zero, where
+the kinase or the site's protein is not in the network, or the site has no UniProt accession; a network you did not
+give has null columns. The summary and `manifest.json` count each reason per network. STRING is CC BY 4.0: the
+manifest credits it and lists the changes ptmlink made. See [Method](method.md) and [Formats](formats.md).
+
 ## The same in Python
 
 ```python
@@ -101,7 +126,9 @@ print(links.to_pandas().head())                                              # n
 print(ptmlink.check("links/").ok, ptmlink.read("links/").manifest["counts"]["sites"])
 ```
 
-`ptmlink.fetch()` does what `ptmlink fetch kinase-library` does. See [Python](python.md).
+`ptmlink.fetch()` does what `ptmlink fetch kinase-library` does. With a network,
+`ptmlink.score(..., omnipath="omnipath-net/", rwr=(R, T, M))` returns the links with the context columns, and
+`ptmlink.context("links/", omnipath=..., rwr=...)` adds them to an existing bundle. See [Python](python.md).
 
 ## Licence of the outputs
 

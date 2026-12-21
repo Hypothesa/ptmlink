@@ -14,6 +14,7 @@ __all__ = [
     "FetchError",
     "BundleError",
     "run_score",
+    "run_context",
     "run_fetch",
     "run_check",
 ]
@@ -44,6 +45,23 @@ def run_score(
     csv: bool,
     overwrite: bool,
     verify: bool,
+    threads: int | None,
+    progress: Callable[[dict[str, Any]], None] | None,
+    omnipath: str | None,
+    string_links: str | None,
+    string_aliases: str | None,
+    string_threshold: int | None,
+    rwr: tuple[float, float, int] | None,
+) -> dict[str, Any]: ...
+def run_context(
+    bundle: str,
+    out: str,
+    overwrite: bool,
+    omnipath: str | None,
+    string_links: str | None,
+    string_aliases: str | None,
+    string_threshold: int | None,
+    rwr: tuple[float, float, int] | None,
     threads: int | None,
     progress: Callable[[dict[str, Any]], None] | None,
 ) -> dict[str, Any]: ...

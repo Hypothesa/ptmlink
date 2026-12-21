@@ -10,7 +10,9 @@ const ABOUT: &str =
 const LONG_ABOUT: &str = "\
 Link PTM sites to the kinases likely to modify them. v0.1 scores each phospho-Ser/Thr/Tyr site against the \
 Kinase Library matrices (log2 score, percentile, ranks) and writes a result bundle: links.parquet (and links.csv), \
-edges.parquet in ptmweave format v1, sites.csv (every input row, used or not, with its reason) and manifest.json.
+edges.parquet in ptmweave format v1, sites.csv (every input row, used or not, with its reason) and manifest.json. \
+With a network (OmniPath through ptmweave, and/or STRING v12) the links also get context columns, a random walk with \
+restart from the kinase to the site's protein; `ptmlink context` adds them to an existing bundle.
 
 The Kinase Library data is not part of ptmlink. `ptmlink fetch kinase-library` downloads it from PyPI into your \
 cache (or use --from-installed for a package you already have). It is licensed CC BY-NC-SA 3.0: results computed \
@@ -22,6 +24,7 @@ EXAMPLES:
   ptmlink inspect sites.csv --sequences human.fasta
   ptmlink score --sites sites.csv --sequences human.fasta --out links/ --top-k 10
   ptmlink score --sites sites.csv --sequences human.fasta --out links/ --min-percentile 90 --csv
+  ptmlink context --links links/ --omnipath net/ --rwr-restart R --rwr-tol T --rwr-max-iter N --out links-ctx/
   ptmlink check links/
 
 EXIT CODES:
@@ -63,7 +66,7 @@ pub enum ProgressMode {
     None,
 }
 
-/// The subcommands of v0.1 (`context`, `calibrate` and `benchmark` arrive in v0.2).
+/// The subcommands (`calibrate` and `benchmark` arrive later in v0.2).
 #[derive(Subcommand, Debug)]
 pub enum Command {
     /// Get data ptmlink needs (the Kinase Library).
@@ -82,6 +85,11 @@ pub enum Command {
         after_help = "EXAMPLE:\n  ptmlink score --sites sites.csv --sequences human.fasta --out links/ --top-k 10\n\nThe Kinase Library comes from `ptmlink fetch kinase-library` unless --library is given. The output folder must be empty unless --overwrite is set. The manifest carries the CC BY-NC-SA 3.0 licence of the Kinase Library."
     )]
     Score(Box<ScoreArgs>),
+    /// Add network context (OmniPath, STRING) to the links of an existing bundle; the result is a new bundle.
+    #[command(
+        after_help = "EXAMPLE:\n  ptmlink context --links links/ --omnipath omnipath-net/ --rwr-restart R --rwr-tol T --rwr-max-iter N --out links-ctx/\n\nThe bundle given is never changed. There is no default for the walk parameters or for the STRING threshold: they are chosen on training folds in the calibration phase, so you give them. ptmlink never downloads a network: bring a ptmweave network folder (OmniPath) and/or the STRING v12 human links and aliases files. STRING is CC BY 4.0: the manifest credits it and lists the changes made."
+    )]
+    Context(Box<ContextArgs>),
     /// Validate a result bundle (manifest, schema, sizes, sha256, row counts); exit 1 on errors.
     #[command(after_help = "EXAMPLE:\n  ptmlink check links/")]
     Check {
@@ -126,6 +134,77 @@ pub struct InspectArgs {
     /// Canonical sequences: a UniProt FASTA, or a mapping table with a sequence column.
     #[arg(long, value_name = "FASTA|TABLE")]
     pub sequences: Option<PathBuf>,
+}
+
+/// The network and walk options shared by `score` and `context`. A network needs the three walk parameters, and STRING
+/// needs its threshold: none has a default (hard rule 5).
+#[derive(Args, Debug, Clone, Default)]
+pub struct NetworkArgs {
+    /// A ptmweave network folder (the OmniPath network): manifest.json with nodes and edges as parquet or csv.
+    #[arg(long, value_name = "DIR", help_heading = "Network context")]
+    pub omnipath: Option<PathBuf>,
+    /// The STRING v12 human links file (9606.protein.links.v12.0.txt or .gz). Needs --string-aliases and --string-threshold.
+    #[arg(long, value_name = "FILE", help_heading = "Network context")]
+    pub string_links: Option<PathBuf>,
+    /// The STRING v12 human aliases file (9606.protein.aliases.v12.0.txt or .gz).
+    #[arg(long, value_name = "FILE", help_heading = "Network context")]
+    pub string_aliases: Option<PathBuf>,
+    /// Keep STRING links with combined_score at least N (0 to 1000). No default.
+    #[arg(long, value_name = "N", value_parser = parse_string_threshold, help_heading = "Network context")]
+    pub string_threshold: Option<u32>,
+    /// Restart probability of the random walk, in (0, 1]. No default.
+    #[arg(long, value_name = "R", value_parser = parse_restart, help_heading = "Network context")]
+    pub rwr_restart: Option<f64>,
+    /// L1 tolerance of the walk (a positive number). No default.
+    #[arg(long, value_name = "T", value_parser = parse_tol, help_heading = "Network context")]
+    pub rwr_tol: Option<f64>,
+    /// Most iterations of the walk (at least 1). No default.
+    #[arg(long, value_name = "N", value_parser = parse_top_k, help_heading = "Network context")]
+    pub rwr_max_iter: Option<usize>,
+}
+
+impl NetworkArgs {
+    /// The library options. The three walk parameters are given together or not at all.
+    pub fn to_options(&self) -> Result<ptmlink::context::ContextOptions, String> {
+        let rwr = match (self.rwr_restart, self.rwr_tol, self.rwr_max_iter) {
+            (None, None, None) => None,
+            (Some(r), Some(t), Some(n)) => {
+                Some(ptmlink::context::RwrParams::new(r, t, n).map_err(|e| e.to_string())?)
+            }
+            _ => {
+                return Err("--rwr-restart, --rwr-tol and --rwr-max-iter go together; there is no default for any of them".to_string());
+            }
+        };
+        let options = ptmlink::context::ContextOptions {
+            omnipath: self.omnipath.clone(),
+            string_links: self.string_links.clone(),
+            string_aliases: self.string_aliases.clone(),
+            string_threshold: self.string_threshold,
+            rwr,
+        };
+        options.validate().map_err(|e| e.to_string())?;
+        Ok(options)
+    }
+}
+
+/// Arguments of `context`.
+#[derive(Args, Debug)]
+pub struct ContextArgs {
+    /// The bundle folder to read (written by `ptmlink score`; it is not changed).
+    #[arg(long, value_name = "DIR")]
+    pub links: PathBuf,
+    /// The networks and the walk parameters.
+    #[command(flatten)]
+    pub network: NetworkArgs,
+    /// The new bundle folder.
+    #[arg(long, value_name = "DIR")]
+    pub out: PathBuf,
+    /// Replace the files of an earlier bundle in a non-empty output folder.
+    #[arg(long)]
+    pub overwrite: bool,
+    /// Worker threads (default: one per core).
+    #[arg(long, value_name = "N", value_parser = parse_threads)]
+    pub threads: Option<usize>,
 }
 
 /// Arguments of `score`.
@@ -174,6 +253,33 @@ pub struct ScoreArgs {
     /// Worker threads (default: one per core).
     #[arg(long, value_name = "N", value_parser = parse_threads)]
     pub threads: Option<usize>,
+    /// Network context columns (v0.2): give a network and the walk parameters.
+    #[command(flatten)]
+    pub network: NetworkArgs,
+}
+
+/// `--string-threshold`: an integer from 0 to 1000 (STRING's combined_score scale).
+pub fn parse_string_threshold(s: &str) -> Result<u32, String> {
+    match s.trim().parse::<u32>() {
+        Ok(v) if v <= 1000 => Ok(v),
+        _ => Err(format!("'{s}' is not an integer from 0 to 1000")),
+    }
+}
+
+/// `--rwr-restart`: a number in (0, 1].
+pub fn parse_restart(s: &str) -> Result<f64, String> {
+    match s.trim().parse::<f64>() {
+        Ok(v) if v.is_finite() && v > 0.0 && v <= 1.0 => Ok(v),
+        _ => Err(format!("'{s}' is not a number in (0, 1]")),
+    }
+}
+
+/// `--rwr-tol`: a positive finite number.
+pub fn parse_tol(s: &str) -> Result<f64, String> {
+    match s.trim().parse::<f64>() {
+        Ok(v) if v.is_finite() && v > 0.0 => Ok(v),
+        _ => Err(format!("'{s}' is not a positive number")),
+    }
 }
 
 /// `--min-percentile`: a finite number from 0 to 100.
@@ -372,8 +478,8 @@ mod tests {
     }
 
     #[test]
-    fn v02_commands_are_not_there() {
-        for c in ["context", "calibrate", "benchmark"] {
+    fn later_v02_commands_are_not_there_yet() {
+        for c in ["calibrate", "benchmark"] {
             assert_eq!(
                 parse(&[c]).unwrap_err().kind(),
                 ErrorKind::InvalidSubcommand,

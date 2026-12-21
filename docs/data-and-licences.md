@@ -77,11 +77,17 @@ Sites and sequences are yours; ptmlink reads them and records their sha256 and r
 sequences are CC BY 4.0 (as ptmweave records it). A licence block of another input, passed in by a caller, is copied
 into `manifest.json` under `licences.inputs` and not altered; v0.1 has no option on the command line to give one.
 
-## Not in v0.1 (planned for v0.2)
+## Network context (v0.2) and what is not in v0.1
 
-Network context (OmniPath through ptmweave, each resource under its own licence; STRING v12, CC BY 4.0, to be
-credited with changes indicated) and a **published calibration**. The fitted calibration is derived from Kinase Library
+Network context reads networks that **you** bring: a ptmweave network folder (OmniPath; each resource keeps its own
+licence, which the ptmweave manifest states and ptmlink copies into `context.networks.omnipath.licences_block` and
+`licences.inputs`) and the STRING v12 human files (CC BY 4.0). ptmlink never downloads or redistributes a network. STRING
+asks to be credited and changes to be indicated: the manifest's `context.networks.string.credit` and `changes` say that
+the links were thresholded, weighted, mapped to UniProt and used as random-walk features. The licence of an OmniPath
+resource that forbids redistribution makes `licences.no_redistribution` true in the manifest; a ptmweave manifest that
+states no licence is recorded as `unknown` and treated the same way. Not yet in this repository: a **published
+calibration**. The fitted calibration is derived from Kinase Library
 scores and from curated pairs, so it will be released **separately** from the code, under CC BY-NC-SA 3.0 (or stricter
 if an input requires it), as a GitHub release asset with its own Zenodo record, never inside the crate, the wheels or
-the repository. Which curated-pair resources go into it is still an open decision of the owner. None of this is in
-0.1.0.
+the repository. Which curated-pair resources go into it is still an open decision of the owner. The calibration is
+not in 0.1.0.

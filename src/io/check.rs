@@ -183,26 +183,43 @@ impl Checks {
         };
         let declared = self.check_outputs(dir, &manifest, &names);
         let facts = Facts::from_manifest(&manifest);
+        // The context columns are in the tables if and only if the manifest has a `context` block.
+        let has_ctx = manifest.get("context").is_some_and(|c| !c.is_null());
         let sites = self.check_sites(dir, &declared);
         let mut content = Issues::default();
         let site_info: Option<Vec<SiteRow>> =
             sites.as_ref().map(|s| site_rows(&s.rows, &mut content));
-        let csv_rows = self.read_links_csv(dir, &declared);
+        let csv_rows = self.read_links_csv(dir, &declared, has_ctx);
         // The rows of both tables are visited while they are decoded; the content checks need sites.csv, so they
         // are skipped when it cannot be read (reported already).
         let mut links_acc = site_info
             .as_deref()
-            .map(|s| LinksAcc::new(s, facts.clone(), csv_rows.as_deref()));
+            .map(|s| LinksAcc::new(s, facts.clone(), csv_rows.as_deref(), has_ctx));
         let mut edges_acc = EdgesAcc::new(facts.clone());
-        let links = self.check_table(dir, "links.parquet", LINKS_SCHEMA, &declared, &mut |b| {
-            if let Some(a) = links_acc.as_mut() {
-                a.batch(b);
-            }
-        });
-        let edges = self.check_table(dir, "edges.parquet", EDGES_SCHEMA, &declared, &mut |b| {
-            edges_acc.batch(b);
-        });
+        let links = self.check_table(
+            dir,
+            "links.parquet",
+            LINKS_SCHEMA,
+            &declared,
+            has_ctx,
+            &mut |b| {
+                if let Some(a) = links_acc.as_mut() {
+                    a.batch(b);
+                }
+            },
+        );
+        let edges = self.check_table(
+            dir,
+            "edges.parquet",
+            EDGES_SCHEMA,
+            &declared,
+            false,
+            &mut |b| {
+                edges_acc.batch(b);
+            },
+        );
         self.check_identities(&manifest);
+        self.check_context(&manifest, links.as_ref());
         if let Some(rows) = links.as_ref().map(|t| t.rows) {
             if let Some(w) = count(&manifest, "counts.links.written") {
                 if rows != w {
@@ -302,6 +319,7 @@ impl Checks {
         &mut self,
         dir: &Path,
         declared: &BTreeMap<String, u64>,
+        context: bool,
     ) -> Option<Vec<Vec<String>>> {
         let p = dir.join("links.csv");
         if !p.is_file() {
@@ -322,7 +340,10 @@ impl Checks {
             }
         };
         let (header, rows) = records.split_first()?;
-        let want: Vec<&str> = super::LINKS_COLUMNS.to_vec();
+        let mut want: Vec<&str> = super::LINKS_COLUMNS.to_vec();
+        if context {
+            want.extend(crate::context::CONTEXT_COLUMNS);
+        }
         if header.iter().map(String::as_str).collect::<Vec<_>>() != want
             || rows.iter().any(|r| r.len() != want.len())
         {
@@ -495,6 +516,7 @@ impl Checks {
         file: &str,
         schema_text: &str,
         declared: &BTreeMap<String, u64>,
+        context: bool,
         visit: &mut dyn FnMut(&RecordBatch),
     ) -> Option<Table> {
         let p = dir.join(file);
@@ -511,7 +533,7 @@ impl Checks {
                 return None;
             }
         };
-        for problem in column_problems(&table.columns, &schema) {
+        for problem in column_problems(&table.columns, &schema, context) {
             self.error("parquet.columns", format!("{file}: {problem}"));
         }
         if let Some(d) = declared.get(file) {
@@ -686,6 +708,109 @@ impl Checks {
         );
     }
 
+    /// The `context` block against the tables: nulls per context column equal the manifest's counts (a network that was
+    /// omitted has only nulls), and the block's own sums agree.
+    fn check_context(&mut self, m: &Value, links: Option<&Table>) {
+        let Some(ctx) = m.get("context").filter(|c| !c.is_null()) else {
+            return;
+        };
+        let written = count(m, "counts.links.written");
+        for (i, name) in ["omnipath", "string"].into_iter().enumerate() {
+            let raw = crate::context::CONTEXT_COLUMNS[2 * i];
+            let dc = crate::context::CONTEXT_COLUMNS[2 * i + 1];
+            let nulls = |c: &str| links.and_then(|t| t.nulls.get(c).copied());
+            let net = ctx.pointer(&format!("/networks/{name}"));
+            let Some(net) = net.filter(|n| n.is_object()) else {
+                // Omitted: every link has a null.
+                if net.is_some() {
+                    for c in [raw, dc] {
+                        if let (Some(n), Some(w)) = (nulls(c), written) {
+                            if n != w {
+                                self.error(
+                                    "counts.rows",
+                                    format!("{name} was omitted, so every link has a null {c}; links.parquet has {n} nulls for {w} links"),
+                                );
+                            }
+                        }
+                    }
+                }
+                continue;
+            };
+            let mut identity = |ok: Option<bool>, what: String| {
+                if ok == Some(false) {
+                    self.findings.push(Finding {
+                        severity: Severity::Error,
+                        code: "counts.identity",
+                        message: format!("context {name}: {what} does not hold"),
+                    });
+                }
+            };
+            let get = |p: &str| count(net, p);
+            identity(
+                get("counts.links").zip(written).map(|(a, b)| a == b),
+                "counts.links = counts.links.written".to_string(),
+            );
+            identity(
+                sum_map(net, "counts.null_by_reason")
+                    .zip(get("counts.links_null_context"))
+                    .map(|(a, b)| a == b),
+                "links_null_context = sum(null_by_reason)".to_string(),
+            );
+            identity(
+                get("counts.links_null_context_dc")
+                    .zip(
+                        get("counts.links_null_context")
+                            .zip(get("counts.dc_null_substrate_isolated")),
+                    )
+                    .map(|(d, (r, i))| d == r + i),
+                "links_null_context_dc = links_null_context + dc_null_substrate_isolated"
+                    .to_string(),
+            );
+            identity(
+                match (
+                    get("counts.kinases.distinct"),
+                    get("counts.kinases.present"),
+                    get("counts.kinases.missing"),
+                    get("counts.kinases.invalid_accession"),
+                ) {
+                    (Some(d), Some(p), Some(x), Some(v)) => Some(d == p + x + v),
+                    _ => None,
+                },
+                "kinases.distinct = present + missing + invalid_accession".to_string(),
+            );
+            identity(
+                match (
+                    get("counts.substrates.distinct"),
+                    get("counts.substrates.present"),
+                    get("counts.substrates.missing"),
+                ) {
+                    (Some(d), Some(p), Some(x)) => Some(d == p + x),
+                    _ => None,
+                },
+                "substrates.distinct = present + missing".to_string(),
+            );
+            identity(
+                get("rwr.kinases_walked")
+                    .zip(get("counts.kinases.present"))
+                    .map(|(a, b)| a == b),
+                "rwr.kinases_walked = kinases.present".to_string(),
+            );
+            for (c, key) in [
+                (raw, "counts.links_null_context"),
+                (dc, "counts.links_null_context_dc"),
+            ] {
+                if let (Some(n), Some(want)) = (nulls(c), get(key)) {
+                    if n != want {
+                        self.error(
+                            "counts.rows",
+                            format!("{n} null {c} in links.parquet, the manifest says {want}"),
+                        );
+                    }
+                }
+            }
+        }
+    }
+
     /// Compare `sites.csv` with the counts: every input row, used and unused by reason, links kept.
     fn check_site_rows(&mut self, s: &Sites, m: &Value) {
         let col = |name: &str| SITES_COLUMNS.iter().position(|c| *c == name).unwrap_or(0);
@@ -855,13 +980,16 @@ fn guarded<T>(f: impl FnOnce() -> T) -> Result<T, String> {
 }
 
 /// Differences between the table's columns and a schema's `required` list, types and nullability.
-fn column_problems(found: &[(String, String, bool)], schema: &Value) -> Vec<String> {
+fn column_problems(found: &[(String, String, bool)], schema: &Value, context: bool) -> Vec<String> {
     let mut out = Vec::new();
-    let want: Vec<&str> = schema
+    let mut want: Vec<&str> = schema
         .get("required")
         .and_then(Value::as_array)
         .map(|a| a.iter().filter_map(Value::as_str).collect())
         .unwrap_or_default();
+    if context {
+        want.extend(crate::context::CONTEXT_COLUMNS);
+    }
     let names: Vec<&str> = found.iter().map(|c| c.0.as_str()).collect();
     if names != want {
         out.push(format!("columns are {names:?}, expected {want:?}"));
@@ -1020,6 +1148,8 @@ enum T {
     Map(&'static T),
     /// An array of the shape.
     Arr(&'static T),
+    /// Anything (a block copied from another source's manifest).
+    Any,
 }
 
 static SITES_COUNTS: T = T::Obj(&[
@@ -1131,6 +1261,113 @@ static CITATION: T = T::Obj(&[
     ("pages", &T::Str),
     ("doi", &T::Str),
 ]);
+static NET_FILE: T = T::Obj(&[("role", &T::Str), ("file", &T::Str), ("sha256", &T::Sha)]);
+static NET_GRAPH: T = T::Obj(&[
+    ("rows_read", &T::Int),
+    ("edges", &T::Int),
+    ("nodes", &T::Int),
+    ("isolated_nodes", &T::Int),
+    ("duplicates_merged", &T::Int),
+    ("skipped", &T::Map(&T::Int)),
+    ("adjusted", &T::Map(&T::Int)),
+    ("node_rows_read", &T::Int),
+    ("node_skipped", &T::Map(&T::Int)),
+]);
+static NET_MAPPING: T = T::Obj(&[
+    ("alias_rows_read", &T::Int),
+    ("alias_rows_bad", &T::Int),
+    ("alias_rows_uniprot_ac", &T::Int),
+    ("alias_rows_not_accession", &T::Int),
+    ("string_ids_with_uniprot_ac", &T::Int),
+    ("ids_mapped", &T::Int),
+    ("ids_ambiguous", &T::Int),
+    ("ids_not_in_known_set", &T::Int),
+    ("ids_sharing_accession", &T::Int),
+]);
+static NET_COUNTS: T = T::Obj(&[
+    (
+        "kinases",
+        &T::Obj(&[
+            ("distinct", &T::Int),
+            ("present", &T::Int),
+            ("missing", &T::Int),
+            ("invalid_accession", &T::Int),
+            ("without_accession", &T::Int),
+        ]),
+    ),
+    (
+        "substrates",
+        &T::Obj(&[
+            ("distinct", &T::Int),
+            ("present", &T::Int),
+            ("missing", &T::Int),
+        ]),
+    ),
+    ("links", &T::Int),
+    ("links_null_context", &T::Int),
+    ("links_null_context_dc", &T::Int),
+    ("null_by_reason", &T::Map(&T::Int)),
+    ("dc_null_substrate_isolated", &T::Int),
+    ("links_non_converged_source", &T::Int),
+]);
+static NETWORK: T = T::Obj(&[
+    ("kind", &T::Enum(&["omnipath", "string"])),
+    ("format", &T::Opt(&T::Str)),
+    ("source_version", &T::Opt(&T::Str)),
+    ("files", &T::Arr(&NET_FILE)),
+    ("licence", &T::Opt(&T::Str)),
+    ("licence_url", &T::Opt(&T::Str)),
+    ("licences_block", &T::Any),
+    ("changes", &T::Arr(&T::Str)),
+    ("parameters", &T::Map(&T::Str)),
+    ("weights", &T::Str),
+    ("threshold", &T::Opt(&T::Int)),
+    ("credit", &T::Opt(&T::Str)),
+    ("graph", &NET_GRAPH),
+    ("mapping", &T::Opt(&NET_MAPPING)),
+    (
+        "rwr",
+        &T::Obj(&[("kinases_walked", &T::Int), ("not_converged", &T::Int)]),
+    ),
+    ("counts", &NET_COUNTS),
+]);
+static OUTPUT_ROW: T = T::Obj(&[
+    ("file", &T::Str),
+    ("rows", &T::Int),
+    ("bytes", &T::Int),
+    ("sha256", &T::Sha),
+]);
+static CONTEXT_PARENT: T = T::Obj(&[
+    ("manifest_sha256", &T::Sha),
+    ("created", &T::Opt(&T::Ts)),
+    (
+        "ptmlink",
+        &T::Opt(&T::Obj(&[
+            ("version", &T::Str),
+            ("git_commit", &T::Opt(&T::Hex(40))),
+        ])),
+    ),
+    ("outputs", &T::Arr(&OUTPUT_ROW)),
+]);
+static CONTEXT: T = T::Obj(&[
+    (
+        "rwr",
+        &T::Obj(&[
+            ("restart", &T::Num),
+            ("tol", &T::Num),
+            ("max_iter", &T::Int),
+        ]),
+    ),
+    ("degree_correction", &T::Str),
+    (
+        "networks",
+        &T::Obj(&[
+            ("omnipath", &T::Opt(&NETWORK)),
+            ("string", &T::Opt(&NETWORK)),
+        ]),
+    ),
+    ("parent", &T::Opt(&CONTEXT_PARENT)),
+]);
 static MANIFEST: T = T::Obj(&[
     ("format", &T::Const(MANIFEST_FORMAT)),
     (
@@ -1170,7 +1407,16 @@ static MANIFEST: T = T::Obj(&[
 /// Empty when the manifest has the shape.
 pub fn manifest_errors(m: &Value) -> Vec<String> {
     let mut errs = Vec::new();
-    walk(&MANIFEST, m, "", &mut errs);
+    // `context` is the one optional key (additive in format 1): checked on its own, present or not.
+    match m.as_object() {
+        Some(o) if o.contains_key("context") => {
+            let mut rest = o.clone();
+            let ctx = rest.remove("context").unwrap_or(Value::Null);
+            walk(&MANIFEST, &Value::Object(rest), "", &mut errs);
+            walk(&CONTEXT, &ctx, "/context", &mut errs);
+        }
+        _ => walk(&MANIFEST, m, "", &mut errs),
+    }
     errs
 }
 
@@ -1275,6 +1521,7 @@ fn walk(t: &T, v: &Value, path: &str, errs: &mut Vec<String>) {
                 }
             }
         },
+        T::Any => {}
         T::Arr(inner) => match v.as_array() {
             None => fail(errs, "an array"),
             Some(a) => {

@@ -22,6 +22,8 @@
 //! A pair given several times (also in both directions, which is how STRING lists every link) is **merged with the
 //! largest weight**; each repeat is counted in [`GraphReport::duplicates_merged`].
 
+#[cfg(feature = "parquet")]
+mod apply;
 mod edgelist;
 mod graph;
 #[cfg(feature = "parquet")]
@@ -29,6 +31,11 @@ mod ptmweave;
 mod rwr;
 mod string;
 
+#[cfg(feature = "parquet")]
+pub use apply::{
+    CONTEXT_COLUMNS, ContextCounts, ContextError, ContextOptions, ContextTable, DEGREE_CORRECTION,
+    KinaseSet, NetworkCounts, NetworkLicence, WEIGHTS_RULE,
+};
 pub use edgelist::{EdgeListOptions, read_edge_list};
 pub use graph::{ColumnStochastic, Graph, GraphBuilder, GraphReport, MappingReport};
 #[cfg(feature = "parquet")]

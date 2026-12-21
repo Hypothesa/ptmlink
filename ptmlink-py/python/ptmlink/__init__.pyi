@@ -18,6 +18,7 @@ __all__ = [
     "PtmlinkWarning",
     "__version__",
     "check",
+    "context",
     "fetch",
     "read",
     "score",
@@ -43,6 +44,7 @@ _PathLike = str | os.PathLike[str]
 _Sites = _PathLike | pa.Table | pa.RecordBatch | _DataFrame
 _Sequences = _PathLike | Mapping[str, str] | pa.Table | _DataFrame | Any
 _Progress = Callable[[dict[str, Any]], None]
+_Rwr = tuple[float, float, int] | Mapping[str, float]
 
 def score(
     sites: _Sites,
@@ -61,6 +63,24 @@ def score(
     verify: bool = False,
     cache: _PathLike | None = None,
     library_version: str = ...,
+    omnipath: _PathLike | None = None,
+    string_links: _PathLike | None = None,
+    string_aliases: _PathLike | None = None,
+    string_threshold: int | None = None,
+    rwr: _Rwr | None = None,
+) -> pa.Table: ...
+def context(
+    bundle: _PathLike,
+    *,
+    omnipath: _PathLike | None = None,
+    string_links: _PathLike | None = None,
+    string_aliases: _PathLike | None = None,
+    string_threshold: int | None = None,
+    rwr: _Rwr | None = None,
+    out: _PathLike | None = None,
+    overwrite: bool = False,
+    progress: _Progress | None = None,
+    threads: int | None = None,
 ) -> pa.Table: ...
 def fetch(
     version: str = ...,

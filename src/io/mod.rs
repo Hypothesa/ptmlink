@@ -45,6 +45,7 @@
 pub mod check;
 mod content;
 mod csvw;
+pub(crate) mod derive;
 pub mod manifest;
 mod tables;
 mod writer;
