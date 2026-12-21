@@ -36,7 +36,7 @@
 //!   accession or without a site id is not written to `edges.parquet` and is counted in the manifest
 //!   (`counts.edges.not_written`, by reason). **One row per (`source_id`, `target_id`)**: the links of a pair (one per
 //!   matrix of the kinase accession) collapse to the one with the highest `score`, then the higher `log2_score`, then
-//!   the smaller matrix name ([`dedup`]); the rule is the manifest's `edges.dedup_rule` and the counts are
+//!   the smaller matrix name (`src/io/dedup.rs`); the rule is the manifest's `edges.dedup_rule` and the counts are
 //!   `counts.edges.links_with_ids`, `written` and `collapsed`. Edges are in the order of their winning link in
 //!   `links.parquet` (input-site order, then the scorer's rank order), so the same run writes the same rows; they are
 //!   not sorted by ptmweave's key (the writer streams; ptmweave sorts on read). `links.parquet` keeps one row per

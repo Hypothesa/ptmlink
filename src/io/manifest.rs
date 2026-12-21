@@ -5,7 +5,7 @@
 //! * `format`, `generator` (`name` `ptmlink`, `version`, `git_commit`: null outside a git build), `created` (UTC),
 //!   `timings_recorded`, `timings` (seconds per stage);
 //! * `edges`: what the rows of `edges.parquet` are: `source_db` (`kinase_library`, the data source), `score_kind`
-//!   (`percentile` in v0.1; v0.2 writes `probability`) and `dedup_rule` (the text of [`DEDUP_RULE`]);
+//!   (`percentile` in v0.1; v0.2 writes `probability`) and `dedup_rule` (the text of `DEDUP_RULE` in `src/io/dedup.rs`);
 //! * `inputs`: `sites` (file, sha256, rows, shape, whether phospho was assumed), `sequences` (file, sha256, records
 //!   read and kept, skipped by reason, non-standard count) or null, `library` (package, source, version, URL, sdist
 //!   sha256, path, retrieval date, licence, the key of the compact cache, and the warnings of the cache build);
