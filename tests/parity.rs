@@ -1,4 +1,6 @@
-//! The parity gate (v0.1, spec section 9): ptmlink against `kinase-library==1.8.0`.
+//! The parity gate (v0.1, spec section 9): ptmlink against `kinase-library==1.8.0`, **batch route**
+//! (`PhosphoProteomics(..., pad=False, pp=pp, drop_invalid_subs=True).score(values_only=True)` and
+//! `.percentile(values_only=True)`, as ptmweave calls it; owner decision of 2026-12-21).
 //!
 //! The reference is written by `tools/parity/make_reference.py` into `$PTMLINK_PARITY_DIR` (outside the repository;
 //! it holds Kinase Library derived values, which are never committed). `$PTMLINK_KL_DIR` is the package's
@@ -7,13 +9,42 @@
 //! For every reference window and every matrix of its type, the test asserts, with exact equality and no
 //! tolerance:
 //!
-//! * the log2 score, after the package's rounding (4 decimals, half to even), equals the package's;
+//! * the log2 score, `round(round(dot, 3) + log2(favorability), 3)` with halves to even, equals the package's;
 //! * the percentile (2 decimals) equals the package's;
 //! * the rank by percentile and the rank by score equal the package's, over the canonical kinases (the package
 //!   default) and over every matrix (`non_canonical=True`).
 //!
-//! Windows the package rejects must be rejected by ptmlink's window encoder; a window the package pads or trims
-//! (an odd length other than 15) is rejected by ptmlink by design and counted separately.
+//! # Why the score stage separates half-way cells (a finding, measured 2026-12-21)
+//!
+//! The package's matrices are written with 4 decimals, so a sum of matrix terms is an exact multiple of 1e-4 and
+//! about one cell in ten is **half-way** at the third decimal (the sum ends in 5): `np.round` then depends on the
+//! last bit of a floating-point sum. The package sums with `np.dot` on an `int64` window matrix, which numpy casts
+//! and hands to OpenBLAS; the order of that sum depends on the kernel, the CPU and the number of windows in the
+//! call. The same window scored in a batch of 64 and in a batch of 653 gives a different rounded score in about
+//! 0.4 % of its cells, all half-way ones (probe in the task R1 report). The batch route is therefore not a function
+//! of the window at half-way cells, and no deterministic implementation equals it there. (The earlier per-site gate
+//! rounded to 4 decimals, the grid itself, and did not see this.)
+//!
+//! So the test holds each stage to the package as exactly as that stage can be defined, and states what it could not:
+//!
+//! 1. **Score**: every cell whose exact decimal dot is *not* half-way must be equal. A half-way cell is classified
+//!    by integer arithmetic on the matrices (`exact_dot_units`); there the package's value, and ours, must be one of
+//!    the two rounded neighbours (`tie_candidates`), and the rate of equality is printed.
+//! 2. **Percentile**: `percentile_of` applied to the package's own score must equal the package's percentile, for
+//!    every cell. Exact.
+//! 3. **Ranks**: ptmlink's ranks of the package's own scores and percentiles must equal the package's ranks, for
+//!    every cell, canonical and all matrices. Exact.
+//! 4. End to end (windows to ranks) agreement is printed per quantity, not asserted; the percentile of a
+//!    determinate cell is asserted.
+//!
+//! The set of windows the package drops (`drop_invalid_subs=True`) must equal the set ptmlink's window encoder
+//! rejects, in both directions; a window the package pads or trims (an odd length other than 15) is rejected by
+//! ptmlink by design and counted separately.
+//!
+//! **Informational, not asserted:** `stored.tsv` holds the package's *stored* reference score of each window
+//! sampled from its reference phosphoproteome. The test prints how often ptmlink's score equals it (the package's
+//! live batch scores differ from its own stored file in about 2 % of cells, a known upstream difference, see
+//! `docs/method.md`); nothing is compared with a tolerance and nothing is asserted on it.
 //!
 //! A mismatch prints a compact table (count per quantity, the first 20 offending cells) and fails the test. The
 //! test is a gate: when it fails, the cause is fixed in the scorer, never in this file.
@@ -24,9 +55,14 @@
 
 use ptmlink::data::cache::{Cache, KindCache, load_or_build};
 use ptmlink::data::{KinaseLibrary, Kind};
-use ptmlink::percentile::{RankMatrix, percentiles, rank_percentile, rank_score, round_scores};
+use ptmlink::percentile::{
+    RankMatrix, percentile_of, percentiles, rank_percentile, rank_score, round_half_even,
+    round_scores,
+};
 use ptmlink::score::{Options, ScoreMatrix, score_windows};
-use ptmlink::window::{Acceptor, EncodeOptions, Window, WindowError, encode_with};
+use ptmlink::window::{
+    Acceptor, EncodeOptions, FLANK, OTHER, PAD, Window, WindowError, encode_with, slot_of_position,
+};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Instant;
@@ -49,6 +85,9 @@ struct ScoreRow {
     rank_score: Option<u32>,
     rank_percentile_all: u32,
     rank_score_all: u32,
+    /// Score and percentile of the call over the canonical kinases only, from which the canonical ranks come.
+    score_canon: Option<f64>,
+    percentile_canon: Option<f64>,
 }
 
 struct Finding {
@@ -84,7 +123,7 @@ fn read_scores(dir: &std::path::Path) -> HashMap<String, Vec<ScoreRow>> {
     let mut map: HashMap<String, Vec<ScoreRow>> = HashMap::new();
     for l in text.lines().skip(1) {
         let f: Vec<&str> = l.split('\t').collect();
-        assert_eq!(f.len(), 9, "bad scores.tsv line: {l}");
+        assert_eq!(f.len(), 11, "bad scores.tsv line: {l}");
         let canonical = f[2] == "1";
         let opt = |s: &str| -> Option<u32> { (!s.is_empty()).then(|| s.parse().unwrap()) };
         map.entry(f[0].to_string()).or_default().push(ScoreRow {
@@ -96,9 +135,25 @@ fn read_scores(dir: &std::path::Path) -> HashMap<String, Vec<ScoreRow>> {
             rank_score: opt(f[6]),
             rank_percentile_all: f[7].parse().unwrap(),
             rank_score_all: f[8].parse().unwrap(),
+            score_canon: (!f[9].is_empty()).then(|| f[9].parse().unwrap()),
+            percentile_canon: (!f[10].is_empty()).then(|| f[10].parse().unwrap()),
         });
     }
     map
+}
+
+/// `stored.tsv` (window id, kinase, stored reference score), if the reference directory has it.
+fn read_stored(dir: &std::path::Path) -> Option<HashMap<String, HashMap<String, f64>>> {
+    let text = std::fs::read_to_string(dir.join("stored.tsv")).ok()?;
+    let mut map: HashMap<String, HashMap<String, f64>> = HashMap::new();
+    for l in text.lines().skip(1) {
+        let f: Vec<&str> = l.split('\t').collect();
+        assert_eq!(f.len(), 3, "bad stored.tsv line: {l}");
+        map.entry(f[0].to_string())
+            .or_default()
+            .insert(f[1].to_ascii_uppercase(), f[2].parse().unwrap());
+    }
+    Some(map)
 }
 
 fn kind_of(name: &str) -> Kind {
@@ -142,6 +197,71 @@ fn compute(kc: &KindCache, windows: &[Window], opts: &Options) -> Ours {
     }
 }
 
+/// Exact integer dot product of a window with every matrix of a family, in units of 1e-4 (the matrices of the
+/// package are written with 4 decimals). Panics if a matrix value is off that grid: then half-way cells could not
+/// be told apart and the gate would need a different design.
+fn exact_dot_units(kc: &KindCache, w: &Window) -> Vec<i64> {
+    let n = kc.kinases().len();
+    let mut units = vec![0i64; n];
+    for (pi, &p) in kc.positions().iter().enumerate() {
+        let code = w[slot_of_position(p).expect("position in window")];
+        if code == PAD || code == OTHER {
+            continue;
+        }
+        let row = kc.row(pi, code as usize).expect("matrix row");
+        for (u, &v) in units.iter_mut().zip(row) {
+            let k = (v * 1e4).round();
+            assert!(
+                (v * 1e4 - k).abs() < 1e-6,
+                "matrix value {v} is not on the 1e-4 grid"
+            );
+            *u += k as i64;
+        }
+    }
+    units
+}
+
+/// The two scores a half-way cell can have in the batch route: the matrix sum rounded down or up at the third
+/// decimal (`lo`, `lo + 1` thousandths), then the favorability term and the second rounding.
+fn tie_candidates(kc: &KindCache, w: &Window, c: usize, units: i64, opts: &Options) -> (f64, f64) {
+    let lo = units.div_euclid(10);
+    let fav = if kc.kind() == Kind::SerThr {
+        let (s, t) = kc.favorability()[c];
+        if w[FLANK] == 20 { s } else { t }.log2()
+    } else {
+        0.0
+    };
+    let one = |thousandths: i64| {
+        let r = thousandths as f64 / 1000.0;
+        let x = if kc.kind() == Kind::SerThr {
+            r + fav
+        } else {
+            r
+        };
+        round_half_even(x, opts.score_decimals)
+    };
+    (one(lo), one(lo + 1))
+}
+
+/// Cells whose exact dot is half-way at the third decimal.
+#[derive(Default)]
+struct TieStats {
+    cells: usize,
+    equal: usize,
+}
+
+/// End to end (windows to ranks), informational counts of equal cells by quantity.
+#[derive(Default)]
+struct EndToEnd(std::collections::BTreeMap<&'static str, (usize, usize)>);
+
+impl EndToEnd {
+    fn add(&mut self, quantity: &'static str, equal: bool) {
+        let e = self.0.entry(quantity).or_default();
+        e.0 += 1;
+        e.1 += usize::from(equal);
+    }
+}
+
 #[test]
 #[ignore = "needs PTMLINK_PARITY_DIR and PTMLINK_KL_DIR; run with --include-ignored"]
 fn parity_with_kinase_library_1_8_0() {
@@ -179,13 +299,21 @@ fn parity_with_kinase_library_1_8_0() {
 
     let windows = read_windows(&parity_dir);
     let reference = read_scores(&parity_dir);
+    let stored = read_stored(&parity_dir);
     let opts = Options::default();
     assert!(opts.parity, "the gate runs in parity mode");
+    assert_eq!(
+        (opts.score_decimals, opts.percentile_decimals),
+        (3, 2),
+        "the batch route's defaults"
+    );
 
     let mut findings: Vec<Finding> = Vec::new();
     let mut counts: HashMap<&'static str, usize> = HashMap::new();
     let mut by_design_odd_length = 0usize;
     let mut rejected_both = 0usize;
+    // informational: ptmlink's score against the package's stored reference file, by family and priming
+    let mut stored_cells: HashMap<String, (usize, usize)> = HashMap::new();
     let mut comparisons = 0usize;
     let mut compared_windows = 0usize;
     let mut matrices_seen: HashMap<&str, usize> = HashMap::new();
@@ -247,15 +375,19 @@ fn parity_with_kinase_library_1_8_0() {
         }
     }
 
-    // 2. Score each family's windows in one batch and compare every cell.
+    // 2. Score each family's windows in one batch and compare every cell, stage by stage (see the module docs on
+    //    why the score stage separates half-way cells).
     let t_score = Instant::now();
     let mut score_secs = 0.0;
+    let mut tie = TieStats::default();
+    let mut e2e = EndToEnd::default();
     for (kind_name, rows) in &ok_by_kind {
         let kc = cache.kind(kind_of(kind_name)).expect("kind in the cache");
         let encoded: Vec<Window> = rows.iter().map(|(_, e)| *e).collect();
         let t = Instant::now();
         let ours = compute(kc, &encoded, &opts);
         score_secs += t.elapsed().as_secs_f64();
+        let n_k = kc.kinases().len();
         let col_of: HashMap<String, usize> = kc
             .kinases()
             .iter()
@@ -274,44 +406,84 @@ fn parity_with_kinase_library_1_8_0() {
             } else {
                 "tyrosine"
             })
-            .or_default() = kc.kinases().len();
+            .or_default() = n_k;
 
-        for (i, (w, _)) in rows.iter().enumerate() {
+        for (i, (w, enc)) in rows.iter().enumerate() {
             let refrows = reference
                 .get(&w.id)
                 .unwrap_or_else(|| panic!("no reference rows for {}", w.id));
             compared_windows += 1;
-            if refrows.len() != kc.kinases().len() {
+            let mut by_col: Vec<Option<&ScoreRow>> = vec![None; n_k];
+            let mut matrix_set_ok = refrows.len() == n_k;
+            for r in refrows {
+                match col_of.get(&r.kinase.to_ascii_uppercase()) {
+                    Some(&c) if by_col[c].is_none() => by_col[c] = Some(r),
+                    _ => matrix_set_ok = false,
+                }
+            }
+            if !matrix_set_ok {
                 *counts.entry("matrix_set").or_default() += 1;
                 findings.push(Finding {
                     quantity: "matrix_set",
                     window_id: w.id.clone(),
                     window: w.window.clone(),
                     kinase: String::new(),
-                    ours: format!("{} matrices", kc.kinases().len()),
-                    theirs: format!("{} matrices", refrows.len()),
+                    ours: format!("{n_k} matrices"),
+                    theirs: format!("{} rows", refrows.len()),
                 });
                 continue;
             }
+            if let Some(st) = stored.as_ref().and_then(|m| m.get(&w.id)) {
+                let e = stored_cells
+                    .entry(format!(
+                        "{kind_name}, priming {}",
+                        if w.pp { "on" } else { "off" }
+                    ))
+                    .or_default();
+                for (k, &v) in st {
+                    if let Some(&c) = col_of.get(k) {
+                        e.0 += 1;
+                        e.1 += usize::from(ours.scores.row(i).unwrap()[c] == v);
+                    }
+                }
+            }
             let s_row = ours.scores.row(i).unwrap();
             let p_row = ours.pct.row(i).unwrap();
-            let rpa = ours.rank_pct_all.row(i).unwrap();
-            let rsa = ours.rank_score_all.row(i).unwrap();
-            let rpc = ours.rank_pct_canon.row(i).unwrap();
-            let rsc = ours.rank_score_canon.row(i).unwrap();
-            for r in refrows {
-                let Some(&c) = col_of.get(&r.kinase.to_ascii_uppercase()) else {
-                    *counts.entry("matrix_set").or_default() += 1;
-                    findings.push(Finding {
-                        quantity: "matrix_set",
-                        window_id: w.id.clone(),
-                        window: w.window.clone(),
-                        kinase: r.kinase.clone(),
-                        ours: "absent".into(),
-                        theirs: "present".into(),
-                    });
-                    continue;
-                };
+            let units = exact_dot_units(kc, enc);
+
+            // The package's own scores and percentiles of this window, in matrix order, to feed the later stages.
+            let theirs_s: Vec<f64> = by_col.iter().map(|r| r.unwrap().score).collect();
+            let theirs_p: Vec<f64> = by_col.iter().map(|r| r.unwrap().percentile).collect();
+            let ts = ScoreMatrix::new(n_k, theirs_s).unwrap();
+            let tp = ScoreMatrix::new(n_k, theirs_p).unwrap();
+            // the canonical ranks are those of the package's call over the canonical kinases (its own scores)
+            let canon_of = |f: &dyn Fn(&ScoreRow) -> Option<f64>| -> Vec<f64> {
+                ours.canon_cols
+                    .iter()
+                    .map(|&c| by_col[c].and_then(f).unwrap_or(f64::NAN))
+                    .collect()
+            };
+            let tsc =
+                ScoreMatrix::new(ours.canon_cols.len(), canon_of(&|r| r.score_canon)).unwrap();
+            let tpc =
+                ScoreMatrix::new(ours.canon_cols.len(), canon_of(&|r| r.percentile_canon)).unwrap();
+            let rpa = rank_percentile(&tp);
+            let rsa = rank_score(&ts);
+            let rpc = rank_percentile(&tpc);
+            let rsc = rank_score(&tsc);
+            let (rpa, rsa, rpc, rsc) = (
+                rpa.row(0).unwrap(),
+                rsa.row(0).unwrap(),
+                rpc.row(0).unwrap(),
+                rsc.row(0).unwrap(),
+            );
+            let o_rpa = ours.rank_pct_all.row(i).unwrap();
+            let o_rsa = ours.rank_score_all.row(i).unwrap();
+            let o_rpc = ours.rank_pct_canon.row(i).unwrap();
+            let o_rsc = ours.rank_score_canon.row(i).unwrap();
+
+            for (c, r) in by_col.iter().enumerate() {
+                let r = r.unwrap();
                 let mut check =
                     |quantity: &'static str, ours: String, theirs: String, equal: bool| {
                         comparisons += 1;
@@ -327,26 +499,67 @@ fn parity_with_kinase_library_1_8_0() {
                             });
                         }
                     };
+                // Stage 1, the score. A cell whose exact decimal dot is not half-way at the third decimal is
+                // rounded the same way by every summation order: it must be equal. A half-way cell is rounded by
+                // the package according to floating-point noise of its BLAS (module docs): the package's value
+                // must be one of the two neighbours, and so must ours; the rate of equality is reported.
+                let is_tie = units[c].rem_euclid(10) == 5;
+                if !is_tie {
+                    check(
+                        "score",
+                        format!("{:?}", s_row[c]),
+                        format!("{:?}", r.score),
+                        s_row[c] == r.score,
+                    );
+                    check(
+                        "percentile_end_to_end_determinate_cell",
+                        format!("{:?}", p_row[c]),
+                        format!("{:?}", r.percentile),
+                        p_row[c] == r.percentile,
+                    );
+                } else {
+                    let cands = tie_candidates(kc, enc, c, units[c], &opts);
+                    tie.cells += 1;
+                    tie.equal += usize::from(s_row[c] == r.score);
+                    check(
+                        "score_half_way_cell_theirs_not_a_neighbour",
+                        format!("{cands:?}"),
+                        format!("{:?}", r.score),
+                        r.score == cands.0 || r.score == cands.1,
+                    );
+                    check(
+                        "score_half_way_cell_ours_not_a_neighbour",
+                        format!("{cands:?}"),
+                        format!("{:?}", s_row[c]),
+                        s_row[c] == cands.0 || s_row[c] == cands.1,
+                    );
+                }
+                // Stage 2, the percentile of the package's own score: a function, so exact for every cell.
+                let want_p = percentile_of(kc.reference(c).expect("reference"), r.score, &opts);
                 check(
-                    "score",
-                    format!("{:?}", s_row[c]),
-                    format!("{:?}", r.score),
-                    s_row[c] == r.score,
-                );
-                check(
-                    "percentile",
-                    format!("{:?}", p_row[c]),
+                    "percentile_of_the_packages_score",
+                    format!("{want_p:?}"),
                     format!("{:?}", r.percentile),
-                    p_row[c] == r.percentile,
+                    want_p == Some(r.percentile),
                 );
+                if let (Some(sc), Some(pc)) = (r.score_canon, r.percentile_canon) {
+                    let want = percentile_of(kc.reference(c).expect("reference"), sc, &opts);
+                    check(
+                        "percentile_of_the_packages_canonical_call_score",
+                        format!("{want:?}"),
+                        format!("{pc:?}"),
+                        want == Some(pc),
+                    );
+                }
+                // Stage 3, the ranks of the package's own scores and percentiles: exact for every cell.
                 check(
-                    "rank_percentile_all",
+                    "rank_percentile_all_of_the_packages_percentiles",
                     rpa[c].to_string(),
                     r.rank_percentile_all.to_string(),
                     rpa[c] == r.rank_percentile_all,
                 );
                 check(
-                    "rank_score_all",
+                    "rank_score_all_of_the_packages_scores",
                     rsa[c].to_string(),
                     r.rank_score_all.to_string(),
                     rsa[c] == r.rank_score_all,
@@ -361,18 +574,24 @@ fn parity_with_kinase_library_1_8_0() {
                 );
                 if let (Some(&p), true) = (ours_canon, r.canonical) {
                     check(
-                        "rank_percentile",
+                        "rank_percentile_of_the_packages_percentiles",
                         rpc[p].to_string(),
                         format!("{:?}", r.rank_percentile),
                         Some(rpc[p]) == r.rank_percentile,
                     );
                     check(
-                        "rank_score",
+                        "rank_score_of_the_packages_scores",
                         rsc[p].to_string(),
                         format!("{:?}", r.rank_score),
                         Some(rsc[p]) == r.rank_score,
                     );
+                    e2e.add("rank_percentile", Some(o_rpc[p]) == r.rank_percentile);
+                    e2e.add("rank_score", Some(o_rsc[p]) == r.rank_score);
                 }
+                e2e.add("score", s_row[c] == r.score);
+                e2e.add("percentile", p_row[c] == r.percentile);
+                e2e.add("rank_percentile_all", o_rpa[c] == r.rank_percentile_all);
+                e2e.add("rank_score_all", o_rsa[c] == r.rank_score_all);
             }
         }
     }
@@ -380,8 +599,8 @@ fn parity_with_kinase_library_1_8_0() {
     let mismatches: usize = counts.values().sum();
 
     let mut summary = format!(
-        "PARITY RESULT: windows={} compared_windows={} rejected_by_both={} odd_length_rejected_by_design={} \
-         matrices(ser_thr={}, tyrosine={}) comparisons={} mismatches={} cache_seconds={:.2} \
+        "PARITY RESULT: windows={} compared_windows={} dropped_by_package_and_rejected_by_ptmlink={} \
+         odd_length_rejected_by_design={} matrices(ser_thr={}, tyrosine={}) comparisons={} mismatches={} cache_seconds={:.2} \
          scoring_seconds={:.2} total_seconds={:.2}",
         windows.len(),
         compared_windows,
@@ -407,14 +626,57 @@ fn parity_with_kinase_library_1_8_0() {
         summary.push_str(
             "First 20 offending cells (quantity, window id, window, matrix, ours, theirs):\n",
         );
-        for f in findings.iter().take(20) {
-            summary.push_str(&format!(
-                "  {}\t{}\t{}\t{}\t{}\t{}\n",
-                f.quantity, f.window_id, f.window, f.kinase, f.ours, f.theirs
-            ));
+        // the first 20 overall, then up to 5 more of every quantity not yet shown, so no quantity is hidden
+        let mut shown = 0usize;
+        let mut per_q: HashMap<&str, usize> = HashMap::new();
+        for f in &findings {
+            let n = per_q.entry(f.quantity).or_default();
+            if shown < 20 || *n < 5 {
+                summary.push_str(&format!(
+                    "  {}\t{}\t{}\t{}\t{}\t{}\n",
+                    f.quantity, f.window_id, f.window, f.kinase, f.ours, f.theirs
+                ));
+                shown += 1;
+            }
+            *n += 1;
         }
     }
     println!("{summary}");
+    // Informational, never asserted: the half-way cells, the end-to-end agreement, and the package's stored file.
+    println!(
+        "HALF-WAY CELLS (exact dot is half-way at the 3rd decimal; the package's value depends on its BLAS noise): \
+         cells={} ptmlink_equal_to_package={} ({:.2} %), of {} score cells ({:.2} %)",
+        tie.cells,
+        tie.equal,
+        100.0 * tie.equal as f64 / tie.cells.max(1) as f64,
+        e2e.0.get("score").map_or(0, |v| v.0),
+        100.0 * tie.cells as f64 / e2e.0.get("score").map_or(1, |v| v.0).max(1) as f64,
+    );
+    for (q, &(n, eq)) in &e2e.0 {
+        println!(
+            "END TO END (informational, not asserted) {q}: cells={n} equal={eq} ({:.4} %)",
+            100.0 * eq as f64 / n.max(1) as f64
+        );
+    }
+    if stored.is_some() {
+        let mut keys: Vec<_> = stored_cells.iter().collect();
+        keys.sort();
+        let (mut n, mut eq) = (0usize, 0usize);
+        for &(key, &(cells, equal)) in &keys {
+            println!(
+                "STORED REFERENCE AGREEMENT (informational, not asserted) {key}: cells={cells} equal={equal} ({:.2} %)",
+                100.0 * equal as f64 / cells.max(1) as f64
+            );
+            n += cells;
+            eq += equal;
+        }
+        println!(
+            "STORED REFERENCE AGREEMENT (informational, not asserted) total: cells={n} equal={eq} ({:.2} %)",
+            100.0 * eq as f64 / n.max(1) as f64
+        );
+    } else {
+        println!("STORED REFERENCE AGREEMENT: stored.tsv not found, nothing printed");
+    }
     assert_eq!(
         mismatches, 0,
         "parity gate failed: this is a finding, fix the cause in the scorer, do not widen anything\n{summary}"
@@ -437,6 +699,59 @@ fn parity_with_kinase_library_1_8_0() {
 
 use ptmlink::links::{Links, ScoreControl, score, score_stream};
 use ptmlink::sites::{Shape, SiteRecord, SiteReport, SiteStatus, SiteTable};
+
+/// ptmlink's direct computation for the windows `ids` (unprimed, accepted by ptmlink), as rows in the shape of the
+/// package's reference, keyed by window id.
+fn direct_reference(
+    cache: &Cache,
+    windows: &[WindowRow],
+    ids: &[String],
+) -> HashMap<String, Vec<ScoreRow>> {
+    let opts = Options::default();
+    let by_id: HashMap<&str, &WindowRow> = windows.iter().map(|w| (w.id.as_str(), w)).collect();
+    let mut groups: HashMap<&'static str, Vec<(&str, Window)>> = HashMap::new();
+    for id in ids {
+        let w = by_id[id.as_str()];
+        let enc = encode_with(&w.window, EncodeOptions::default()).unwrap();
+        let name = match Acceptor::of(&enc).kind() {
+            Kind::SerThr => "ser_thr",
+            Kind::Tyrosine => "tyrosine",
+        };
+        groups.entry(name).or_default().push((id.as_str(), enc));
+    }
+    let mut out: HashMap<String, Vec<ScoreRow>> = HashMap::new();
+    for (name, rows) in groups {
+        let kc = cache.kind(kind_of(name)).unwrap();
+        let encoded: Vec<Window> = rows.iter().map(|(_, e)| *e).collect();
+        let ours = compute(kc, &encoded, &opts);
+        let canon_pos: HashMap<usize, usize> = ours
+            .canon_cols
+            .iter()
+            .enumerate()
+            .map(|(p, &c)| (c, p))
+            .collect();
+        for (i, (id, _)) in rows.iter().enumerate() {
+            let mut v = Vec::new();
+            for (c, k) in kc.kinases().iter().enumerate() {
+                let p = canon_pos.get(&c);
+                v.push(ScoreRow {
+                    kinase: k.matrix_name.clone(),
+                    canonical: p.is_some(),
+                    score: ours.scores.row(i).unwrap()[c],
+                    percentile: ours.pct.row(i).unwrap()[c],
+                    rank_percentile: p.map(|&p| ours.rank_pct_canon.row(i).unwrap()[p]),
+                    rank_score: p.map(|&p| ours.rank_score_canon.row(i).unwrap()[p]),
+                    rank_percentile_all: ours.rank_pct_all.row(i).unwrap()[c],
+                    rank_score_all: ours.rank_score_all.row(i).unwrap()[c],
+                    score_canon: None,
+                    percentile_canon: None,
+                });
+            }
+            out.insert((*id).to_string(), v);
+        }
+    }
+    out
+}
 
 /// What one run through the pipeline is checked against.
 struct LinkCheck<'a> {
@@ -581,7 +896,6 @@ fn parity_through_links_score() {
     let lib = KinaseLibrary::open(&kl_dir).expect("open the Kinase Library databases directory");
     let (cache, _): (Cache, _) = load_or_build(&lib, tmp.path()).expect("cache");
     let windows = read_windows(&parity_dir);
-    let reference = read_scores(&parity_dir);
 
     // Windows the package scores without priming and that ptmlink accepts (no padding of odd lengths).
     let mut ids: Vec<String> = Vec::new();
@@ -615,6 +929,11 @@ fn parity_through_links_score() {
         records,
         source_sha256: String::new(),
     };
+    // The reference of this test is ptmlink's own direct computation (`compute`, the functions the first test holds
+    // to the package), not the package's values: at half-way cells the package's scores depend on the BLAS noise of
+    // its call (module docs), so no window equals the package end to end, and this test checks the plumbing only
+    // (family grouping, kinase indexing, canonical subset, selection, chunking).
+    let reference = direct_reference(&cache, &windows, &ids);
     let chk = LinkCheck {
         cache: &cache,
         table: &table,

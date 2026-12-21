@@ -135,6 +135,16 @@ impl ScoreMatrix {
         );
         ScoreMatrix { n_kinases, data }
     }
+    /// Wrap site-major data as a matrix of `n_kinases` columns (for example values read from a file, to rank them);
+    /// `None` when `data.len()` is not a whole number of rows.
+    pub fn new(n_kinases: usize, data: Vec<f64>) -> Option<Self> {
+        let whole = if n_kinases == 0 {
+            data.is_empty()
+        } else {
+            data.len() % n_kinases == 0
+        };
+        whole.then_some(ScoreMatrix { n_kinases, data })
+    }
     /// Number of sites (rows).
     pub fn n_sites(&self) -> usize {
         self.data.len().checked_div(self.n_kinases).unwrap_or(0)
@@ -312,6 +322,15 @@ mod tests {
     }
 
     #[test]
+    fn new_checks_the_shape() {
+        let m = ScoreMatrix::new(2, vec![1.0, 2.0, 3.0, 4.0]).unwrap();
+        assert_eq!((m.n_sites(), m.n_kinases()), (2, 2));
+        assert!(ScoreMatrix::new(2, vec![1.0, 2.0, 3.0]).is_none());
+        assert!(ScoreMatrix::new(0, vec![1.0]).is_none());
+        assert_eq!(ScoreMatrix::new(0, vec![]).unwrap().n_sites(), 0);
+    }
+
+    #[test]
     fn select_columns_keeps_the_requested_columns_in_order() {
         let m = ScoreMatrix::from_parts(4, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]);
         let sub = m.select_columns(&[3, 1]);
@@ -403,6 +422,21 @@ mod tests {
         };
         let e = score_windows(&c, &[w], &exact).unwrap();
         assert!((e.data()[0] - 0.0018).abs() < 1e-12, "{}", e.data()[0]);
+    }
+
+    /// Invented binary-exact halves of the 1e-3 grid: the pre-rounding of the matrix sum is ties-to-even.
+    #[test]
+    fn pre_rounding_is_ties_to_even() {
+        for (v, want) in [(0.0625, 0.062), (0.1875, 0.188), (-0.0625, -0.062)] {
+            let mut m = vec![0.0; 9 * 23];
+            m[5 * 23] = v;
+            let c = make(Kind::Tyrosine, 1, m, Vec::new());
+            let mut w: Window = [PAD; 15];
+            w[FLANK] = 22;
+            w[FLANK + 1] = 0;
+            let s = score_windows(&c, &[w], &Options::default()).unwrap();
+            assert_eq!(s.data()[0], want, "round({v}, 3)");
+        }
     }
 
     /// The pre-rounding uses `score_decimals`, not a constant.
