@@ -30,7 +30,7 @@ rebased onto `main`). The owner reviews, merges and tags; the agent never pushes
   chosen dependencies allow and state why in CONTRIBUTING (as ptmcurve does). Features: `default = ["parquet"]`,
   `cli`, `parquet`. `[profile.release] codegen-units = 1, lto = "thin"`. Empty `src/lib.rs` with crate docs; a
   smoke test.
-- [ ] **0.2 CI** `.github/workflows/ci.yml`, adapted from ptmcurve: fmt, clippy matrix, test on Linux/macOS/Windows,
+- [x] **0.2 CI** `.github/workflows/ci.yml`, adapted from ptmcurve: fmt, clippy matrix, test on Linux/macOS/Windows,
   docs (`RUSTDOCFLAGS=-D warnings`), MSRV, cargo-deny (`deny.toml` is already in the repo), `cargo publish
   --dry-run`, plus `python` job (maturin develop + pytest on 3.11 and 3.14) and `public-safe` job
   (`python3 tools/check_public_safe.py`). Path filters as in ptmcurve.

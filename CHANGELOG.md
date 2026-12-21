@@ -10,3 +10,4 @@ All notable changes to this project are documented here. The format follows
 
 - Design, implementation plan, contribution and community files.
 - Cargo workspace: library crate `ptmlink` (features `cli`, `parquet`) and PyO3 bindings `ptmlink-py` (abi3-py311); MSRV 1.85.
+- CI workflow: fmt, clippy matrix, tests on Linux/macOS/Windows, docs with `-D warnings`, MSRV read from `Cargo.toml`, cargo-deny, package and `cargo publish --dry-run`, Python 3.11 and 3.14 bindings, public-safe check. Parity job deliberately commented out until task 3.4.
