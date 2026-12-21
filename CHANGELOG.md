@@ -42,6 +42,10 @@ All notable changes to this project are documented here. The format follows
 - Workspace `default-members` now include `ptmlink-py`, so root-level clippy, test and doc cover the bindings; `ptmlink-py` sets `doc = false` (it shares the lib name `ptmlink`).
 - CI: new `tools` job (`check_release.py`, `pytest tools/tests` on 3.11 and 3.14 via uvx with pyarrow, numpy, pandas); the public-safe job fetches full history and runs `--history`; `actions/checkout` and `astral-sh/setup-uv` pinned to the commit SHAs ptmweave uses; package and publish dry run use `-p ptmlink`.
 
+### Changed
+
+- Record owner decisions 2026-12-21 (both networks; calibration published separately), as in PR #1
+
 ### Added
 
 - Design, implementation plan, contribution and community files.
