@@ -1,0 +1,79 @@
+Score sites against the Kinase Library and write a result bundle
+
+Usage: ptmlink score [OPTIONS] --sites <FILE> --out <DIR>
+
+Options:
+      --sites <FILE>
+          The sites table (.csv, .tsv or .parquet)
+
+      --sequences <FASTA|TABLE>
+          Canonical sequences: a UniProt FASTA, or a mapping table with a sequence column. Not
+          needed when the sites table carries windows
+
+      --library <DIR>
+          A Kinase Library `databases/` folder (default: the copy `ptmlink fetch kinase-library`
+          made in the cache)
+
+      --library-version <VERSION>
+          Version of the fetched library to use when --library is not given
+          
+          [default: 1.8.0]
+
+      --cache <DIR>
+          Cache folder for the fetched library and the compact cache (default: PTMLINK_CACHE, else
+          the platform one)
+
+  -q, --quiet
+          Show nothing on stdout or as progress, except errors (a warning still prints)
+
+      --out <DIR>
+          Output folder for the bundle
+
+  -v, --verbose...
+          More log lines on stderr: -v info, -vv debug (RUST_LOG overrides)
+
+      --min-percentile <P>
+          Keep a link only if its percentile is at least this (0 to 100). Default: keep all
+
+      --progress <PROGRESS>
+          Progress on stderr: bars and spinners (only when stderr is a terminal), one JSON object
+          per line, or nothing
+
+          Possible values:
+          - terminal: Bars and spinners, drawn only when stderr is a terminal
+          - json:     One JSON object per line on stderr:
+            `{"stage":"score","done":4096,"total":10000}`
+          - none:     No progress output
+          
+          [default: terminal]
+
+      --top-k <K>
+          Keep at most this many links per site, the best by percentile. Default: keep all
+
+      --csv
+          Also write links.csv
+
+      --include-noncanonical
+          Also score the non-canonical tyrosine matrices
+
+      --no-parity
+          Do not reproduce the batch route's rounding (default: reproduce it, the parity mode)
+
+      --overwrite
+          Replace the files of an earlier bundle in a non-empty output folder
+
+      --verify
+          Re-hash every Kinase Library file instead of trusting the cache stamp (slower)
+
+      --threads <N>
+          Worker threads (default: one per core)
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+EXAMPLE:
+  ptmlink score --sites sites.csv --sequences human.fasta --out links/ --top-k 10
+
+The Kinase Library comes from `ptmlink fetch kinase-library` unless --library is given. The output
+folder must be empty unless --overwrite is set. The manifest carries the CC BY-NC-SA 3.0 licence of
+the Kinase Library.

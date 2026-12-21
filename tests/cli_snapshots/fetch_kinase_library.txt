@@ -1,0 +1,47 @@
+Download the Kinase Library (CC BY-NC-SA 3.0) from PyPI into the cache, or use an installed copy
+
+Usage: ptmlink fetch kinase-library [OPTIONS]
+
+Options:
+      --version <VERSION>
+          Version of the `kinase-library` package
+          
+          [default: 1.8.0]
+
+      --from-installed <PATH>
+          Use this installed `kinase_library` package (or a `databases/` folder) instead of
+          downloading. No network
+
+      --cache <DIR>
+          Cache folder (default: PTMLINK_CACHE, else the platform cache folder)
+
+      --force
+          Download again even if a complete copy is in the cache
+
+  -q, --quiet
+          Show nothing on stdout or as progress, except errors (a warning still prints)
+
+  -v, --verbose...
+          More log lines on stderr: -v info, -vv debug (RUST_LOG overrides)
+
+      --progress <PROGRESS>
+          Progress on stderr: bars and spinners (only when stderr is a terminal), one JSON object
+          per line, or nothing
+
+          Possible values:
+          - terminal: Bars and spinners, drawn only when stderr is a terminal
+          - json:     One JSON object per line on stderr:
+            `{"stage":"score","done":4096,"total":10000}`
+          - none:     No progress output
+          
+          [default: terminal]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+EXAMPLES:
+  ptmlink fetch kinase-library
+  ptmlink fetch kinase-library --from-installed .venv/lib/python3.12/site-packages/kinase_library
+
+The data is CC BY-NC-SA 3.0 and is never bundled with ptmlink; it goes to your cache folder only
+(PTMLINK_CACHE or --cache).

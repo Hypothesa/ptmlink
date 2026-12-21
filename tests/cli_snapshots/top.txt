@@ -1,0 +1,64 @@
+Link PTM sites to the kinases likely to modify them. v0.1 scores each phospho-Ser/Thr/Tyr site
+against the Kinase Library matrices (log2 score, percentile, ranks) and writes a result bundle:
+links.parquet (and links.csv), edges.parquet in ptmweave format v1, sites.csv (every input row, used
+or not, with its reason) and manifest.json.
+
+The Kinase Library data is not part of ptmlink. `ptmlink fetch kinase-library` downloads it from
+PyPI into your cache (or use --from-installed for a package you already have). It is licensed CC
+BY-NC-SA 3.0: results computed from it carry that licence (non-commercial, share-alike,
+attribution), and the manifest says so.
+
+Usage: ptmlink [OPTIONS] <COMMAND>
+
+Commands:
+  fetch    Get data ptmlink needs (the Kinase Library)
+  inspect  Show what a sites file contains and which rows would not be scored, and why (nothing is
+           written)
+  score    Score sites against the Kinase Library and write a result bundle
+  check    Validate a result bundle (manifest, schema, sizes, sha256, row counts); exit 1 on errors
+  help     Print this message or the help of the given subcommand(s)
+
+Options:
+  -q, --quiet
+          Show nothing on stdout or as progress, except errors (a warning still prints)
+
+  -v, --verbose...
+          More log lines on stderr: -v info, -vv debug (RUST_LOG overrides)
+
+      --progress <PROGRESS>
+          Progress on stderr: bars and spinners (only when stderr is a terminal), one JSON object
+          per line, or nothing
+
+          Possible values:
+          - terminal: Bars and spinners, drawn only when stderr is a terminal
+          - json:     One JSON object per line on stderr:
+            `{"stage":"score","done":4096,"total":10000}`
+          - none:     No progress output
+          
+          [default: terminal]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+  -V, --version
+          Print version
+
+EXAMPLES:
+  ptmlink fetch kinase-library
+  ptmlink inspect sites.csv --sequences human.fasta
+  ptmlink score --sites sites.csv --sequences human.fasta --out links/ --top-k 10
+  ptmlink score --sites sites.csv --sequences human.fasta --out links/ --min-percentile 90 --csv
+  ptmlink check links/
+
+EXIT CODES:
+  0  success
+  1  the input or the output has a problem: unreadable files, a bundle that fails `check`, a missing
+  library
+  2  the command line itself is wrong (unknown option, missing argument)
+
+LICENCE:
+  ptmlink is BSD-3-Clause. Kinase Library data and everything derived from it (scores, percentiles,
+  the links
+  bundle) is CC BY-NC-SA 3.0: cite Johnson et al. 2023 (Nature, doi:10.1038/s41586-022-05575-3) and
+  Yaron-Barir
+  et al. 2024 (Nature, doi:10.1038/s41586-024-07407-y), and share results under the same terms.
