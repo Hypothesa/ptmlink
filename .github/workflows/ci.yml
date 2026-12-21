@@ -105,6 +105,9 @@ jobs:
         run: cargo test --locked --all-features --no-fail-fast
       - name: default features
         run: cargo test --locked --no-fail-fast
+      # Compile only: the benchmark itself takes minutes and is run by hand (benchmarks/reports/SPEED.md).
+      - name: benches compile
+        run: cargo bench --locked --no-run
 
   docs:
     runs-on: ubuntu-latest
