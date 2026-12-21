@@ -107,6 +107,14 @@ pub enum ScoreError {
     /// An option has a value that cannot be used.
     #[error("bad option: {0}")]
     BadOptions(String),
+    /// [`crate::links::score`] would hold more links than `ScoreControl::max_collected_links`.
+    #[error(
+        "more than {limit} links to collect; use score_stream (write chunk by chunk), or set top_k or min_percentile"
+    )]
+    TooManyLinks {
+        /// The limit that was reached.
+        limit: usize,
+    },
 }
 
 /// Scores of a batch: site-major, kinase-contiguous, `f64` log2 scores.
@@ -119,7 +127,11 @@ pub struct ScoreMatrix {
 impl ScoreMatrix {
     /// Wrap site-major data; `data.len()` must be a multiple of `n_kinases`.
     pub(crate) fn from_parts(n_kinases: usize, data: Vec<f64>) -> Self {
-        debug_assert!(n_kinases == 0 && data.is_empty() || data.len() % n_kinases.max(1) == 0);
+        assert!(
+            n_kinases == 0 && data.is_empty() || data.len() % n_kinases.max(1) == 0,
+            "score matrix of {} values is not a whole number of rows of {n_kinases}",
+            data.len()
+        );
         ScoreMatrix { n_kinases, data }
     }
     /// Number of sites (rows).

@@ -15,7 +15,14 @@
 //!   kinase with [`Options::include_noncanonical`]. Ranks are taken over the candidates (`docs/method.md`).
 //! * [`Options::min_percentile`]: keep when `percentile >= min_percentile` (greater than or equal, so a link exactly
 //!   at the threshold stays). The percentile compared is the reported one (rounded in parity mode).
-//! * [`Options::top_k`]: after the threshold, keep the first `k` in rank order.
+//! * [`Options::top_k`]: after the threshold, keep the first `k` in rank order. Rank order is a total order:
+//!   percentile descending, then log2 score descending, then **matrix order** (the kinase's position in the
+//!   kinome table, ascending), NaN last. When `k` cuts inside a group that ties on percentile and score, the kinases
+//!   earlier in matrix order are kept and the later ones are dropped (and counted in
+//!   [`ScoreStats::dropped_top_k`]); the rank columns of the kept links still show the tie (for example 2, 2 with
+//!   one of the two cut), because ranks are taken over all candidates before selection.
+//! * A link with no percentile (a NaN score) is kept as NaN without a threshold; with `min_percentile` it cannot
+//!   pass and is counted in [`ScoreStats::dropped_no_percentile`], not as "below threshold".
 //! * A site with no kept link is counted ([`ScoreStats::sites_zero_links`]); a link removed is counted by reason.
 //!   Sites that were not used (see [`crate::sites::SiteReport`]) are not scored and keep their reason in the table.
 //!
@@ -23,7 +30,8 @@
 //!
 //! [`score_stream`] hands every non-empty chunk of links to a sink, so a writer can write as it goes and the peak
 //! number of links held is bounded by `chunk_sites * candidates` (and by `chunk_sites * top_k` with a `top_k`).
-//! [`score`] is the same run collecting the chunks.
+//! [`score`] is the same run collecting the chunks, with a guard on the number of links held
+//! ([`ScoreControl::max_collected_links`]).
 //!
 //! The progress callback of [`ScoreControl`] is a placeholder until the `Progress` trait of task 4.3 replaces it.
 
@@ -81,13 +89,21 @@ pub struct ScoreControl<'a> {
     /// Called after every chunk with `(used sites done, used sites in total)`. Placeholder for the `Progress`
     /// trait of task 4.3.
     pub on_chunk: Option<&'a dyn Fn(usize, usize)>,
+    /// Most links [`score`] may collect (default 50 000 000, about 1.8 GB: a link takes 36 bytes). When a run would
+    /// exceed it, [`score`] stops with [`ScoreError::TooManyLinks`]; `None` removes the limit. [`score_stream`]
+    /// never holds more than a chunk and ignores it.
+    pub max_collected_links: Option<usize>,
 }
+
+/// Default of [`ScoreControl::max_collected_links`].
+pub const DEFAULT_MAX_COLLECTED_LINKS: usize = 50_000_000;
 
 impl Default for ScoreControl<'_> {
     fn default() -> Self {
         ScoreControl {
             chunk_sites: 4096,
             on_chunk: None,
+            max_collected_links: Some(DEFAULT_MAX_COLLECTED_LINKS),
         }
     }
 }
@@ -112,9 +128,13 @@ pub struct ScoreStats {
     pub links_kept: u64,
     /// Pairs removed because the percentile was below `min_percentile`.
     pub dropped_min_percentile: u64,
+    /// Pairs removed under `min_percentile` because they have no percentile (a NaN score, which a valid cache never
+    /// gives): a missing value cannot pass a threshold, and is not "below" it. Without a threshold such a link is
+    /// kept with a NaN percentile (missing is not zero).
+    pub dropped_no_percentile: u64,
     /// Pairs removed by `top_k`.
     pub dropped_top_k: u64,
-    /// Scored sites with no kept link.
+    /// Scored sites with no kept link (sites that failed to encode are in `sites_encode_failed`, not here).
     pub sites_zero_links: usize,
     /// Kept links per row of the site table (0 for rows not scored).
     pub links_per_site: Vec<u32>,
@@ -221,6 +241,14 @@ fn rank_order(a: &Rec, b: &Rec) -> std::cmp::Ordering {
     desc(a.pct, b.pct)
         .then(desc(a.score, b.score))
         .then(a.kinase.cmp(&b.kinase))
+}
+
+/// Links removed from one site, by reason.
+#[derive(Default)]
+struct Dropped {
+    min_percentile: u64,
+    no_percentile: u64,
+    top_k: u64,
 }
 
 /// The kinases scored for one family.
@@ -333,13 +361,17 @@ fn process_chunk(
         .collect();
     stats.t_encode += t.elapsed();
     let mut groups: [Vec<(usize, Window)>; 2] = [Vec::new(), Vec::new()];
+    let mut failed = vec![false; chunk.len()];
     for (pos, w) in encoded.into_iter().enumerate() {
         match w {
             Some(w) => {
                 let slot = usize::from(Acceptor::of(&w).kind() == Kind::Tyrosine);
                 groups[slot].push((pos, w));
             }
-            None => stats.sites_encode_failed += 1,
+            None => {
+                failed[pos] = true;
+                stats.sites_encode_failed += 1;
+            }
         }
     }
     let mut slots: Vec<Vec<Rec>> = vec![Vec::new(); chunk.len()];
@@ -361,7 +393,7 @@ fn process_chunk(
         stats.t_percentile_rank += t.elapsed();
         let t = Instant::now();
         let n = plan.cols.len();
-        let selected: Vec<(Vec<Rec>, u64, u64)> = (0..group.len())
+        let selected: Vec<(Vec<Rec>, Dropped)> = (0..group.len())
             .into_par_iter()
             .map(|r| {
                 let (s, p) = (scores.row(r).unwrap_or(&[]), pct.row(r).unwrap_or(&[]));
@@ -375,20 +407,26 @@ fn process_chunk(
                         rank_score: rs[c],
                     })
                     .collect();
-                let mut dropped_min = 0u64;
+                let mut dropped = Dropped::default();
                 if let Some(m) = options.min_percentile {
                     let before = recs.len();
-                    // NaN >= m is false: a link without a percentile cannot pass a threshold.
+                    // NaN >= m is false: a link without a percentile cannot pass a threshold; it is counted apart.
+                    dropped.no_percentile = recs.iter().filter(|x| x.pct.is_nan()).count() as u64;
                     recs.retain(|x| x.pct >= m);
-                    dropped_min = (before - recs.len()) as u64;
+                    dropped.min_percentile = (before - recs.len()) as u64 - dropped.no_percentile;
                 }
-                recs.sort_by(rank_order);
-                let mut dropped_k = 0u64;
-                if let Some(k) = options.top_k.filter(|&k| recs.len() > k) {
-                    dropped_k = (recs.len() - k) as u64;
-                    recs.truncate(k);
+                // `rank_order` is a total order (the matrix index is the last key), so selecting the k best and
+                // sorting only those gives exactly the first k of a full sort.
+                match options.top_k.filter(|&k| recs.len() > k) {
+                    Some(k) => {
+                        dropped.top_k = (recs.len() - k) as u64;
+                        recs.select_nth_unstable_by(k, rank_order);
+                        recs.truncate(k);
+                        recs.sort_unstable_by(rank_order);
+                    }
+                    None => recs.sort_unstable_by(rank_order),
                 }
-                (recs, dropped_min, dropped_k)
+                (recs, dropped)
             })
             .collect();
         stats.t_select += t.elapsed();
@@ -398,9 +436,10 @@ fn process_chunk(
             stats.sites_scored_tyr += group.len();
         }
         stats.links_evaluated += (group.len() * n) as u64;
-        for ((pos, _), (recs, dm, dk)) in group.iter().zip(selected) {
-            stats.dropped_min_percentile += dm;
-            stats.dropped_top_k += dk;
+        for ((pos, _), (recs, d)) in group.iter().zip(selected) {
+            stats.dropped_min_percentile += d.min_percentile;
+            stats.dropped_no_percentile += d.no_percentile;
+            stats.dropped_top_k += d.top_k;
             slots[*pos] = recs;
         }
     }
@@ -408,7 +447,7 @@ fn process_chunk(
     for (pos, recs) in slots.into_iter().enumerate() {
         let site = chunk[pos];
         // A site that was encoded but kept nothing is a zero-link site; an encode failure is counted apart.
-        if recs.is_empty() && sites.records[site].window.is_some() {
+        if recs.is_empty() && !failed[pos] {
             stats.sites_zero_links += 1;
         }
         stats.links_per_site[site] = recs.len() as u32;
@@ -425,7 +464,18 @@ fn process_chunk(
     Ok(out)
 }
 
+/// The limit of [`ScoreControl::max_collected_links`] was reached (internal sink error of [`score`]).
+#[derive(Debug, thiserror::Error)]
+#[error("collected-links limit reached")]
+struct LimitReached;
+
 /// Score the used sites and collect every kept link (the same run as [`score_stream`]).
+///
+/// **Memory:** every kept link is held at once, 36 bytes each. Without `top_k` that is `sites x candidates` (about
+/// 311 per Ser/Thr site, 78 per Tyr site): 10^6 sites is about 11 GB. Use [`score_stream`] (or set `top_k` or
+/// `min_percentile`) above about 10^5 sites. A run that would hold more than
+/// [`ScoreControl::max_collected_links`] (default 50 000 000) stops with [`ScoreError::TooManyLinks`], and `None`
+/// there removes the guard.
 pub fn score(
     cache: &Cache,
     sites: &SiteTable,
@@ -433,12 +483,17 @@ pub fn score(
     control: &ScoreControl<'_>,
 ) -> Result<(Links, ScoreStats), ScoreError> {
     let mut all: Option<Links> = None;
+    let limit = control.max_collected_links;
     let stats = score_stream(
         cache,
         sites,
         options,
         control,
-        |ch| -> Result<(), std::convert::Infallible> {
+        |ch| -> Result<(), LimitReached> {
+            let held = all.as_ref().map_or(0, Links::len);
+            if limit.is_some_and(|l| held + ch.len() > l) {
+                return Err(LimitReached);
+            }
             match &mut all {
                 Some(a) => a.append(ch),
                 None => all = Some(ch.clone()),
@@ -448,7 +503,9 @@ pub fn score(
     )
     .map_err(|e| match e {
         StreamError::Score(e) => e,
-        StreamError::Sink(never) => match never {},
+        StreamError::Sink(LimitReached) => ScoreError::TooManyLinks {
+            limit: limit.unwrap_or(usize::MAX),
+        },
     })?;
     // No link at all: still return the (empty) columns with the run's kinase list.
     let links = match all {
@@ -679,6 +736,126 @@ mod tests {
     }
 
     #[test]
+    fn encode_failure_is_not_also_a_zero_link_site() {
+        // A used row whose window cannot be encoded (the table pre-checks it, so this is defensive): counted once,
+        // as an encode failure, not again as a site with zero links.
+        let t = table(vec![rec(1, S_A), rec(2, "not a window"), rec(3, Y_A)]);
+        let (l, st) = run(&t, &Options::default());
+        assert_eq!(st.sites_encode_failed, 1);
+        assert_eq!(
+            st.sites_zero_links, 0,
+            "the encode failure is not a zero-link site"
+        );
+        assert_eq!(
+            st.sites_used,
+            st.sites_scored_serthr + st.sites_scored_tyr + st.sites_encode_failed
+        );
+        assert_eq!(st.links_per_site, vec![5, 0, 2]);
+        assert_eq!(l.len(), 7);
+        // with a threshold nothing passes: the two scored sites are zero-link sites, the failure still is not
+        let o = Options {
+            min_percentile: Some(100.0),
+            ..Options::default()
+        };
+        let (_, st) = run(&t, &o);
+        assert_eq!((st.sites_encode_failed, st.sites_zero_links), (1, 2));
+    }
+
+    #[test]
+    fn nan_percentile_under_min_percentile_has_its_own_count() {
+        let c = Cache::from_kinds_for_tests(vec![fake_kind(
+            Kind::SerThr,
+            &[("A0", f64::NAN), ("A1", 2.0), ("A2", 3.0)],
+            true,
+        )]);
+        let t = table(vec![rec(1, S_A)]);
+        // no threshold: the NaN link is kept as NaN (missing is not zero), last in rank order
+        let (l, st) = score(&c, &t, &Options::default(), &ScoreControl::default()).unwrap();
+        assert_eq!(l.kinase, vec![2, 1, 0]);
+        assert!(l.percentile[2].is_nan() && l.log2_score[2].is_nan());
+        assert_eq!(st.dropped_no_percentile, 0);
+        // threshold: it cannot pass, and is counted under its own reason, not as "below threshold"
+        let o = Options {
+            min_percentile: Some(0.0),
+            ..Options::default()
+        };
+        let (l, st) = score(&c, &t, &o, &ScoreControl::default()).unwrap();
+        assert_eq!(l.kinase, vec![2, 1]);
+        assert_eq!(
+            (st.dropped_min_percentile, st.dropped_no_percentile),
+            (0, 1)
+        );
+        assert_eq!(
+            st.links_evaluated,
+            st.links_kept + st.dropped_min_percentile + st.dropped_no_percentile + st.dropped_top_k
+        );
+    }
+
+    #[test]
+    fn top_k_cut_inside_a_tie_group_keeps_the_earlier_matrix() {
+        // Percentiles [40, 50, 60, 50, 20]: A1 and A3 tie on percentile and score. k = 2 cuts between them: the
+        // one earlier in matrix order (A1) stays, and its rank column shows the tie (2) that the cut hides.
+        let t = table(vec![rec(1, S_A)]);
+        for k in [2usize, 1, 3] {
+            let o = Options {
+                top_k: Some(k),
+                ..Options::default()
+            };
+            let (l, st) = run(&t, &o);
+            assert_eq!(l.kinase, vec![2, 1, 3][..k].to_vec());
+            assert_eq!(l.rank_percentile, vec![1, 2, 2][..k].to_vec());
+            assert_eq!(st.dropped_top_k, (5 - k) as u64);
+        }
+    }
+
+    #[test]
+    fn collecting_every_link_is_guarded() {
+        let t = table(vec![rec(1, S_A), rec(2, S_A)]); // 10 links
+        let mut ctl = ScoreControl {
+            max_collected_links: Some(9),
+            ..ScoreControl::default()
+        };
+        let e = score(&fake(true), &t, &Options::default(), &ctl).unwrap_err();
+        assert_eq!(e, ScoreError::TooManyLinks { limit: 9 });
+        assert!(e.to_string().contains("score_stream"), "{e}");
+        ctl.max_collected_links = Some(10);
+        assert_eq!(
+            score(&fake(true), &t, &Options::default(), &ctl)
+                .unwrap()
+                .0
+                .len(),
+            10
+        );
+        // the limit applies across chunks, and top_k keeps a run under it
+        ctl.max_collected_links = Some(9);
+        ctl.chunk_sites = 1;
+        assert!(score(&fake(true), &t, &Options::default(), &ctl).is_err());
+        let o = Options {
+            top_k: Some(2),
+            ..Options::default()
+        };
+        assert_eq!(score(&fake(true), &t, &o, &ctl).unwrap().0.len(), 4);
+        // None: no limit
+        ctl.max_collected_links = None;
+        assert_eq!(
+            score(&fake(true), &t, &Options::default(), &ctl)
+                .unwrap()
+                .0
+                .len(),
+            10
+        );
+        // score_stream has no limit at all
+        let mut n = 0;
+        ctl.max_collected_links = Some(1);
+        score_stream(&fake(true), &t, &Options::default(), &ctl, |c| {
+            n += c.len();
+            Ok::<(), std::convert::Infallible>(())
+        })
+        .unwrap();
+        assert_eq!(n, 10);
+    }
+
+    #[test]
     fn unused_and_empty_sites_are_counted() {
         let t = table(vec![rec(1, S_A), unused(2), rec(3, Y_A)]);
         let o = Options {
@@ -815,7 +992,10 @@ mod tests {
             );
             assert_eq!(
                 st.links_evaluated,
-                st.links_kept + st.dropped_min_percentile + st.dropped_top_k
+                st.links_kept
+                    + st.dropped_min_percentile
+                    + st.dropped_no_percentile
+                    + st.dropped_top_k
             );
             assert_eq!(st.links_kept, l.len() as u64);
             assert_eq!(
@@ -885,6 +1065,7 @@ mod tests {
         let ctl = ScoreControl {
             chunk_sites: 2,
             on_chunk: Some(&cb),
+            ..ScoreControl::default()
         };
         score(&fake(true), &t, &Options::default(), &ctl).unwrap();
         assert_eq!(*seen.borrow(), vec![(2, 3), (3, 3)]);

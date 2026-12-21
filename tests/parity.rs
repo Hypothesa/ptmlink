@@ -470,8 +470,8 @@ impl LinkCheck<'_> {
     /// Compare the links with the reference; returns the number of comparisons. Panics with the first findings.
     fn check(&self, links: &Links, opts: &Options, label: &str) -> usize {
         let mut per_site: HashMap<usize, Vec<usize>> = HashMap::new();
-        for i in 0..links.len() {
-            per_site.entry(links.site[i]).or_default().push(i);
+        for (i, &site) in links.site.iter().enumerate() {
+            per_site.entry(site).or_default().push(i);
         }
         let mut findings: Vec<String> = Vec::new();
         let mut compared = 0usize;
