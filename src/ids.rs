@@ -1,4 +1,9 @@
-//! Identifiers: UniProt accessions and ptmweave site ids (stub, tests first).
+//! Identifiers: UniProt accessions and ptmweave site ids.
+//!
+//! Compared with ptmweave's `ids.py` (checked 2026-12-21, phase 2 review: PTM spellings and accession/`-N` handling
+//! agree on every input tried), the parsers here are deliberately stricter, never looser: [`SiteId::parse`] validates
+//! the accession (ptmweave's `parse_id` does not), requires a position in `1..=4294967295` (ptmweave accepts 0 and
+//! larger values in `parse_id`), and accepts ASCII digits only (Python's `str.isdigit` accepts others).
 
 use std::fmt;
 use std::num::NonZeroU32;

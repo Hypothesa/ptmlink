@@ -38,14 +38,13 @@
 //! * **Case.** Letters are upper-cased, so `aaaaaaasaaaaaaa` equals the upper-case window. The centre is always
 //!   taken as the unprimed acceptor. A lower-case `s t y` off-centre is a primed phospho-residue (matrix columns
 //!   `s t y`) only when the package is asked for `pp=True`; by default (`pp=False`) it is upper-cased to S, T, Y.
-//!   [`EncodeOptions::priming`] is that switch and defaults to the package default, off. Phospho-priming is off by
-//!   default in ptmweave too.
+//!   [`EncodeOptions::priming`] is that switch and defaults to the package default, off.
 //! * **Length.** The package takes the middle of any odd-length string (and refuses even ones), trimming or padding
 //!   to 15. Here a window is exactly 15 characters ([`WindowError::Length`]); trimming and padding are done by
 //!   [`window_from_sequence`] from the full sequence, where the site position is known.
 //!
-//! The open point of spec section 4 (treatment of `_` and invalid residues) is settled by these probes; task 3.4's
-//! parity test is what confirms it over the whole reference set.
+//! The open point of spec section 4 (treatment of `_` and invalid residues) is provisionally settled by these probes;
+//! the spec asks for the parity test (task 3.4) to settle it, over the whole reference set, not by assumption.
 
 use crate::data::{Kind, RESIDUES};
 
@@ -62,8 +61,10 @@ pub const PAD: u8 = 23;
 pub const OTHER: u8 = 24;
 
 /// The 15-mer around the 1-based `position` of `sequence`, `flank` residues each side, `_` where the window runs past
-/// either end. `position` must lie in the sequence (the caller checks); upper-case in, upper-case out.
+/// either end. `position` must lie in the sequence (the caller checks); `sequence` must be ASCII (each byte is one
+/// residue; `seq` guarantees it); upper-case in, upper-case out.
 pub fn window_from_sequence(sequence: &str, position: u32, flank: usize) -> String {
+    debug_assert!(sequence.is_ascii(), "sequences are ASCII (see `seq`)");
     let bytes = sequence.as_bytes();
     let centre = position as i64 - 1;
     let flank = flank as i64;
