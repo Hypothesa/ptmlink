@@ -18,6 +18,10 @@
 //! `residue_not_STY`. When the table has no `ptm` column the rows are taken as phosphorylation and
 //! [`SiteReport::ptm_assumed`] says so; an empty cell in a `ptm` column is `ptm_missing`, not an assumption.
 //!
+//! A given `window` is validated by [`crate::window::encode`] (the one alphabet: `_ X - *` score 0, `U B Z J O` are
+//! `window_invalid_char`), so a used row always encodes. Rows with a window and no id have no identity and are never
+//! de-duplicated.
+//!
 //! The 15-mer is cut here with `_` padding by [`window_from_sequence`]; encoding and validation for scoring belong to
 //! the `window` module (task 2.4).
 
@@ -516,25 +520,29 @@ fn identity_from_id(text: &str, rec: &mut SiteRecord) -> Result<SiteId, Refusal>
     Ok(id)
 }
 
-/// Window cell checks: length, letters, then the centre.
+/// Window cell checks: upper-case, then the alphabet and length of [`crate::window::encode`], the single source of
+/// truth (`Used` here means "will encode"): `_ X - *` are accepted and score 0, `U B Z J O` and other symbols are
+/// `window_invalid_char`. The centre class is left to the caller (`window_centre_pad`, `window_site_mismatch`,
+/// `residue_not_STY`), so it is probed as `S` here.
 fn check_window(raw: &str) -> Result<String, Refusal> {
     let window = raw.trim().to_ascii_uppercase();
-    let n = window.chars().count();
-    if n != WINDOW_LEN {
-        return Err((
-            "window_length",
-            format!("window '{raw}' has {n} characters, not {WINDOW_LEN}"),
-        ));
+    let mut probe: Vec<char> = window.chars().collect();
+    if probe.len() == WINDOW_LEN {
+        probe[FLANK] = 'S';
     }
-    if let Some(c) = window
-        .chars()
-        .find(|c| !(c.is_ascii_alphabetic() || *c == '_'))
-    {
-        return Err((
-            "window_invalid_char",
-            format!("window '{raw}' has '{c}', which is neither a letter nor the pad '_'"),
-        ));
-    }
+    let probe: String = probe.into_iter().collect();
+    crate::window::encode(&probe).map_err(|e| {
+        let detail = match &e {
+            crate::window::WindowError::Length { found } => {
+                format!("window '{raw}' has {found} characters, not {WINDOW_LEN}")
+            }
+            crate::window::WindowError::InvalidResidue { found, .. } => format!(
+                "window '{raw}' has '{found}', which is not a residue, the pad '_' or one of X - *"
+            ),
+            other => other.to_string(),
+        };
+        (e.reason_code(), detail)
+    })?;
     Ok(window)
 }
 
@@ -1103,6 +1111,47 @@ mod tests {
         );
         let t = read(&p, None, &SiteOptions::default()).unwrap();
         assert_eq!(reason(&t, 1), None);
+    }
+
+    #[test]
+    fn windows_are_validated_by_window_encode() {
+        let s = store();
+        let text = "window\n\
+            AAAAAAASAA-AAAA\n\
+            AAAAAAASAA*AAAA\n\
+            AAAAAAASAAXAAAA\n\
+            UUUUUUUSUUUUUUU\n\
+            AAAAAAAsAAAAAAA\n\
+            aaaaaasSaaaaaaa\n\
+            AAAAAAASAAJAAAA\n";
+        let (_d, p) = write_temp("a.csv", text);
+        let t = read(&p, Some(&s), &SiteOptions::default()).unwrap();
+        let want = [
+            None,
+            None,
+            None,
+            Some("window_invalid_char"),
+            None,
+            None,
+            Some("window_invalid_char"),
+        ];
+        for (i, w) in want.iter().enumerate() {
+            assert_eq!(reason(&t, i + 1), *w, "row {}", i + 1);
+        }
+        // Whatever sites calls used must encode (one alphabet).
+        for r in t.records.iter().filter(|r| r.status.is_used()) {
+            assert!(crate::window::encode(r.window.as_deref().unwrap()).is_ok());
+        }
+        assert_accounted(&t);
+    }
+
+    #[test]
+    fn windows_without_an_id_are_not_deduplicated() {
+        // No id, no identity: two identical windows are two rows and both are used. Documented in the module docs.
+        let (_d, p) = write_temp("a.csv", "window\nIAKQRQISFVKSHFS\nIAKQRQISFVKSHFS\n");
+        let t = read(&p, None, &SiteOptions::default()).unwrap();
+        assert_eq!(t.report.used, 2);
+        assert_eq!(t.report.count("duplicate_site_id"), 0);
     }
 
     #[test]
