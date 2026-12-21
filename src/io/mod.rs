@@ -29,7 +29,7 @@
 //!   enumerations are those of ptmweave `EDGE_COLUMNS` and `schema/network-v1.schema.json` (read 2026-12-21):
 //!   `source_id` = the enzyme's UniProt accession, `target_id` = the site id, `edge_type` `enzyme->site`, `sign` +1
 //!   (int8), `score` = the percentile (v0.1; null when none), `evidence_class` `predicted`, `source_db`
-//!   `ptmlink:kinase_library`, `db_version` = the package version recorded in the provenance (null when not known),
+//!   `ptmlink:kinase_library`, `db_version` = the library version of the manifest (null when it could not be read),
 //!   `reference` = the two papers' DOIs as `doi:...;doi:...` and `licence` `CC BY-NC-SA 3.0`. A link needs both ids to be
 //!   an edge: one without an enzyme accession or without a site id is not written to `edges.parquet` and is counted in
 //!   the manifest (`counts.edges.not_written`, by reason). Rows are not sorted by ptmweave's key (the writer streams);

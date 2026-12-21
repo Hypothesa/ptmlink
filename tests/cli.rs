@@ -276,8 +276,16 @@ fn progress_json_is_parseable_lines_on_stderr() {
         .success();
     let output = assert.get_output().clone();
     let stderr = String::from_utf8(output.stderr).unwrap();
-    let lines: Vec<&str> = stderr.lines().filter(|l| !l.trim().is_empty()).collect();
+    let all: Vec<&str> = stderr.lines().filter(|l| !l.trim().is_empty()).collect();
+    // Progress lines are JSON objects; the other lines of stderr are log lines (the fixture library has no readable
+    // version, so the run warns that parity is not claimed; review phase 4+5 I3).
+    let (lines, logs): (Vec<&str>, Vec<&str>) = all.iter().partition(|l| l.starts_with('{'));
     assert!(!lines.is_empty(), "no progress lines on stderr");
+    assert!(
+        logs.iter()
+            .all(|l| l.contains(" WARN ") || l.contains(" INFO ")),
+        "stderr has a line that is neither JSON nor a log line: {logs:?}"
+    );
     for line in &lines {
         let v: serde_json::Value =
             serde_json::from_str(line).unwrap_or_else(|e| panic!("not JSON ({e}): {line}"));

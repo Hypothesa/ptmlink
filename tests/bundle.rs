@@ -384,6 +384,20 @@ fn manifest_counts_obey_the_sum_identities() {
         64
     );
     assert_eq!(m["options"]["parity"], true);
+    // The fixture library is version 0.0.0-invented: parity with 1.8.0 is not claimed (review I3), the route and the
+    // half-way caveat are recorded.
+    assert_eq!(m["options"]["parity_library_verified"], false);
+    let limits = m["options"]["known_limits"].to_string();
+    assert!(
+        limits.contains("PhosphoProteomics") && limits.contains("half-way"),
+        "{limits}"
+    );
+    assert!(
+        m["options"]["scoring_mode"]
+            .as_str()
+            .unwrap()
+            .starts_with("parity target: kinase-library 1.8.0, batch route")
+    );
     assert!(
         m["options"]["scoring_mode"]
             .as_str()

@@ -15,7 +15,7 @@
     "score": { "type": ["number", "null"], "x-arrow-type": "Float64", "description": "the percentile (v0.1); null when it could not be computed" },
     "evidence_class": { "enum": ["curated", "high-throughput", "predicted", "co-evolution"], "x-arrow-type": "Utf8" },
     "source_db": { "type": "string", "x-arrow-type": "Utf8" },
-    "db_version": { "type": ["string", "null"], "x-arrow-type": "Utf8", "description": "Kinase Library package version; null when not known (an installed package's version is not read)" },
+    "db_version": { "type": ["string", "null"], "x-arrow-type": "Utf8", "description": "Kinase Library package version; for an installed copy the version of its dist-info METADATA; null when it could not be read" },
     "reference": { "type": ["string", "null"], "x-arrow-type": "Utf8", "description": "doi:... references, separated by ';'" },
     "licence": { "type": "string", "x-arrow-type": "Utf8" }
   }

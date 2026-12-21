@@ -59,6 +59,22 @@ pub enum ScoringMode {
     Exact,
 }
 
+/// The version of `kinase-library` the parity gate is run against (spec section 9).
+pub const PARITY_TARGET_VERSION: &str = "1.8.0";
+
+/// Known limits of the scoring, recorded as `options.known_limits` in every manifest and checked by `ptmlink check`.
+pub const KNOWN_LIMITS: [&str; 3] = [
+    "the parity target is the package's batch route (PhosphoProteomics.score/.percentile), not its per-site route (Substrate.score), which rounds once to 4 decimals and gives different values; see docs/method.md",
+    "cells half-way at the third decimal (about one in ten) can differ by 0.001 from the package, which is itself not stable there: ptmlink equals one evaluation of the package in about 98.8 percent of them; see docs/method.md, Half-way cells",
+    "windows of odd length other than 15 are refused as window_length; cut windows from sequences instead",
+];
+
+/// True only when `options` ask for parity and the library version is known and is [`PARITY_TARGET_VERSION`]. A copy
+/// whose version cannot be read (`None`) never claims parity.
+pub fn parity_library_verified(options: &Options, library_version: Option<&str>) -> bool {
+    options.parity && library_version == Some(PARITY_TARGET_VERSION)
+}
+
 impl ScoringMode {
     /// The mode selected by `options`.
     pub fn from_options(options: &Options) -> Self {
@@ -79,10 +95,10 @@ impl ScoringMode {
                 score_decimals,
                 percentile_decimals,
             } => format!(
-                "parity with kinase-library 1.8.0 batch route (PhosphoProteomics.score/.percentile): round(round(dot, \
-                 {score_decimals}) + log2(favorability), {score_decimals}) with halves to even; percentile = \
-                 round(100 * count(reference <= score) / n, {percentile_decimals}); ranks by method=min on the \
-                 rounded values"
+                "parity target: kinase-library {PARITY_TARGET_VERSION}, batch route (PhosphoProteomics.score/.percentile): \
+                 round(round(dot, {score_decimals}) + log2(favorability), {score_decimals}) with halves to even; \
+                 percentile = round(100 * count(reference <= score) / n, {percentile_decimals}); ranks by method=min on \
+                 the rounded values; parity with that version is claimed only when options.parity_library_verified is true"
             ),
             ScoringMode::Exact => {
                 "exact: log2 score and percentile not rounded; percentile = 100 * \

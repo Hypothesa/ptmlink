@@ -188,11 +188,49 @@ pub fn library_info(databases: &Path) -> (LibraryInfo, Option<String>) {
     (
         LibraryInfo {
             source: Some("installed".into()),
+            version: installed_version(databases),
             path: Some(databases.display().to_string()),
             ..LibraryInfo::default()
         },
         warning,
     )
+}
+
+/// The version of an installed `kinase_library` package, read from the `Version:` line of the `METADATA` file of its
+/// `kinase_library-<version>.dist-info` folder next to the package (`site-packages/kinase_library/databases` has
+/// `site-packages/kinase_library-1.8.0.dist-info`; checked against the pip install on 2026-12-21). `None` when the
+/// folder is not laid out like that, when there is not exactly one such `dist-info`, or when the line is missing or
+/// odd: a version is never guessed (review phase 4+5, I3).
+pub fn installed_version(databases: &Path) -> Option<String> {
+    let package = databases.parent()?;
+    if package.file_name()?.to_str()? != "kinase_library" {
+        return None;
+    }
+    let site = package.parent()?;
+    let mut found = Vec::new();
+    for e in std::fs::read_dir(site).ok()? {
+        let name = e.ok()?.file_name().to_string_lossy().into_owned();
+        if let Some(rest) = name
+            .strip_prefix("kinase_library-")
+            .and_then(|r| r.strip_suffix(".dist-info"))
+        {
+            found.push((name.clone(), rest.to_string()));
+        }
+    }
+    let [(dir, _)] = found.as_slice() else {
+        return None;
+    };
+    let text = std::fs::read_to_string(site.join(dir).join("METADATA")).ok()?;
+    let version = text
+        .lines()
+        .take_while(|l| !l.is_empty())
+        .find_map(|l| l.strip_prefix("Version:"))?
+        .trim();
+    (!version.is_empty()
+        && version
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'+' | b'-' | b'!' | b'_')))
+    .then(|| version.to_string())
 }
 
 /// Everything [`run_score`] needs.
@@ -242,6 +280,11 @@ pub struct ScoreOutcome {
     pub origin: Origin,
     /// Things worth telling the user: library warnings, a cache that had to be rebuilt, no scorable row.
     pub warnings: Vec<String>,
+    /// The library version recorded in the manifest; `None` when it could not be read.
+    pub library_version: Option<String>,
+    /// Whether the manifest claims parity with the target version (see
+    /// [`parity_library_verified`](crate::percentile::parity_library_verified)).
+    pub parity_library_verified: bool,
 }
 
 /// What the sink of the scoring stream can fail with.
@@ -325,6 +368,21 @@ pub fn run_score(
 
     let (library, lib_warning) = library_info(&databases);
     warnings.extend(lib_warning);
+    let library_version = library.version.clone();
+    let parity_verified =
+        crate::percentile::parity_library_verified(&req.options, library_version.as_deref());
+    if req.options.parity && !parity_verified {
+        warnings.push(match &library_version {
+            Some(v) => format!(
+                "the library is version {v}, not {}: the manifest does not claim parity with it",
+                crate::percentile::PARITY_TARGET_VERSION
+            ),
+            None => format!(
+                "the library version could not be read (not an installed kinase_library folder with its dist-info, and no provenance.json): the manifest records version null and does not claim parity with kinase-library {}",
+                crate::percentile::PARITY_TARGET_VERSION
+            ),
+        });
+    }
     let label = |label: &Option<String>, p: &Path| label.clone().unwrap_or(p.display().to_string());
     let spec = BundleSpec {
         sites: &table,
@@ -386,6 +444,8 @@ pub fn run_score(
         databases,
         origin,
         warnings,
+        library_version,
+        parity_library_verified: parity_verified,
     })
 }
 
@@ -452,6 +512,31 @@ mod tests {
         assert_eq!(info.source.as_deref(), Some("installed"));
         assert_eq!(info.path.as_deref(), d.path().to_str());
         assert!(info.version.is_none() && info.sdist_sha256.is_none());
+    }
+
+    #[test]
+    fn an_installed_package_version_is_read_from_its_dist_info() {
+        let d = tempfile::tempdir().unwrap();
+        let db = d.path().join("kinase_library/databases");
+        std::fs::create_dir_all(&db).unwrap();
+        // No dist-info: unknown, never guessed.
+        assert_eq!(installed_version(&db), None);
+        let di = d.path().join("kinase_library-9.9.9.dist-info");
+        std::fs::create_dir(&di).unwrap();
+        std::fs::write(
+            di.join("METADATA"),
+            "Metadata-Version: 2.1\nName: kinase-library\nVersion: 9.9.9\n\nVersion: 0.0\n",
+        )
+        .unwrap();
+        assert_eq!(installed_version(&db).as_deref(), Some("9.9.9"));
+        assert_eq!(library_info(&db).0.version.as_deref(), Some("9.9.9"));
+        // Two dist-info folders are ambiguous.
+        std::fs::create_dir(d.path().join("kinase_library-1.0.0.dist-info")).unwrap();
+        assert_eq!(installed_version(&db), None);
+        // A folder that is not named like the package is not looked at.
+        let other = d.path().join("elsewhere/databases");
+        std::fs::create_dir_all(&other).unwrap();
+        assert_eq!(installed_version(&other), None);
     }
 
     #[test]

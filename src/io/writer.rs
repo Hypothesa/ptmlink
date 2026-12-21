@@ -113,7 +113,8 @@ pub struct LibraryInfo {
     pub package: String,
     /// `pypi-sdist` or `installed`.
     pub source: Option<String>,
-    /// Package version; `None` for an installed copy, whose version ptmlink does not read.
+    /// Package version: from `provenance.json`, or for an installed copy from its `dist-info` `METADATA`; `None` when it
+    /// cannot be read (never guessed, and then the manifest does not claim parity).
     pub version: Option<String>,
     /// URL of the sdist.
     pub url: Option<String>,

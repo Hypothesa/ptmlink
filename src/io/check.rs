@@ -1091,6 +1091,8 @@ static OPTIONS: T = T::Obj(&[
     ("top_k", &T::Opt(&T::Int)),
     ("include_noncanonical", &T::Bool),
     ("scoring_mode", &T::Str),
+    ("parity_library_verified", &T::Bool),
+    ("known_limits", &T::Arr(&T::Str)),
 ]);
 static LICENCES: T = T::Obj(&[
     ("licences", &T::Arr(&T::Str)),

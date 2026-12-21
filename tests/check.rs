@@ -806,3 +806,27 @@ fn a_manifest_with_reduced_licence_notes_or_no_redistribution_fails() {
         edit_manifest(d, |m| m["licences"]["no_redistribution"] = json!(true))
     });
 }
+
+#[test]
+fn a_manifest_that_claims_parity_for_an_unverified_library_fails() {
+    // The fixture library is 0.0.0-invented: claiming parity with 1.8.0 for it is an overclaim.
+    refuses("manifest.constants", |d| {
+        edit_manifest(d, |m| m["options"]["parity_library_verified"] = json!(true))
+    });
+    // A library version changed to the target without the claim is also inconsistent.
+    refuses("manifest.constants", |d| {
+        edit_manifest(d, |m| m["inputs"]["library"]["version"] = json!("1.8.0"))
+    });
+}
+
+#[test]
+fn a_manifest_without_the_known_limits_or_with_them_changed_fails() {
+    refuses("manifest.schema", |d| {
+        edit_manifest(d, |m| {
+            m["options"].as_object_mut().unwrap().remove("known_limits");
+        })
+    });
+    refuses("manifest.constants", |d| {
+        edit_manifest(d, |m| m["options"]["known_limits"] = json!(["none"]))
+    });
+}

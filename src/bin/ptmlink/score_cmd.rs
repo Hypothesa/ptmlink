@@ -17,6 +17,7 @@ pub fn summary(
     stats: &ScoreStats,
     links: u64,
     edges_not_written: u64,
+    mode: &str,
     timings: &[(String, f64)],
 ) -> String {
     let r = &table.report;
@@ -52,6 +53,7 @@ pub fn summary(
             "  links without an edge (no enzyme accession or site id): {edges_not_written}"
         );
     }
+    let _ = writeln!(s, "{mode}");
     let t: Vec<String> = timings
         .iter()
         .map(|(k, v)| format!("{k} {v:.2}s"))
@@ -63,6 +65,23 @@ pub fn summary(
         "licence: the links derive from the Kinase Library (CC BY-NC-SA 3.0: non-commercial, share-alike, attribution); see manifest.json"
     );
     s
+}
+
+/// The scoring mode, the library version and the known limits, as one stdout line (review phase 4+5, I3).
+pub fn mode_line(no_parity: bool, version: Option<&str>, verified: bool) -> String {
+    if no_parity {
+        return "scoring: exact (not rounded); no parity claim".to_string();
+    }
+    let claim = if verified {
+        "parity claimed".to_string()
+    } else {
+        "parity NOT claimed".to_string()
+    };
+    format!(
+        "scoring: batch route of kinase-library {} (parity target); library version: {} ({claim}); known limits: half-way cells can differ by 0.001, windows other than 15 residues are refused; see docs/method.md",
+        ptmlink::percentile::PARITY_TARGET_VERSION,
+        version.unwrap_or("unknown"),
+    )
 }
 
 pub fn run(a: &ScoreArgs, reporter: &Reporter, quiet: bool) -> Result<(), Fail> {
@@ -109,6 +128,11 @@ pub fn run(a: &ScoreArgs, reporter: &Reporter, quiet: bool) -> Result<(), Fail> 
                 &done.stats,
                 done.summary.links,
                 done.summary.edges_not_written,
+                &mode_line(
+                    a.no_parity,
+                    done.library_version.as_deref(),
+                    done.parity_library_verified
+                ),
                 &all
             )
         );
@@ -138,6 +162,7 @@ mod tests {
             &ScoreStats::default(),
             0,
             0,
+            "scoring: x",
             &[("read".into(), 0.5)],
         );
         for (reason, n) in &t.report.unused {
@@ -146,5 +171,21 @@ mod tests {
         assert!(
             s.contains("CC BY-NC-SA 3.0") && s.contains("read 0.50s") && s.contains("bundle: out")
         );
+    }
+
+    #[test]
+    fn the_mode_line_claims_parity_only_for_a_verified_library() {
+        let known = mode_line(false, Some("1.8.0"), true);
+        assert!(
+            known.contains("library version: 1.8.0 (parity claimed)"),
+            "{known}"
+        );
+        let unknown = mode_line(false, None, false);
+        assert!(
+            unknown.contains("library version: unknown (parity NOT claimed)"),
+            "{unknown}"
+        );
+        assert!(unknown.contains("half-way") && unknown.contains("docs/method.md"));
+        assert!(mode_line(true, None, false).contains("no parity claim"));
     }
 }

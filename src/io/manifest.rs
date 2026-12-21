@@ -8,7 +8,9 @@
 //!   read and kept, skipped by reason, non-standard count) or null, `library` (package, source, version, URL, sdist
 //!   sha256, path, retrieval date, licence, the key of the compact cache, and the warnings of the cache build);
 //! * `options`: the scoring options as run, and `scoring_mode` in words
-//!   ([`ScoringMode::description`](crate::percentile::ScoringMode::description));
+//!   ([`ScoringMode::description`](crate::percentile::ScoringMode::description)), `parity_library_verified` (true only
+//!   when parity is on and the library version is known and equals the parity target, 1.8.0) and `known_limits` (the
+//!   route and the half-way caveat of `docs/method.md`);
 //! * `counts`: `sites` (read, used, unused with reasons, scored by family, encode failures, scored sites with no
 //!   link), `links` (evaluated, kept, dropped by reason, written, kept with no percentile), `edges` (written, not
 //!   written by reason), `matrices` (per family: total, canonical, non-canonical, scored);
@@ -216,6 +218,8 @@ pub(crate) fn build(
             "top_k": o.top_k,
             "include_noncanonical": o.include_noncanonical,
             "scoring_mode": ScoringMode::from_options(o).description(),
+            "parity_library_verified": crate::percentile::parity_library_verified(o, lib.version.as_deref()),
+            "known_limits": crate::percentile::KNOWN_LIMITS,
         },
         "counts": {
             "sites": {

@@ -76,7 +76,7 @@
     },
     "options": {
       "type": "object", "additionalProperties": false,
-      "required": ["parity", "score_decimals", "percentile_decimals", "min_percentile", "top_k", "include_noncanonical", "scoring_mode"],
+      "required": ["parity", "score_decimals", "percentile_decimals", "min_percentile", "top_k", "include_noncanonical", "scoring_mode", "parity_library_verified", "known_limits"],
       "properties": {
         "parity": { "type": "boolean" },
         "score_decimals": { "type": "integer", "minimum": 0 },
@@ -84,7 +84,9 @@
         "min_percentile": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
         "top_k": { "type": ["integer", "null"], "minimum": 1 },
         "include_noncanonical": { "type": "boolean" },
-        "scoring_mode": { "type": "string", "description": "how scores and percentiles were rounded, in words" }
+        "scoring_mode": { "type": "string", "description": "how scores and percentiles were rounded, in words; names the parity target version" },
+        "parity_library_verified": { "type": "boolean", "description": "true only when parity is on and inputs.library.version is known and equals the parity target (1.8.0); false for a library whose version could not be read" },
+        "known_limits": { "type": "array", "items": { "type": "string" }, "description": "the route the scores follow and the cases where they are not reproducible bit for bit (docs/method.md)" }
       }
     },
     "counts": {

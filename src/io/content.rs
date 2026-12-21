@@ -594,6 +594,24 @@ pub(super) fn manifest_constants(m: &Value, has_scores: bool) -> Vec<String> {
             Value::String(ScoringMode::from_options(&options).description()),
         );
     }
+    want(
+        "/options/known_limits",
+        serde_json::json!(crate::percentile::KNOWN_LIMITS),
+    );
+    // Parity with the target version is claimed only for a library known to be that version.
+    if let Some(parity) = m.pointer("/options/parity").and_then(Value::as_bool) {
+        let version = m.pointer("/inputs/library/version").and_then(Value::as_str);
+        let options = crate::score::Options {
+            parity,
+            ..crate::score::Options::default()
+        };
+        want(
+            "/options/parity_library_verified",
+            Value::Bool(crate::percentile::parity_library_verified(
+                &options, version,
+            )),
+        );
+    }
     // The licence list is the Kinase Library's, then the other inputs' in order, without repeats.
     if let Some(inputs) = m.pointer("/licences/inputs").and_then(Value::as_array) {
         let mut list = vec![KL_LICENCE.to_string()];
