@@ -1,0 +1,46 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below, and the Kinase Library papers listed under references."
+title: "ptmlink"
+abstract: "Fast, calibrated enzyme-site predictions for PTM networks: Kinase Library motif scores, network context and calibrated probabilities. Rust core with Python bindings."
+type: software
+url: "https://bibymaths.github.io/ptmlink/"
+authors:
+  - family-names: "Mishra"
+    given-names: "Abhinav"
+    orcid: "https://orcid.org/0009-0005-3179-7408"
+repository-code: "https://github.com/bibymaths/ptmlink"
+keywords:
+  - post-translational-modifications
+  - phosphoproteomics
+  - kinase-substrate-prediction
+  - signalling-networks
+  - bioinformatics
+license: "BSD-3-Clause"
+
+references:
+  - type: article
+    title: "An atlas of substrate specificities for the human serine/threonine kinome"
+    authors:
+      - family-names: "Johnson"
+        given-names: "Jared L."
+      - name: "et al."
+    year: 2023
+    journal: "Nature"
+    volume: 613
+    start: 759
+    end: 766
+    doi: "10.1038/s41586-022-05575-3"
+    notes: "Ser/Thr specificity matrices and the scoring/percentile method."
+  - type: article
+    title: "The intrinsic substrate specificity of the human tyrosine kinome"
+    authors:
+      - family-names: "Yaron-Barir"
+        given-names: "Tomer M."
+      - name: "et al."
+    year: 2024
+    journal: "Nature"
+    volume: 629
+    start: 1174
+    end: 1181
+    doi: "10.1038/s41586-024-07407-y"
+    notes: "Tyr specificity matrices."

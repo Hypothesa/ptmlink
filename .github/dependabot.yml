@@ -1,0 +1,18 @@
+version: 2
+updates:
+  - package-ecosystem: "cargo"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    groups:
+      arrow-parquet:
+        patterns: ["arrow*", "parquet"]
+      pyo3:
+        patterns: ["pyo3*", "numpy"]
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    ignore:
+      # dtolnay/rust-toolchain is pinned by toolchain (stable, MSRV), not by release.
+      - dependency-name: "dtolnay/rust-toolchain"

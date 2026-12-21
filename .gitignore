@@ -1,0 +1,38 @@
+# Build output
+target/
+*.so
+*.pyd
+__pycache__/
+*.egg-info/
+.venv/
+dist/
+site/
+
+# Local data, downloads and run outputs (never committed)
+/data/
+/results/
+/cache/
+.cache*/
+out*/
+logs*/
+parity-reference*/
+*.parquet
+*.tsv
+*.csv
+*.tar.gz
+
+# ...except invented fixtures, aggregate benchmark results and assets
+!tests/fixtures/**
+!benchmarks/results/**
+!docs/assets/brand/**
+
+# Editors and OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# Local tool settings
+.claude/settings.local.json
+.env
+.envrc

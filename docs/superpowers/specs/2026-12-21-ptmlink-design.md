@@ -1,0 +1,271 @@
+# ptmlink: design
+
+Status: **approved for implementation** (owner, 2026-12-21). Written from a design discussion and from reading the
+repositories named below on 2026-12-21. Where a fact comes from another project's source, the file is named; where it
+is still to be checked, it says so.
+
+## 1. Purpose
+
+ptmlink links each PTM site to the enzymes likely to modify it, with a calibrated probability per link. It is the
+prediction engine behind ptmweave's predicted edges and the successor of two retired packages:
+
+- **pynetphorest** (NetPhorest motif models in Python): superseded by the Kinase Library's measured specificity
+  matrices.
+- **pynetworkin** (NetworKIN 3.0: motif likelihood × STRING best-path likelihood): its idea, motif plus network
+  context, is kept; its data (STRING v9 best paths, calibration tables from about 2013) and its "recovery" step are not.
+
+ptmlink is fast (Rust, batch scoring of every site against every matrix), reproducible (every input, matrix and
+parameter recorded with its sha256) and honest about what it is: sequence and network evidence, not measured
+interactions.
+
+### Place in the ecosystem
+
+| repository | role | how ptmlink relates |
+|---|---|---|
+| chronosptm | curated PTM time series | none directly |
+| ptmcurve | smooth sparse series | none (sibling Rust crate; same conventions) |
+| **ptmlink** | **enzyme → site predictions** | |
+| ptmweave | builds the prior network | calls ptmlink for predicted `enzyme->site` edges (proposal, docs/INTEGRATION.md) |
+| KinOpt / TFOpt | fit α, β weights on the network | read the network ptmweave writes |
+| PhosKinTime | ODE models | reads KinOpt/TFOpt results and network edge sets |
+
+ptmlink depends on no ecosystem repository and none imports it. It shares two things with ptmweave: the identifiers
+(`docs/identifiers.md` in ptmweave: protein = UniProt accession, site = `UNIPROT-RESIDUE-POSITION-PTM`, e.g.
+`P04637-S-15-phospho`) and the edge columns of ptmweave network format v1 (`source_id, target_id, edge_type, sign,
+score, evidence_class, source_db, db_version, reference, licence`; ptmweave `src/ptmweave/network.py`).
+
+## 2. Scope
+
+### v0.1.0: motif engine (Kinase Library parity)
+
+1. Read Kinase Library data (matrices, S/T favorability, scored reference phosphoproteome, kinome table) from a
+   `kinase-library` source distribution or an installed copy of the package. **Nothing is bundled.**
+2. Score every input site against every matrix of its type (Ser/Thr or Tyr): the log2 score, the percentile against
+   the reference phosphoproteome, and the ranks, **numerically identical** to `kinase-library` 1.8.0.
+3. Library (Rust), command line (`ptmlink`), Python bindings (`import ptmlink`, PyO3 + maturin, abi3, any Python
+   ≥ 3.11 including 3.14). The bindings remove the Python ≤ 3.13 limit of the `kinase-library` package.
+4. Outputs as a long table plus a manifest (section 6), with progress reporting (section 8).
+
+### v0.2.0: context, calibration, benchmark
+
+5. Network context: random walk with restart from each kinase on a user-supplied protein–protein network (for example
+   ptmweave's `protein-protein` edges from OmniPath, or STRING v12).
+6. Expression gate: optional table of proteins detected or expressed in the sample.
+7. Calibration: one logistic model on motif and context features, fitted on curated kinase–substrate pairs with whole
+   kinases held out, giving a probability per link.
+8. Benchmark against curated pairs: motif only, motif + context, + gate, and pynetworkin as the old baseline if its
+   output is supplied.
+
+### Not in scope
+
+- Re-implementing NetPhorest models or NetworKIN's STRING v9 best paths. (pynetworkin output may be read for the
+  benchmark only.)
+- Downloading networks, UniProt or OmniPath: ptmweave's connectors do that. ptmlink's only network access is
+  `ptmlink fetch kinase-library` (section 4), and it can be skipped by pointing at an installed package.
+- Kinase activity inference, ODE modelling, time series: other repositories.
+- Non-kinase enzymes in v0.x. The data model names them `enzyme` so that other matrix sets can be added later.
+
+## 3. Licences (read before writing code)
+
+- **ptmlink code: BSD-3-Clause.**
+- **Kinase Library data and code: CC BY-NC-SA 3.0** (PyPI metadata and `LICENSE` of the 1.8.0 sdist, as recorded in
+  ptmweave `docs/sources/kinase_library.md`, read 2026-12-20). Therefore:
+  - no Kinase Library file, matrix value, score, percentile or anything derived from them is committed, packaged,
+    embedded in a binary or uploaded: not in `src/`, not in `tests/fixtures/`, not in docs or benchmark reports
+    beyond aggregate metrics;
+  - ptmlink is written **from the published method** (Johnson et al. 2023, Nature 613:759–766,
+    doi:10.1038/s41586-022-05575-3; Yaron-Barir et al. 2024, Nature 629:1174–1181, doi:10.1038/s41586-024-07407-y)
+    and verified against the package's output by parity tests. Read the package source to learn its conventions
+    (file layout, rounding, padding), but do **not** translate its code line by line;
+  - every output that contains Kinase Library scores carries `licence = "CC BY-NC-SA 3.0"` per edge and in the
+    manifest's licence summary, as ptmweave does;
+  - this is not legal advice; the owner decides anything unclear.
+- Networks and curated pairs keep their own source terms; ptmlink copies the licence block of a ptmweave manifest when
+  one is given.
+
+## 4. Kinase Library data
+
+### What the 1.8.0 sdist contains (checked 2026-12-21 by unpacking `kinase_library-1.8.0.tar.gz` from PyPI, 70 MB)
+
+Under `src/kinase_library/databases/`:
+
+| path | content |
+|---|---|
+| `matrices/ser_thr/{raw,norm,log2,densitometry}/<KINASE>.tsv` | 311 Ser/Thr matrices per type |
+| `matrices/ser_thr/ser_thr_all_{raw,norm,log2}_matrices.tsv` | the same, concatenated |
+| `matrices/ser_thr/st_favorability.tsv` | per kinase, favorability of S and T as central acceptor (columns `s`, `t`) |
+| `matrices/tyrosine/{raw,norm,log2,densitometry}/<KINASE>.tsv` | 93 Tyr matrices per type (78 canonical + 15 non-canonical, per ptmweave's reading of `kinome_information.tsv`) |
+| `matrices/tyrosine/tyrosine_all_{raw,norm,log2}_matrices.tsv` | concatenated |
+| `kinase_data/kinome_information.tsv` | one row per matrix: `MATRIX_NAME, KINASE, GENE_NAME, TYPE, SUBTYPE, FAMILY, UNIPROT_ID, …` |
+| `substrates/ochoa/scored_phosprots/{ser_thr,tyrosine}_phosphoproteome_scored.parquet` | reference phosphoproteome scored by every kinase (62.9 MB and 2.3 MB) |
+| `substrates/ochoa/phosphoproteome*.txt` | the reference sites |
+
+A Ser/Thr matrix has rows `-5 -4 -3 -2 -1 1 2 3 4` (position 0, the acceptor, is absent) and 23 columns: the 20 amino
+acids plus `s t y` (phosphorylated residues, used for phospho-priming). A Tyr matrix has the same 23 columns and rows
+`-5 … -1 1 … 5` (ten positions). Read the positions from each file; never hard-code them.
+
+### The score (from the package's docstrings and `objects/core.py`; confirm by parity, section 9)
+
+For a 15-mer window centred on the acceptor (7 residues each side, `_` past the termini):
+
+- `score_log2(site, kinase) = Σ_positions log2_matrix[kinase][position, residue_at(position)]`, i.e. the dot product
+  of the window's one-hot encoding with the kinase's log2 matrix;
+- for Ser/Thr kinases, plus `log2(st_favorability[kinase][acceptor])` (the package's default `st_fav=True`);
+- the package rounds the log2 score (default 4 decimals) before ranking;
+- `percentile(site, kinase) = 100 · #{reference sites with score ≤ site score} / #reference sites`, against the scored
+  reference phosphoproteome of the kinase's type.
+
+Open points to settle with the parity tests, not by assumption: treatment of `_` and invalid residues (the package
+rejects some windows as invalid substrates), whether non-canonical Tyr matrices are scored by default (ptmweave does not
+use them), phospho-priming (`pp`, lowercase `s t y` in the window; off by default in ptmweave), and the exact rounding
+of percentiles.
+
+### Getting the data
+
+- `ptmlink fetch kinase-library [--version 1.8.0]` downloads the sdist from PyPI (the URL and sha256 taken from PyPI's
+  JSON API for that version, both recorded), checks the sha256, extracts only `databases/` into the user cache
+  (`directories`-style platform cache dir, overridable by `PTMLINK_CACHE`), and writes `provenance.json` (package,
+  version, URL, sha256, licence, date).
+- `--from-installed <site-packages>/kinase_library` uses an installed package instead; no network.
+- At first use, ptmlink converts the files it needs into its own compact cache (matrices as `f32` arrays in a
+  kinase-major or position-major layout, reference scores sorted per kinase) keyed by the source sha256, so later runs
+  start in milliseconds. The converted cache is derived data: it stays in the user cache, never in git.
+
+## 5. Algorithms
+
+### 5.1 Motif scoring (v0.1)
+
+- Encode each window once as 15 residue indices (`u8`). Scoring is a gather-sum, not a one-hot product: for a site,
+  `score[k] = Σ_p M[p][residue_p][k]` with the matrix stored position-major and kinase-contiguous, so the inner loop
+  runs over kinases and vectorises.
+- Sites are scored in parallel chunks (rayon). Memory is O(sites × kinases) only if all scores are kept; streaming
+  mode writes per chunk and keeps the top-k or the above-threshold links.
+- Percentiles: binary search (`partition_point`) in each kinase's sorted reference scores, after applying the package's
+  rounding in `--parity` mode (default on in v0.1). Without parity mode the unrounded score is used and the manifest
+  says so.
+- Ranks: per site, rank of each kinase by percentile and by score (the package's `rank(method="min")`).
+
+### 5.2 Network context (v0.2)
+
+- Input: an undirected weighted protein–protein network (edge list with UniProt accessions and a weight in (0, 1]).
+- For each kinase k present in the network: random walk with restart (personalised PageRank) with restart probability
+  `r` from k, by power iteration on the column-normalised sparse matrix until the L1 change is below `tol`; the
+  stationary probability at substrate protein s is the raw context `c(k, s)`.
+- Report `c` and a degree-corrected version (`c / stationary probability of s without restart`), because raw RWR
+  favours hubs. Which enters the model is chosen on training folds (5.4) and recorded.
+- `r`, `tol` and the maximum number of iterations are parameters with defaults chosen on the training folds of the
+  benchmark, never by hand on test data; the chosen values and the fold they came from are recorded.
+- A kinase or substrate missing from the network gets no context value (null), never zero, and is counted.
+
+### 5.3 Expression gate (v0.2)
+
+- Optional table `uniprot[, detected | abundance]`. A link whose kinase is not detected is flagged `gate = false`;
+  it is kept in the output and the model sees the flag as a feature. Nothing is dropped silently.
+
+### 5.4 Calibration (v0.2)
+
+- Positives: curated kinase–site pairs supplied by the user (for example ptmweave edges with `evidence_class =
+  curated`, OmniPath resources that allow commercial use by default). Negatives: for each positive site, the scored
+  kinases of the same type that are not curated for that site (the usual closed-world assumption; stated in the docs as
+  a limitation).
+- Features: logit of the motif percentile, motif log2 score, context (5.2), gate flag, missing-context indicator.
+- Model: L2-regularised logistic regression (Newton / IRLS, exact gradients), fitted with **whole kinases held out**
+  (grouped k-fold by kinase; a second split grouped by substrate protein is reported too). Optional isotonic step on
+  out-of-fold predictions, chosen by the folds.
+- Output: probability per link, and the fitted model as `calibration.json` (coefficients, features, folds, metrics,
+  sha256 of every input). Whether a fitted calibration is published with releases is the **owner's decision**: it is
+  derived from non-commercial inputs. Until decided, users fit it locally with `ptmlink calibrate`.
+
+### 5.5 Benchmark (v0.2)
+
+- Metrics on held-out kinases: AUPRC and AUROC (overall and per kinase family), precision at 1, 3, 10 per site,
+  Brier score and reliability curve, coverage (sites with ≥ 1 link above threshold).
+- Arms: motif only; motif + context; motif + context + gate; pynetworkin output if supplied (`--baseline
+  networkin.tsv`), mapped to the same sites.
+- Speed: sites per second for scoring, time for context per kinase, peak memory; criterion benches plus a harness on
+  synthetic sites (random windows, invented, so committable).
+- Reports go to `benchmarks/reports/*.md` with aggregate numbers only (no per-link Kinase Library values).
+
+## 6. Inputs and outputs
+
+### Inputs
+
+- Sites: CSV/TSV/parquet with either `uniprot, residue, position[, ptm]` or `site_id` (ptmweave id) or `window`
+  (15-mer) plus an optional `site_id`; a ptmweave entities table is accepted as is.
+- Sequences: a FASTA of canonical UniProt sequences (header parsed as UniProt `sp|ACC|NAME`), or the `sequence`
+  column of ptmweave's UniProt mapping table. A site whose residue does not match the sequence, lies beyond it, or is
+  on a non-canonical isoform is reported with its reason (ptmweave's reasons and wording), never moved or guessed.
+- v0.2: network edge list (`a, b, weight`), expression table, curated pairs, optional pynetworkin TSV.
+
+### Outputs (`--out <dir>`)
+
+| file | content |
+|---|---|
+| `links.parquet` (and `links.csv` with `--csv`) | one row per site × enzyme kept: `site_id, enzyme_id` (UniProt), `enzyme_gene, matrix, kin_type, log2_score, percentile, rank_percentile, rank_score`; v0.2 adds `context, context_degree_corrected, gate, probability` |
+| `edges.parquet` | the same links as ptmweave format v1 edge rows (`edge_type = "enzyme->site"`, `sign = +1`, `evidence_class = "predicted"`, `source_db = "ptmlink:kinase_library"`, `db_version`, `licence`, `score` = probability in v0.2, percentile in v0.1) |
+| `sites.csv` | every input site: used or not, and why |
+| `manifest.json` | `format: "ptmlink-links/1"`, ptmlink version and git commit, inputs with sha256, Kinase Library version and sha256, options (threshold, top-k, parity mode, r, …), counts, rows not used by reason, licence summary, timings |
+
+Which links are kept: `--min-percentile` (default none: keep all) and/or `--top-k` per site. The defaults are a
+convenience, not a recommendation, and the manifest records them.
+
+A JSON schema for `manifest.json` and for the links table lives in `schema/` and is checked in tests.
+
+## 7. Interfaces
+
+- **Rust library** `ptmlink`: `data::KinaseLibrary::open(path)`, `sites::read`, `score::score(&lib, &sites,
+  &Options) -> Links`, `context::rwr`, `calibrate::fit / predict`, `io::write_bundle`. Errors via `thiserror`, never
+  panics on user input.
+- **CLI** (feature `cli`): `ptmlink fetch kinase-library`, `ptmlink inspect <sites>`, `ptmlink score`, `ptmlink
+  context`, `ptmlink calibrate`, `ptmlink benchmark`, `ptmlink check <dir>` (validates a bundle against the schema and
+  sha256s).
+- **Python** (`ptmlink-py`, maturin, abi3-py311): `ptmlink.score(sites, sequences, library=None, **options) ->
+  pandas.DataFrame` (or pyarrow Table), `ptmlink.fetch()`, `ptmlink.read(dir)`. Wheels for Linux (manylinux x86_64,
+  aarch64), macOS (x86_64, arm64), Windows (x86_64).
+
+## 8. Progress, logging, monitoring
+
+As in ptmcurve: `tracing` for logs, a `Progress` trait in the library (`smooth_with_progress`-style
+`score_with_progress`), the CLI shows spinners while loading and a bar with ETA over site chunks on a terminal,
+nothing when not a terminal, `--progress json` for one JSON object per line, `--quiet`. Timings per stage go into the
+manifest. The Python binding forwards progress to an optional callback and releases the GIL while scoring.
+
+## 9. Verification
+
+- **Unit and property tests** (proptest): window extraction and padding, encoding, gather-sum = naive one-hot dot
+  product, percentile monotonicity, RWR rows sum to 1 and match a dense solve on small graphs, logistic fit matches a
+  closed-form or reference implementation on synthetic data.
+- **Parity (v0.1 gate)**: a CI job installs `kinase-library==1.8.0` in Python 3.13, generates reference scores,
+  percentiles and ranks for a fixed set of **invented** windows plus a sample of reference phosphoproteome windows into
+  a temporary directory (never committed), and runs `cargo test --test parity` against them. Pass: log2 scores equal
+  after the package's rounding, percentiles equal, ranks equal, for every matrix. Any mismatch is a finding to report,
+  not a tolerance to widen.
+- **Python binding tests** (pytest, Python 3.11 and 3.14) on invented data and a small fake library in the same file
+  format with invented values.
+- **Benchmark gate (v0.2)**: section 5.5 runs, reports are regenerated, and numbers in README and docs come from them.
+- **What was not run** is listed in each release's notes.
+
+## 10. Quality, release and docs
+
+Mirror ptmcurve (Cargo workspace, edition 2024, MSRV in `Cargo.toml`, `cargo deny`, `git cliff`, Conventional Commits,
+CI on Linux/macOS/Windows, release-triggered publish) and ptmweave (Zensical docs site, brand assets, community files,
+release notes per version):
+
+- CI: fmt, clippy (no features / default / all), tests on 3 OSes, docs with `-D warnings`, MSRV, cargo-deny, package
+  dry-run, parity job, Python wheels build and pytest.
+- Release on a published GitHub release `v<version>`: crates.io (`CARGO_REGISTRY_TOKEN`), PyPI via maturin-action and
+  trusted publishing, Zenodo through the GitHub integration (`.zenodo.json`, `CITATION.cff` kept in step).
+- Docs: docs.rs for the API; a Zensical site on GitHub Pages (`https://bibymaths.github.io/ptmlink/`) with quick start,
+  method, data and licences, formats, Python guide, benchmark results, limitations, changelog.
+- Brand: wordmark and favicon generated by `tools/build_brand.py` in the same style as ptmweave/ptmcurve.
+
+## 11. Decisions recorded
+
+| date | decision |
+|---|---|
+| 2026-12-21 | pynetphorest and pynetworkin retired; ptmlink + ptmweave replace them (owner). |
+| 2026-12-21 | Name `ptmlink`; Rust core, CLI, Python bindings (owner). |
+| 2026-12-21 | Kinase Library is the motif model; NetPhorest models not ported (owner). |
+| 2026-12-21 | No Kinase Library data in the repository or packages; fetched by the user (licence). |
+| open | Publishing a fitted calibration file with releases (owner). |
+| open | Default context network for docs examples: OmniPath interactions via ptmweave vs STRING v12 (owner). |

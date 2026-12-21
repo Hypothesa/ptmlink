@@ -1,0 +1,38 @@
+{
+  "title": "ptmlink: fast, calibrated enzyme-site predictions for PTM networks",
+  "description": "ptmlink links each post-translational modification site to the enzymes likely to modify it: Kinase Library motif scores, network context and calibrated probabilities. Rust core, command line and Python bindings. Contains no third-party data.",
+  "upload_type": "software",
+  "creators": [
+    {
+      "name": "Mishra, Abhinav",
+      "orcid": "0009-0005-3179-7408"
+    }
+  ],
+  "license": "BSD-3-Clause",
+  "keywords": [
+    "post-translational-modifications",
+    "phosphoproteomics",
+    "kinase-substrate-prediction",
+    "signalling-networks",
+    "bioinformatics"
+  ],
+  "access_right": "open",
+  "related_identifiers": [
+    {
+      "identifier": "https://github.com/bibymaths/ptmlink",
+      "relation": "isSupplementTo",
+      "resource_type": "software",
+      "scheme": "url"
+    },
+    {
+      "identifier": "https://bibymaths.github.io/ptmlink/",
+      "relation": "isDocumentedBy",
+      "resource_type": "publication-softwaredocumentation",
+      "scheme": "url"
+    }
+  ],
+  "references": [
+    "Johnson, Jared L. et al. (2023). An atlas of substrate specificities for the human serine/threonine kinome. Nature 613, 759-766. https://doi.org/10.1038/s41586-022-05575-3",
+    "Yaron-Barir, Tomer M. et al. (2024). The intrinsic substrate specificity of the human tyrosine kinome. Nature 629, 1174-1181. https://doi.org/10.1038/s41586-024-07407-y"
+  ]
+}

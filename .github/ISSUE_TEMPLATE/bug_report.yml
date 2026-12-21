@@ -1,0 +1,33 @@
+name: Bug report
+description: Wrong result, crash, or misleading error
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: How to reproduce
+      description: Command or code, and a minimal input. Synthetic data is fine; do not attach unpublished data you cannot share.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output of `ptmlink inspect <input>` and the error message
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: ptmlink version (`ptmlink --version` or Cargo.lock)
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: OS and Rust version (`rustc --version`)
