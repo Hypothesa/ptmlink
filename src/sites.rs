@@ -279,10 +279,61 @@ fn read_text(path: &Path, bytes: Vec<u8>, options: &SiteOptions) -> Result<RawTa
     Ok(RawTable { header, rows })
 }
 
+/// One parquet cell as text; `None` for a type that is not read. Null is the empty cell. Floats (pandas writes an
+/// integer column with a missing value as float64) print as an integer when integral and as empty when NaN, so
+/// `15.0` is position 15 and `15.5` is `position_not_integer` for that row only. Dictionary (categorical) columns
+/// are read through their values.
+#[cfg(feature = "parquet")]
+fn parquet_cell(arr: &dyn arrow_array::Array, i: usize) -> Option<String> {
+    use arrow_array::cast::AsArray;
+    use arrow_array::types::{Float32Type, Float64Type};
+    use arrow_schema::DataType;
+
+    if arr.is_null(i) {
+        return Some(String::new());
+    }
+    macro_rules! cell {
+        ($t:ty) => {
+            arr.as_any()
+                .downcast_ref::<$t>()
+                .map(|a| a.value(i).to_string())
+        };
+    }
+    fn float(v: f64) -> String {
+        if v.is_nan() {
+            String::new()
+        } else if v.fract() == 0.0 && v.abs() < 1e15 {
+            format!("{}", v as i64)
+        } else {
+            v.to_string()
+        }
+    }
+    match arr.data_type() {
+        DataType::Utf8 => cell!(arrow_array::StringArray),
+        DataType::LargeUtf8 => cell!(arrow_array::LargeStringArray),
+        DataType::Utf8View => cell!(arrow_array::StringViewArray),
+        DataType::Int8 => cell!(arrow_array::Int8Array),
+        DataType::Int16 => cell!(arrow_array::Int16Array),
+        DataType::Int32 => cell!(arrow_array::Int32Array),
+        DataType::Int64 => cell!(arrow_array::Int64Array),
+        DataType::UInt8 => cell!(arrow_array::UInt8Array),
+        DataType::UInt16 => cell!(arrow_array::UInt16Array),
+        DataType::UInt32 => cell!(arrow_array::UInt32Array),
+        DataType::UInt64 => cell!(arrow_array::UInt64Array),
+        DataType::Float32 => Some(float(f64::from(arr.as_primitive::<Float32Type>().value(i)))),
+        DataType::Float64 => Some(float(arr.as_primitive::<Float64Type>().value(i))),
+        DataType::Dictionary(_, _) => {
+            let dict = arr.as_any_dictionary_opt()?;
+            let key = *dict.normalized_keys().get(i)?;
+            parquet_cell(dict.values().as_ref(), key)
+        }
+        _ => None,
+    }
+}
+
 #[cfg(feature = "parquet")]
 fn read_parquet(path: &Path) -> Result<RawTable, SitesError> {
     use arrow_array::{Array, RecordBatch};
-    use arrow_schema::DataType;
     use parquet::arrow::ProjectionMask;
     use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 
@@ -321,33 +372,7 @@ fn read_parquet(path: &Path) -> Result<RawTable, SitesError> {
                 data_type: arr.data_type().to_string(),
             };
             let cells: Vec<String> = (0..arr.len())
-                .map(|i| {
-                    if arr.is_null(i) {
-                        return Ok(String::new());
-                    }
-                    macro_rules! cell {
-                        ($t:ty) => {
-                            arr.as_any()
-                                .downcast_ref::<$t>()
-                                .map(|a| a.value(i).to_string())
-                                .ok_or_else(bad)
-                        };
-                    }
-                    match arr.data_type() {
-                        DataType::Utf8 => cell!(arrow_array::StringArray),
-                        DataType::LargeUtf8 => cell!(arrow_array::LargeStringArray),
-                        DataType::Utf8View => cell!(arrow_array::StringViewArray),
-                        DataType::Int8 => cell!(arrow_array::Int8Array),
-                        DataType::Int16 => cell!(arrow_array::Int16Array),
-                        DataType::Int32 => cell!(arrow_array::Int32Array),
-                        DataType::Int64 => cell!(arrow_array::Int64Array),
-                        DataType::UInt8 => cell!(arrow_array::UInt8Array),
-                        DataType::UInt16 => cell!(arrow_array::UInt16Array),
-                        DataType::UInt32 => cell!(arrow_array::UInt32Array),
-                        DataType::UInt64 => cell!(arrow_array::UInt64Array),
-                        _ => Err(bad()),
-                    }
-                })
+                .map(|i| parquet_cell(arr.as_ref(), i).ok_or_else(bad))
                 .collect::<Result<_, _>>()?;
             columns.push(cells);
         }
@@ -428,6 +453,11 @@ fn cell(cells: &[String], column: Option<usize>) -> Option<&str> {
 /// A position cell: ASCII digits, at least 1, fits `u32` (same checks and reasons as `SiteId::parse`).
 fn parse_position(text: &str) -> Result<u32, IdError> {
     let text = text.trim();
+    // pandas writes an integer column with a missing value as `15.0`: an integral float is that integer.
+    let text = match text.split_once('.') {
+        Some((int, frac)) if !frac.is_empty() && frac.bytes().all(|c| c == b'0') => int,
+        _ => text,
+    };
     if text.is_empty() || !text.bytes().all(|c| c.is_ascii_digit()) {
         return Err(IdError::PositionNotInteger {
             text: text.to_string(),
@@ -1155,6 +1185,20 @@ mod tests {
     }
 
     #[test]
+    fn integral_float_text_positions_from_pandas_are_accepted() {
+        let s = store();
+        let (_d, p) = write_temp(
+            "a.csv",
+            "uniprot,residue,position\nQ0SEQ1,S,13.0\nQ0SEQ1,T,3.50\nQ0SEQ1,T,3.\nQ0SEQ1,T,.0\n",
+        );
+        let t = read(&p, Some(&s), &SiteOptions::default()).unwrap();
+        assert_eq!(reason(&t, 1), None);
+        assert_eq!(reason(&t, 2), Some("position_not_integer"));
+        assert_eq!(reason(&t, 3), Some("position_not_integer"));
+        assert_eq!(reason(&t, 4), Some("position_not_integer"));
+    }
+
+    #[test]
     fn empty_ptm_cell_is_not_guessed() {
         let (_d, p) = write_temp("a.csv", "uniprot,residue,position,ptm\nQ0SEQ1,S,13,\n");
         let s = store();
@@ -1362,6 +1406,40 @@ mod tests {
         }
 
         #[test]
+        fn parquet_float_positions_and_categorical_strings() {
+            use arrow_array::types::Int8Type;
+            use arrow_array::{DictionaryArray, Float64Array};
+            let dir = tempfile::tempdir().unwrap();
+            let p = dir.path().join("s.parquet");
+            let dict: DictionaryArray<Int8Type> = vec!["Q0SEQ1", "Q0SEQ1", "Q0SEQ1", "Q0SEQ1"]
+                .into_iter()
+                .collect();
+            let residue: DictionaryArray<Int8Type> = vec!["S", "T", "S", "S"].into_iter().collect();
+            write(
+                &p,
+                vec![
+                    ("uniprot", Arc::new(dict) as ArrayRef),
+                    ("residue", Arc::new(residue) as ArrayRef),
+                    (
+                        "position",
+                        Arc::new(Float64Array::from(vec![
+                            Some(13.0),
+                            Some(3.0),
+                            Some(f64::NAN),
+                            Some(13.5),
+                        ])) as ArrayRef,
+                    ),
+                ],
+            );
+            let s = store();
+            let t = read(&p, Some(&s), &SiteOptions::default()).unwrap();
+            assert_eq!(t.report.used, 2, "{:?}", t.report);
+            assert_eq!(reason(&t, 3), Some("position_not_integer"));
+            assert_eq!(reason(&t, 4), Some("position_not_integer"));
+            assert_accounted(&t);
+        }
+
+        #[test]
         fn parquet_entities_table() {
             let dir = tempfile::tempdir().unwrap();
             let p = dir.path().join("nodes.parquet");
@@ -1410,7 +1488,7 @@ mod tests {
                 &p,
                 vec![(
                     "site_id",
-                    Arc::new(arrow_array::Float64Array::from(vec![1.0])) as ArrayRef,
+                    Arc::new(arrow_array::BooleanArray::from(vec![true])) as ArrayRef,
                 )],
             );
             let r = read(&p, None, &SiteOptions::default());
