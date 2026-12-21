@@ -52,7 +52,7 @@ rebased onto `main`). The owner reviews, merges and tags; the agent never pushes
   invented Tyr matrices (random values, seeded generator script `tests/fixtures/make_fake_kl.py` committed), an
   invented `st_favorability.tsv`, `kinome_information.tsv` with invented names and real-looking but fake accessions
   (`Q0FAK1` …), and small scored-reference parquet files. README row: invented. All later unit tests use it.
-- [ ] **1.2 Reader** `src/data/`: parse matrices (positions and residue columns read from headers, any order),
+- [x] **1.2 Reader** `src/data/`: parse matrices (positions and residue columns read from headers, any order),
   favorability, kinome table, scored reference; errors name the file, line and column. Tests on the fake library
   and on malformed copies.
 - [ ] **1.3 Compact cache**: convert to `f32` position-major, kinase-contiguous arrays and sorted reference scores;

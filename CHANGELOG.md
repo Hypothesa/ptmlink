@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `ptmlink::data` (task 1.2): `KinaseLibrary::open` (databases folder, installed package or sdist root) reads per-kinase log2 matrices (positions and residue columns from the headers, any order), `st_favorability`, `kinome_information` and, with feature `parquet`, the scored reference by column. `DataError` names file, line and column. New dependencies: `thiserror`, optional `parquet` (snap only) and `arrow-*`; MSRV still 1.85.
+
 ### Fixed
 
 - `tools/check_public_safe.py` (phase 0 review): scans archive members (gzip, bz2, xz, zip, tar, nested) and the raw bytes of binary files for the matrix header; flags archives and data containers outside `tests/fixtures/` by extension whatever their size; also flags the 23 column names in any order outside fixtures (the real-order header is forbidden everywhere); `--history` scans `git log -p --all` and every committed file name; the README "invented" test is a whole-word match in the last cell.

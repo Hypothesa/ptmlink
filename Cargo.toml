@@ -21,12 +21,21 @@ default = ["parquet"]
 # Command-line binary `ptmlink`.
 cli = []
 # Read and write .parquet files.
-parquet = []
+parquet = ["dep:parquet", "dep:arrow-array", "dep:arrow-schema"]
 
 [[bin]]
 name = "ptmlink"
 path = "src/bin/ptmlink/main.rs"
 required-features = ["cli"]
+
+[dependencies]
+thiserror = "2.0.21"
+parquet = { version = "59.3.3", default-features = false, features = ["arrow", "snap"], optional = true }
+arrow-array = { version = "59.3.3", optional = true }
+arrow-schema = { version = "59.3.3", optional = true }
+
+[dev-dependencies]
+tempfile = "3.27.0"
 
 [profile.release]
 codegen-units = 1

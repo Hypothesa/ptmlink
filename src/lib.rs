@@ -6,5 +6,7 @@
 //! The design is in `docs/superpowers/specs/2026-12-21-ptmlink-design.md`. This crate bundles no Kinase Library data;
 //! each user fetches it (CC BY-NC-SA 3.0).
 
+pub mod data;
+
 /// Version of this crate, from `Cargo.toml`.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
