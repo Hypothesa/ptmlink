@@ -79,7 +79,7 @@ rebased onto `main`). The owner reviews, merges and tags; the agent never pushes
 - [x] **3.2 Percentile and ranks**: `partition_point` on sorted reference; parity rounding mode (rounding of the log2
   score as the package does; confirm the rule from the package source and docstrings and write down which lines were
   read); ranks `min` method by percentile and by score.
-- [ ] **3.3 Selection**: `min_percentile`, `top_k`, streaming writer for large inputs; memory test on 10^5 invented
+- [x] **3.3 Selection**: `min_percentile`, `top_k`, streaming writer for large inputs; memory test on 10^5 invented
   sites.
 - [x] **3.4 Parity gate.** `tools/parity/make_reference.py` (run in Python 3.13 with `kinase-library==1.8.0`):
   scores, percentiles and ranks for (a) 2 000 invented windows (seeded) and (b) 2 000 windows sampled from the

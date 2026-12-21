@@ -26,6 +26,10 @@ use crate::data::cache::KindCache;
 use crate::window::{FLANK, OTHER, PAD, Window, slot_of_position};
 use rayon::prelude::*;
 
+pub use crate::links::{
+    KinaseRef, Links, LinksChunk, ScoreControl, ScoreStats, StreamError, score, score_stream,
+};
+
 /// The documented order in which terms are added for one site.
 pub const SUMMATION_ORDER: &str =
     "favorability term first (Ser/Thr), then matrix positions in ascending position number";
@@ -35,7 +39,7 @@ const CHUNK_SITES: usize = 256;
 
 /// Options of [`score_windows`] and of the percentile step ([`crate::percentile`]). New fields may be added;
 /// construct with `Options::default()` and set fields.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct Options {
     /// Reproduce the package's rounding (default on, spec 5.1): the log2 score is rounded to
@@ -48,6 +52,16 @@ pub struct Options {
     pub score_decimals: u32,
     /// Decimals of the percentile in parity mode (2, the default of `Substrate.percentile`).
     pub percentile_decimals: u32,
+    /// Keep a link only when its percentile is **greater than or equal to** this value (0 to 100; the percentile
+    /// compared is the one reported, i.e. rounded in parity mode). `None`: no threshold. Links below it are
+    /// counted in [`crate::links::ScoreStats::dropped_min_percentile`].
+    pub min_percentile: Option<f64>,
+    /// Keep at most this many links per site, the best by percentile (descending), then log2 score (descending),
+    /// then matrix order (ascending); applied after `min_percentile`. `None`: no limit. Must be at least 1.
+    pub top_k: Option<usize>,
+    /// Also score the non-canonical tyrosine matrices (the package's `non_canonical=True`). Off by default as in
+    /// the package; ranks are taken over the kinases scored (see `docs/method.md`).
+    pub include_noncanonical: bool,
 }
 
 impl Default for Options {
@@ -56,6 +70,9 @@ impl Default for Options {
             parity: true,
             score_decimals: 4,
             percentile_decimals: 2,
+            min_percentile: None,
+            top_k: None,
+            include_noncanonical: false,
         }
     }
 }
@@ -75,6 +92,15 @@ pub enum ScoreError {
     /// A Ser/Thr cache without favorability, or a cache position outside -7..=7.
     #[error("cache cannot score windows: {0}")]
     BadCache(String),
+    /// Percentiles could not be computed (the cache has no reference scores, or does not match).
+    #[error(transparent)]
+    Percentile(#[from] crate::percentile::PercentileError),
+    /// The cache has no data for a family that the sites need.
+    #[error("the cache has no {0:?} data but the sites need it")]
+    MissingKind(Kind),
+    /// An option has a value that cannot be used.
+    #[error("bad option: {0}")]
+    BadOptions(String),
 }
 
 /// Scores of a batch: site-major, kinase-contiguous, `f64` log2 scores.

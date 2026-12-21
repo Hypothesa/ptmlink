@@ -302,6 +302,16 @@ pub struct Cache {
 }
 
 impl Cache {
+    /// A cache from ready-made family caches, for tests of code that reads a `Cache`. Not part of the API.
+    #[cfg(test)]
+    pub(crate) fn from_kinds_for_tests(kinds: Vec<KindCache>) -> Self {
+        Cache {
+            source_sha256: [0; 32],
+            kinds,
+            warnings: Vec::new(),
+        }
+    }
+
     /// The digest of the source files this cache was built from.
     pub fn source_sha256(&self) -> &[u8; 32] {
         &self.source_sha256
