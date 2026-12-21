@@ -34,7 +34,7 @@ rebased onto `main`). The owner reviews, merges and tags; the agent never pushes
   docs (`RUSTDOCFLAGS=-D warnings`), MSRV, cargo-deny (`deny.toml` is already in the repo), `cargo publish
   --dry-run`, plus `python` job (maturin develop + pytest on 3.11 and 3.14) and `public-safe` job
   (`python3 tools/check_public_safe.py`). Path filters as in ptmcurve.
-- [ ] **0.3 `tools/check_public_safe.py`**, adapted from ptmweave: fails if any file outside `tests/fixtures/` looks
+- [x] **0.3 `tools/check_public_safe.py`**, adapted from ptmweave: fails if any file outside `tests/fixtures/` looks
   like data (tsv/csv/parquet/xlsx above a few KB), if any file contains a Kinase Library matrix header line
   (`\tP\tG\tA\tC\tS\tT\tV\tI\tL\tM\tF\tY\tW\tH\tK\tR\tQ\tN\tD\tE\ts\tt\ty`), or if a fixture lacks a README row saying it is
   invented. Test it on a temporary tree.
