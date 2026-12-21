@@ -224,6 +224,18 @@ impl KindCache {
         }
     }
 
+    /// Attach sorted per-kinase reference scores to a test cache (one `Vec` per kinase, equal lengths).
+    #[cfg(test)]
+    pub(crate) fn with_reference_for_tests(mut self, reference: Vec<Vec<f64>>) -> Self {
+        assert_eq!(reference.len(), self.kinases.len());
+        let n = reference.first().map_or(0, Vec::len);
+        assert!(reference.iter().all(|r| r.len() == n));
+        assert!(reference.iter().all(|r| r.is_sorted()));
+        self.n_ref = n;
+        self.reference = reference.concat();
+        self
+    }
+
     /// The family.
     pub fn kind(&self) -> Kind {
         self.kind

@@ -33,18 +33,30 @@ pub const SUMMATION_ORDER: &str =
 /// Sites per parallel work unit.
 const CHUNK_SITES: usize = 256;
 
-/// Options of [`score_windows`]. New fields will be added (task 3.2, 3.3); construct with `Options::default()`.
+/// Options of [`score_windows`] and of the percentile step ([`crate::percentile`]). New fields may be added;
+/// construct with `Options::default()` and set fields.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Options {
-    /// Reproduce the package's rounding (4 decimals) where percentiles are looked up (default on, spec 5.1). The
-    /// scorer itself returns unrounded `f64`; the flag is read by the percentile step.
+    /// Reproduce the package's rounding (default on, spec 5.1): the log2 score is rounded to
+    /// [`Options::score_decimals`] before it is looked up in the reference and before it is ranked, and the
+    /// percentile is rounded to [`Options::percentile_decimals`] before it is ranked. The scorer itself returns
+    /// unrounded `f64`; rounding is applied by [`crate::percentile`]. Off: nothing is rounded.
     pub parity: bool,
+    /// Decimals of the log2 score in parity mode (4, the default of `Substrate.score`, see
+    /// [`crate::percentile`]).
+    pub score_decimals: u32,
+    /// Decimals of the percentile in parity mode (2, the default of `Substrate.percentile`).
+    pub percentile_decimals: u32,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Options { parity: true }
+        Options {
+            parity: true,
+            score_decimals: 4,
+            percentile_decimals: 2,
+        }
     }
 }
 
@@ -73,6 +85,11 @@ pub struct ScoreMatrix {
 }
 
 impl ScoreMatrix {
+    /// Wrap site-major data; `data.len()` must be a multiple of `n_kinases`.
+    pub(crate) fn from_parts(n_kinases: usize, data: Vec<f64>) -> Self {
+        debug_assert!(n_kinases == 0 && data.is_empty() || data.len() % n_kinases.max(1) == 0);
+        ScoreMatrix { n_kinases, data }
+    }
     /// Number of sites (rows).
     pub fn n_sites(&self) -> usize {
         self.data.len().checked_div(self.n_kinases).unwrap_or(0)
