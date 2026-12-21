@@ -3,6 +3,7 @@
 use crate::args::{ScoreArgs, score_options};
 use crate::util::{Fail, Reporter};
 use ptmlink::data::cache::Origin;
+use ptmlink::io::BundleSummary;
 use ptmlink::links::ScoreStats;
 use ptmlink::pipeline::{ScoreRequest, run_score};
 use ptmlink::sites::SiteTable;
@@ -15,12 +16,16 @@ pub fn summary(
     out: &Path,
     table: &SiteTable,
     stats: &ScoreStats,
-    links: u64,
-    edges_not_written: u64,
+    bundle: &BundleSummary,
     mode: &str,
     timings: &[(String, f64)],
 ) -> String {
     let r = &table.report;
+    let (links, edges_not_written, edges_collapsed) = (
+        bundle.links,
+        bundle.edges_not_written,
+        bundle.edges_collapsed,
+    );
     let mut s = String::new();
     let _ = writeln!(
         s,
@@ -51,6 +56,12 @@ pub fn summary(
         let _ = writeln!(
             s,
             "  links without an edge (no enzyme accession or site id): {edges_not_written}"
+        );
+    }
+    if edges_collapsed > 0 {
+        let _ = writeln!(
+            s,
+            "  links collapsed into the better link of the same enzyme accession and site (one edge per pair): {edges_collapsed}"
         );
     }
     let _ = writeln!(s, "{mode}");
@@ -124,8 +135,7 @@ pub fn run(a: &ScoreArgs, reporter: &Reporter, quiet: bool) -> Result<(), Fail> 
             &a.out,
             &done.table,
             &done.stats,
-            done.summary.links,
-            done.summary.edges_not_written,
+            &done.summary,
             &mode_line(
                 a.no_parity,
                 done.library_version.as_deref(),
@@ -159,8 +169,14 @@ mod tests {
             Path::new("out"),
             &t,
             &ScoreStats::default(),
-            0,
-            0,
+            &BundleSummary {
+                dir: Path::new("out").to_path_buf(),
+                links: 0,
+                edges: 0,
+                sites: 0,
+                edges_not_written: 0,
+                edges_collapsed: 0,
+            },
             "scoring: x",
             &[("read".into(), 0.5)],
         );

@@ -80,9 +80,11 @@ given only by its window has no id).
 
 ## `edges.parquet`: ptmweave network format v1
 
-The same links as the edge rows of ptmweave network format v1 (`ptmweave-network/1`; columns, order and enumerations
-checked against ptmweave's `network.py` and `schema/network-v1.schema.json`, 2026-12-21), so that ptmweave can take
-them as predicted edges:
+The links as the edge rows of ptmweave network format v1 (`ptmweave-network/1`; the first ten columns, their order and
+enumerations checked against ptmweave's `network.py` and `schema/network-v1.schema.json`, 2026-12-21), so that ptmweave
+can take them as predicted edges, plus one column of ptmlink's own, `score_kind`. There is **one row per
+(`source_id`, `target_id`)**: a kinase accession can have several matrices, and the links of a pair collapse to one edge
+(below); `links.parquet` keeps one row per matrix.
 
 | column | value written by ptmlink v0.1 |
 |---|---|
@@ -90,23 +92,33 @@ them as predicted edges:
 | `target_id` | the site id |
 | `edge_type` | `enzyme->site` |
 | `sign` | `1` (int8) |
-| `score` | the percentile (float64, null if none) |
+| `score` | the percentile (float64, null if none); what it is says `score_kind` |
 | `evidence_class` | `predicted` |
-| `source_db` | `ptmlink:kinase_library` |
+| `source_db` | `kinase_library`: the data source, the key ptmweave uses for `sources=` and `min_score=`. ptmlink's own name, version and commit are the manifest's `generator` |
 | `db_version` | the Kinase Library version (null if it could not be read) |
 | `reference` | `doi:10.1038/s41586-022-05575-3;doi:10.1038/s41586-024-07407-y` |
 | `licence` | `CC BY-NC-SA 3.0` |
+| `score_kind` | `percentile` in v0.1 (string; v0.2 will write `probability`). The column is ptmlink's addition to format v1, see [Integration](INTEGRATION.md) |
 
-A link with no kinase accession or no site id has no edge; these are counted in `counts.edges.not_written`
-(`no_enzyme_id`, `no_site_id`), so the edges can be fewer than the links. Edges are in the order of the links, not
-sorted by ptmweave's key; two matrices with one accession would give two edges for one pair.
+**Which link becomes the edge.** Among the links of one (`enzyme_id`, `site_id`) pair (one per matrix of the accession),
+the link with the highest `score` (the percentile) wins; a tie goes to the higher `log2_score`, then to the smaller matrix
+name in byte order; a missing value is lower than any value. The rule is the manifest's `edges.dedup_rule`, and
+`counts.edges` says how many links had both ids (`links_with_ids`), how many edges were written (`written`) and how
+many links lost to a better one (`collapsed`). Edges are in the order of their winning link in `links.parquet` (input
+site order, then the scorer's rank order), so the same run writes the same rows; they are not sorted by ptmweave's key.
+
+A link with no kinase accession (a kinase the kinome table gives none) has a null `enzyme_id` in `links.parquet`; a link
+with no site id (a window-only row) has a null `site_id`. Neither has an edge; they are counted in
+`counts.edges.not_written` (`no_enzyme_id`, `no_site_id`), never dropped silently. ptmlink does not resolve a kinase by its
+gene name; that is ptmweave's job (it owns id resolution), and no consumer should join on gene names.
 
 ## `manifest.json`
 
 | key | content |
 |---|---|
 | `format` | `ptmlink-links/1` |
-| `ptmlink` | `version`, `git_commit` (null when built outside a git checkout) |
+| `generator` | `name` (`ptmlink`), `version`, `git_commit` (null when built outside a git checkout): who wrote the bundle |
+| `edges` | `source_db` (`kinase_library`), `score_kind` (`percentile` in v0.1), `dedup_rule` (the text above) |
 | `created`, `timings_recorded`, `timings` | UTC time; seconds per stage (`read`, `load_cache`, `encode`, `score`, `percentile_rank`, `select`, `write`); `timings` is empty when not recorded |
 | `inputs.sites` | file, sha256, rows, shape, `ptm_assumed` |
 | `inputs.sequences` | file, sha256, `records_read`, `records_kept`, `skipped` by reason, `nonstandard` (kept, counted) |
@@ -114,7 +126,8 @@ sorted by ptmweave's key; two matrices with one accession would give two edges f
 | `options` | `parity`, `score_decimals`, `percentile_decimals`, `min_percentile`, `top_k`, `include_noncanonical`, `scoring_mode`, `parity_library_verified`, `known_limits` |
 | `counts.sites` | `read`, `used`, `unused`, `unused_by_reason`, `scored_serthr`, `scored_tyr`, `encode_failed`, `zero_links` |
 | `counts.links` | `evaluated`, `kept`, `dropped` (`min_percentile`, `no_percentile`, `top_k`, `total`), `written`, `missing_percentile` |
-| `counts.edges`, `counts.matrices` | `written`, `not_written` by reason; per family `total`, `canonical`, `non_canonical`, `scored` |
+| `counts.edges` | `links_with_ids`, `written`, `collapsed`, `not_written` by reason (`no_enzyme_id`, `no_site_id`) |
+| `counts.matrices` | per family `total`, `canonical`, `non_canonical`, `scored` |
 | `outputs` | each file with rows, bytes and sha256 |
 | `licences` | `licences`, `non_commercial`, `no_redistribution`, `notes`, `inputs` (licence blocks of other inputs) |
 | `citations` | the two Kinase Library papers with DOIs |
@@ -132,7 +145,8 @@ Two keys tell you how far to trust the numbers:
 
 The counts obey identities that `check` verifies: `sites.read = used + unused = sum(unused_by_reason)`;
 `sites.used = scored_serthr + scored_tyr + encode_failed`; `links.evaluated = kept + dropped.total`;
-`links.kept = links.written`; `edges.written + sum(not_written) = links.written`.
+`links.kept = links.written`; `edges.links_with_ids = edges.written + edges.collapsed`;
+`edges.links_with_ids + sum(edges.not_written) = links.written`.
 
 ## Schemas and `check`
 
@@ -145,8 +159,9 @@ table schemas carry the Arrow type of each column (`x-arrow-type`), which the te
 `ptmlink check <dir>` (or `ptmlink.check(dir)` in Python) validates a bundle and exits 1 on any error. It checks the
 manifest against its schema; the size and sha256 of every output (and that no listed file is missing or unlisted); the
 columns, types and nullability of the tables; the row counts and the sum identities above; the licence statements; and
-the content: that edges are exactly the links that have an accession and a site id, with `score` equal to the percentile,
-that ranks follow the values within a site, that at most `top_k` rows per site are present, that `links.csv` equals
+the content: that `edges.parquet` equals the deduplicated links, `edges == dedupe(links)` exactly (for each pair of
+accession and site id the best link by the rule above, with `score` equal to its percentile, in the order of those
+links), with the constants `source_db`, `score_kind` and the manifest's `generator`, that ranks follow the values within a site, that at most `top_k` rows per site are present, that `links.csv` equals
 `links.parquet`, and that `sites.csv` agrees with the links. It reports every problem it finds, each with a code
 (`manifest.schema`, `file.sha256`, `counts.identity`, `links.values`, ...), and an extra file in the folder is a warning.
 

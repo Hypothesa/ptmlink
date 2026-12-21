@@ -17,9 +17,9 @@ pub const LINKS_COLUMNS: [&str; 10] = [
     "input_row",
 ];
 
-/// Columns of `edges.parquet`, in file order: ptmweave network format v1 (`EDGE_COLUMNS` in ptmweave
-/// `src/ptmweave/network.py`, read 2026-12-21).
-pub const EDGE_COLUMNS: [&str; 10] = [
+/// Columns of `edges.parquet`, in file order: the ten of ptmweave network format v1 (`EDGE_COLUMNS` in ptmweave
+/// `src/ptmweave/network.py`, read 2026-12-21), then `score_kind` (ptmlink's addition: what `score` is).
+pub const EDGE_COLUMNS: [&str; 11] = [
     "source_id",
     "target_id",
     "edge_type",
@@ -30,6 +30,7 @@ pub const EDGE_COLUMNS: [&str; 10] = [
     "db_version",
     "reference",
     "licence",
+    "score_kind",
 ];
 
 /// Columns of `sites.csv`, in file order (every input row, used or not).
@@ -63,7 +64,7 @@ pub(crate) fn links_schema() -> Arc<Schema> {
 }
 
 /// ptmweave writes `sign` as int8, `score` as float64 and the rest as strings, with nulls only in `score`,
-/// `db_version` and `reference`.
+/// `db_version` and `reference`; `score_kind` is a string without nulls.
 pub(crate) fn edges_schema() -> Arc<Schema> {
     let f = |n: &str, t: DataType, nullable: bool| Field::new(n, t, nullable);
     Arc::new(Schema::new(vec![
@@ -77,6 +78,7 @@ pub(crate) fn edges_schema() -> Arc<Schema> {
         f("db_version", DataType::Utf8, true),
         f("reference", DataType::Utf8, true),
         f("licence", DataType::Utf8, false),
+        f("score_kind", DataType::Utf8, false),
     ]))
 }
 

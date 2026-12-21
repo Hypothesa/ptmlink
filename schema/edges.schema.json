@@ -2,21 +2,22 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://bibymaths.github.io/ptmlink/schema/edges.schema.json",
   "title": "ptmlink edges table: one row of edges.parquet (ptmweave network format v1 edge columns)",
-  "description": "One row of edges.parquet: the columns, order, types and enumerations of an edge of ptmweave network format v1 (`ptmweave-network/1`; ptmweave `src/ptmweave/network.py` EDGE_COLUMNS and `schema/network-v1.schema.json`, read 2026-12-21). `required` lists the columns in file order; `x-arrow-type` is the Arrow type of the parquet column (ptmweave writes sign as int8, score as float64, the rest as strings). ptmlink writes only `enzyme->site` edges with `evidence_class` predicted; in v0.1 `score` is the percentile.",
+  "description": "One row of edges.parquet: the ten columns, order, types and enumerations of an edge of ptmweave network format v1 (`ptmweave-network/1`; ptmweave `src/ptmweave/network.py` EDGE_COLUMNS and `schema/network-v1.schema.json`, read 2026-12-21), then ptmlink's eleventh column `score_kind`. `required` lists the columns in file order; `x-arrow-type` is the Arrow type of the parquet column (ptmweave writes sign as int8, score as float64, the rest as strings). ptmlink writes only `enzyme->site` edges with `evidence_class` predicted, one row per (source_id, target_id): the best link of the pair (manifest `edges.dedup_rule`). In v0.1 `score` is the percentile and `score_kind` is `percentile`.",
   "type": "object",
   "additionalProperties": false,
   "required": ["source_id", "target_id", "edge_type", "sign", "score", "evidence_class", "source_db", "db_version",
-               "reference", "licence"],
+               "reference", "licence", "score_kind"],
   "properties": {
     "source_id": { "type": "string", "x-arrow-type": "Utf8", "description": "the enzyme: UniProt accession" },
     "target_id": { "type": "string", "x-arrow-type": "Utf8", "pattern": "^[A-Z0-9]+-[A-Z]-[1-9][0-9]*-[a-z]+$", "description": "the site id" },
     "edge_type": { "enum": ["enzyme->site", "tf->gene", "ptm<->ptm", "protein-protein"], "x-arrow-type": "Utf8" },
     "sign": { "enum": [-1, 0, 1], "x-arrow-type": "Int8", "description": "+1 adds the mark" },
-    "score": { "type": ["number", "null"], "x-arrow-type": "Float64", "description": "the percentile (v0.1); null when it could not be computed" },
+    "score": { "type": ["number", "null"], "x-arrow-type": "Float64", "description": "what `score_kind` says: the percentile (v0.1) or a calibrated probability (v0.2); null when it could not be computed" },
     "evidence_class": { "enum": ["curated", "high-throughput", "predicted", "co-evolution"], "x-arrow-type": "Utf8" },
-    "source_db": { "type": "string", "x-arrow-type": "Utf8" },
+    "source_db": { "type": "string", "x-arrow-type": "Utf8", "description": "the data source: `kinase_library` (the key ptmweave uses for sources= and min_score=); ptmlink itself is the manifest's `generator`" },
     "db_version": { "type": ["string", "null"], "x-arrow-type": "Utf8", "description": "Kinase Library package version; for an installed copy the version of its dist-info METADATA; null when it could not be read" },
     "reference": { "type": ["string", "null"], "x-arrow-type": "Utf8", "description": "doi:... references, separated by ';'" },
-    "licence": { "type": "string", "x-arrow-type": "Utf8" }
+    "licence": { "type": "string", "x-arrow-type": "Utf8" },
+    "score_kind": { "enum": ["percentile", "probability"], "x-arrow-type": "Utf8", "description": "what `score` is: `percentile` (v0.1) or `probability` (v0.2)" }
   }
 }

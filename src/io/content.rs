@@ -4,8 +4,9 @@
 //! is internally consistent and has the values the writer would write for its options.)
 
 use super::check::{Finding, Severity};
+use super::dedup::{Cand, DEDUP_RULE, beats};
 use super::manifest::{LICENCE_NOTES, citations_value};
-use super::{EDGE_SOURCE_DB, KL_LICENCE};
+use super::{EDGE_SCORE_KIND, EDGE_SOURCE_DB, KL_LICENCE};
 use crate::ids::{Accession, SiteId};
 use crate::percentile::{ScoringMode, round_half_even};
 use arrow_array::{
@@ -124,6 +125,9 @@ fn canonical_accession(text: &str) -> bool {
 
 /// A link row kept while its site's group is open.
 struct Kept {
+    enzyme: Option<String>,
+    matrix: String,
+    site: Option<String>,
     log2: Option<f64>,
     pct: Option<f64>,
     rank_score: Option<u32>,
@@ -141,8 +145,12 @@ pub(super) struct LinksAcc<'a> {
     /// Distinct matrices per `kin_type`.
     pub matrices: BTreeMap<String, BTreeSet<String>>,
     hash: Sha256,
-    /// Links that have both ids (and so an edge).
+    /// Links that have both ids (and so an edge, or lose to a better link of the same pair).
     pub edgeable: u64,
+    /// Edges the deduplicated links give: the winners of each (enzyme, site).
+    pub winners: u64,
+    /// Links that have both ids and lose to the winner of their (enzyme, site).
+    pub collapsed: u64,
     prev_row: u32,
     group_row: u32,
     group: Vec<Kept>,
@@ -165,6 +173,8 @@ impl<'a> LinksAcc<'a> {
             matrices: BTreeMap::new(),
             hash: Sha256::new(),
             edgeable: 0,
+            winners: 0,
+            collapsed: 0,
             prev_row: 0,
             group_row: 0,
             group: Vec::new(),
@@ -367,15 +377,17 @@ impl<'a> LinksAcc<'a> {
                 self.group_row = row;
             }
             self.group.push(Kept {
+                enzyme: eid.map(str::to_owned),
+                matrix: matrix_name.to_string(),
+                site: sid.map(str::to_owned),
                 log2: l2,
                 pct: p,
                 rank_score: rs,
                 rank_pct: rp,
             });
 
-            if let (Some(s), Some(e)) = (sid, eid) {
+            if sid.is_some() && eid.is_some() {
                 self.edgeable += 1;
-                feed(&mut self.hash, e, s, p);
             }
         }
     }
@@ -395,6 +407,40 @@ impl<'a> LinksAcc<'a> {
                     self.facts.top_k
                 )
             });
+        }
+        // The edges of the site: the best link of each enzyme, in the order of the links.
+        {
+            let mut best: BTreeMap<&str, usize> = BTreeMap::new();
+            fn cand(k: &Kept) -> Cand<'_> {
+                Cand {
+                    percentile: k.pct,
+                    log2: k.log2,
+                    matrix: k.matrix.as_str(),
+                }
+            }
+            for (i, k) in group.iter().enumerate() {
+                if let (Some(e), Some(_)) = (k.enzyme.as_deref(), k.site.as_deref()) {
+                    match best.get(e) {
+                        Some(&w) if !beats(&cand(k), &cand(&group[w])) => self.collapsed += 1,
+                        Some(_) => {
+                            self.collapsed += 1;
+                            best.insert(e, i);
+                        }
+                        None => {
+                            best.insert(e, i);
+                        }
+                    }
+                }
+            }
+            let mut idx: Vec<usize> = best.into_values().collect();
+            idx.sort_unstable();
+            self.winners += idx.len() as u64;
+            for i in idx {
+                let k = &group[i];
+                if let (Some(e), Some(s)) = (k.enzyme.as_deref(), k.site.as_deref()) {
+                    feed(&mut self.hash, e, s, k.pct);
+                }
+            }
         }
         let row = self.group_row;
         let mut check = |what: &'static str, kind: &'static str, mut v: Vec<(f64, u32)>| {
@@ -455,7 +501,7 @@ impl EdgesAcc {
     }
 
     pub(super) fn batch(&mut self, b: &RecordBatch) {
-        let cols: Vec<Option<&StringArray>> = (0..10).map(|i| str_col(b, i)).collect();
+        let cols: Vec<Option<&StringArray>> = (0..11).map(|i| str_col(b, i)).collect();
         let (
             Some(src),
             Some(tgt),
@@ -465,8 +511,9 @@ impl EdgesAcc {
             Some(ver),
             Some(reference),
             Some(lic),
+            Some(kind),
         ) = (
-            cols[0], cols[1], cols[2], cols[5], cols[6], cols[7], cols[8], cols[9],
+            cols[0], cols[1], cols[2], cols[5], cols[6], cols[7], cols[8], cols[9], cols[10],
         )
         else {
             return;
@@ -507,6 +554,7 @@ impl EdgesAcc {
             constant("evidence_class", cell(class, i), Some("predicted"));
             constant("source_db", cell(db, i), Some(EDGE_SOURCE_DB));
             constant("licence", cell(lic, i), Some(KL_LICENCE));
+            constant("score_kind", cell(kind, i), Some(EDGE_SCORE_KIND));
             constant(
                 "reference",
                 cell(reference, i),
@@ -570,6 +618,10 @@ pub(super) fn manifest_constants(m: &Value, has_scores: bool) -> Vec<String> {
         }
     };
     want("/citations", citations_value());
+    want("/edges/source_db", Value::String(EDGE_SOURCE_DB.into()));
+    want("/edges/score_kind", Value::String(EDGE_SCORE_KIND.into()));
+    want("/edges/dedup_rule", Value::String(DEDUP_RULE.into()));
+    want("/generator/name", Value::String("ptmlink".into()));
     want("/licences/notes", serde_json::json!(LICENCE_NOTES));
     want("/licences/no_redistribution", Value::Bool(false));
     want("/inputs/library/licence", Value::String(KL_LICENCE.into()));
@@ -626,7 +678,7 @@ pub(super) fn manifest_constants(m: &Value, has_scores: bool) -> Vec<String> {
         want("/licences/licences", serde_json::json!(list));
     }
     // A version number, not free text.
-    if let Some(v) = m.pointer("/ptmlink/version").and_then(Value::as_str) {
+    if let Some(v) = m.pointer("/generator/version").and_then(Value::as_str) {
         let core = v.split(['-', '+']).next().unwrap_or("");
         let parts: Vec<&str> = core.split('.').collect();
         if parts.len() != 3
@@ -635,7 +687,7 @@ pub(super) fn manifest_constants(m: &Value, has_scores: bool) -> Vec<String> {
                 .any(|p| p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit()))
         {
             out.push(format!(
-                "/ptmlink/version {v:?} is not a version number (MAJOR.MINOR.PATCH)"
+                "/generator/version {v:?} is not a version number (MAJOR.MINOR.PATCH)"
             ));
         }
     }

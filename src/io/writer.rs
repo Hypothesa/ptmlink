@@ -1,7 +1,8 @@
 //! The streaming bundle writer (see the [module docs](super)).
 
+use super::dedup::{Cand, beats};
 use super::tables::{SITES_COLUMNS, edges_schema, links_schema};
-use super::{EDGE_SOURCE_DB, KL_LICENCE, csvw, manifest};
+use super::{EDGE_SCORE_KIND, EDGE_SOURCE_DB, KL_LICENCE, csvw, manifest};
 use crate::data::cache::{Cache, hex};
 use crate::links::{Links, LinksChunk, ScoreStats};
 use crate::score::Options;
@@ -13,6 +14,7 @@ use parquet::arrow::ArrowWriter;
 use parquet::basic::Compression;
 use parquet::file::properties::WriterProperties;
 use sha2::{Digest, Sha256};
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::{BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
@@ -219,7 +221,12 @@ pub struct BundleSpec<'a> {
 pub(crate) struct Counters {
     pub links: u64,
     pub missing_percentile: u64,
+    /// Edges written (one per (enzyme, site)).
     pub edges: u64,
+    /// Links that have both ids (`edges` + `edges_collapsed`).
+    pub links_with_ids: u64,
+    /// Links that lost to a better link of the same (enzyme, site).
+    pub edges_collapsed: u64,
     pub edges_no_enzyme: u64,
     pub edges_no_site: u64,
 }
@@ -237,6 +244,8 @@ pub struct BundleSummary {
     pub sites: usize,
     /// Links that have no edge (no enzyme accession or no site id).
     pub edges_not_written: u64,
+    /// Links that share an (enzyme, site) with a better link and so are not an edge of their own.
+    pub edges_collapsed: u64,
 }
 
 struct Pq {
@@ -287,6 +296,9 @@ pub struct BundleWriter<'a> {
     edges: Pq,
     csv: Option<BufWriter<File>>,
     per_site: Vec<u32>,
+    /// The last input row whose links were written: a site's links must arrive in one chunk and in input order, because
+    /// the edge of an (enzyme, site) is chosen among the links of the site.
+    last_row: Option<usize>,
     counters: Counters,
     reference: String,
     write_time: f64,
@@ -354,6 +366,7 @@ impl<'a> BundleWriter<'a> {
             edges,
             csv,
             per_site: vec![0; n],
+            last_row: None,
             counters: Counters::default(),
             reference: manifest::edge_reference(),
             write_time: 0.0,
@@ -393,6 +406,41 @@ impl<'a> BundleWriter<'a> {
                 )));
             }
         }
+        // The edge of each (enzyme, site): the best link among the links of the site (see `dedup`).
+        let mut is_edge = vec![false; n];
+        let mut at = 0;
+        while at < n {
+            let row = c.site[at];
+            let end = (at..n).find(|&i| c.site[i] != row).unwrap_or(n);
+            if self.last_row.is_some_and(|l| row <= l) {
+                return Err(BundleError::BadChunk(format!(
+                    "the links of site row {row} are not together and in input order (after row {:?})",
+                    self.last_row
+                )));
+            }
+            self.last_row = Some(row);
+            if sites[row].site_id.is_some() {
+                let mut best: HashMap<&str, usize> = HashMap::new();
+                for i in at..end {
+                    let Some(e) = c.enzyme_id(i) else { continue };
+                    let cand = |i: usize| Cand {
+                        percentile: Some(c.percentile[i]).filter(|x| !x.is_nan()),
+                        log2: Some(c.log2_score[i]).filter(|x| !x.is_nan()),
+                        matrix: c.matrix(i),
+                    };
+                    match best.get(e) {
+                        Some(&w) if !beats(&cand(i), &cand(w)) => {}
+                        _ => {
+                            best.insert(e, i);
+                        }
+                    }
+                }
+                for w in best.into_values() {
+                    is_edge[w] = true;
+                }
+            }
+            at = end;
+        }
         let mut site_id = StringBuilder::new();
         let mut enzyme_id = StringBuilder::new();
         let mut gene = StringBuilder::new();
@@ -413,6 +461,7 @@ impl<'a> BundleWriter<'a> {
         let mut e_ver = StringBuilder::new();
         let mut e_ref = StringBuilder::new();
         let mut e_lic = StringBuilder::new();
+        let mut e_kind = StringBuilder::new();
         let mut csv_line: Vec<String> = Vec::new();
         let version = self.spec.library.version.as_deref();
         let mut edges_in_chunk = 0u64;
@@ -443,8 +492,14 @@ impl<'a> BundleWriter<'a> {
                 self.counters.missing_percentile += 1;
             }
             self.per_site[row] += 1;
+            if let (Some(_), Some(_)) = (&sid, eid) {
+                self.counters.links_with_ids += 1;
+                if !is_edge[i] {
+                    self.counters.edges_collapsed += 1;
+                }
+            }
             match (&sid, eid) {
-                (Some(s), Some(e)) => {
+                (Some(s), Some(e)) if is_edge[i] => {
                     e_src.append_value(e);
                     e_tgt.append_value(s);
                     e_type.append_value("enzyme->site");
@@ -455,10 +510,12 @@ impl<'a> BundleWriter<'a> {
                     e_ver.append_option(version);
                     e_ref.append_value(&self.reference);
                     e_lic.append_value(KL_LICENCE);
+                    e_kind.append_value(EDGE_SCORE_KIND);
                     edges_in_chunk += 1;
                 }
                 (None, _) => self.counters.edges_no_site += 1,
                 (Some(_), None) => self.counters.edges_no_enzyme += 1,
+                (Some(_), Some(_)) => {}
             }
             if let Some(w) = self.csv.as_mut() {
                 csv_line.clear();
@@ -509,6 +566,7 @@ impl<'a> BundleWriter<'a> {
                 Arc::new(e_ver.finish()),
                 Arc::new(e_ref.finish()),
                 Arc::new(e_lic.finish()),
+                Arc::new(e_kind.finish()),
             ];
             let ep = self.dir.join("edges.parquet");
             let batch =
@@ -604,8 +662,13 @@ impl<'a> BundleWriter<'a> {
             w.flush().map_err(io_err(&sp))?;
         }
         let edges_not_written = self.counters.edges_no_enzyme + self.counters.edges_no_site;
-        if self.counters.edges + edges_not_written != self.counters.links {
-            return bad("edges written plus links without an edge differ from the links".into());
+        if self.counters.edges + self.counters.edges_collapsed != self.counters.links_with_ids
+            || self.counters.links_with_ids + edges_not_written != self.counters.links
+        {
+            return bad(
+                "edges written plus collapsed links plus links without an edge differ from the links"
+                    .into(),
+            );
         }
         let mut outputs: Vec<(String, u64, u64, String)> = Vec::new();
         let mut add = |name: &str, rows: u64| -> Result<(), BundleError> {
@@ -644,6 +707,7 @@ impl<'a> BundleWriter<'a> {
             edges: self.counters.edges,
             sites: self.spec.sites.records.len(),
             edges_not_written,
+            edges_collapsed: self.counters.edges_collapsed,
         })
     }
 }

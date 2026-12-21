@@ -25,8 +25,10 @@
 //!   mentions it, and `non_commercial` is true.
 //! * content, from the bundle's own data (a bundle edited and then re-hashed fails here): every edge row has the
 //!   constants the writer writes (`edge_type`, `sign` +1, `evidence_class`, `source_db`, licence, `reference`,
-//!   `db_version` equal to the manifest's library version, a canonical `target_id`), and the edges are exactly the
-//!   links that have an enzyme accession and a site id, in the same order, with `score` equal to the percentile;
+//!   `db_version` equal to the manifest's library version, `score_kind`, a canonical `target_id`), and the edges are
+//!   exactly the deduplicated links: for each (enzyme accession, site id) the link with the highest percentile (ties:
+//!   higher `log2_score`, then smaller matrix name), in the order of those links, with `score` equal to the
+//!   percentile, and the manifest's `links_with_ids`, `written` and `collapsed` agree;
 //!   every links row has a percentile in 0 to 100 (above `min_percentile`), a `kin_type` that fits the residue of its
 //!   site and is one per matrix, ranks that follow the values within a site, at most `top_k` rows per site, no more
 //!   decimals than the parity mode, and an `input_row` of `sites.csv` whose `site_id` it repeats; `links.csv` equals
@@ -275,19 +277,41 @@ impl Checks {
                 }
             }
             self.check_links_vs_sites(&acc, site_info, &manifest);
+            if let Some(w) = count(&manifest, "counts.edges.links_with_ids") {
+                if w != acc.edgeable {
+                    self.error(
+                        "counts.rows",
+                        format!(
+                            "links.parquet has {} links with an enzyme accession and a site id, the manifest says {w}",
+                            acc.edgeable
+                        ),
+                    );
+                }
+            }
+            if let Some(w) = count(&manifest, "counts.edges.collapsed") {
+                if w != acc.collapsed {
+                    self.error(
+                        "counts.rows",
+                        format!(
+                            "{} links lose to a better link of the same (enzyme, site), the manifest says {w} collapsed",
+                            acc.collapsed
+                        ),
+                    );
+                }
+            }
             if let (Some(d), Some(e)) = (edge_digest, edges.as_ref()) {
-                if acc.edgeable != e.rows {
+                if acc.winners != e.rows {
                     self.error(
                         "edges.derivation",
                         format!(
-                            "edges.parquet has {} rows, the links that have an enzyme and a site id give {}",
-                            e.rows, acc.edgeable
+                            "edges.parquet has {} rows, one per (enzyme, site) of the links gives {}",
+                            e.rows, acc.winners
                         ),
                     );
                 } else if d != link_digest {
                     self.error(
                         "edges.derivation",
-                        "the rows of edges.parquet are not the links' (enzyme accession, site id, percentile) in the same order",
+                        "the rows of edges.parquet are not the best link of each (enzyme accession, site id), with its percentile, in the order of the links",
                     );
                 }
             }
@@ -668,14 +692,25 @@ impl Checks {
         );
         identity(
             match (
+                get("counts.edges.links_with_ids"),
                 get("counts.edges.written"),
+                get("counts.edges.collapsed"),
+            ) {
+                (Some(i), Some(w), Some(c)) => Some(i == w + c),
+                _ => None,
+            },
+            "edges.links_with_ids = edges.written + edges.collapsed",
+        );
+        identity(
+            match (
+                get("counts.edges.links_with_ids"),
                 sum_map(m, "counts.edges.not_written"),
                 get("counts.links.written"),
             ) {
-                (Some(e), Some(n), Some(l)) => Some(e + n == l),
+                (Some(i), Some(n), Some(l)) => Some(i + n == l),
                 _ => None,
             },
-            "edges.written + sum(edges.not_written) = links.written",
+            "edges.links_with_ids + sum(edges.not_written) = links.written",
         );
         identity(
             match (get("inputs.sites.rows"), get("counts.sites.read")) {
@@ -1047,7 +1082,12 @@ static LINKS_COUNTS: T = T::Obj(&[
     ("written", &T::Int),
     ("missing_percentile", &T::Int),
 ]);
-static EDGES_COUNTS: T = T::Obj(&[("written", &T::Int), ("not_written", &T::Map(&T::Int))]);
+static EDGES_COUNTS: T = T::Obj(&[
+    ("links_with_ids", &T::Int),
+    ("written", &T::Int),
+    ("collapsed", &T::Int),
+    ("not_written", &T::Map(&T::Int)),
+]);
 static MATRIX: T = T::Obj(&[
     ("total", &T::Int),
     ("canonical", &T::Int),
@@ -1134,8 +1174,20 @@ static CITATION: T = T::Obj(&[
 static MANIFEST: T = T::Obj(&[
     ("format", &T::Const(MANIFEST_FORMAT)),
     (
-        "ptmlink",
-        &T::Obj(&[("version", &T::Str), ("git_commit", &T::Opt(&T::Hex(40)))]),
+        "generator",
+        &T::Obj(&[
+            ("name", &T::Const("ptmlink")),
+            ("version", &T::Str),
+            ("git_commit", &T::Opt(&T::Hex(40))),
+        ]),
+    ),
+    (
+        "edges",
+        &T::Obj(&[
+            ("source_db", &T::Str),
+            ("score_kind", &T::Enum(&["percentile", "probability"])),
+            ("dedup_rule", &T::Str),
+        ]),
     ),
     ("created", &T::Ts),
     ("timings_recorded", &T::Bool),

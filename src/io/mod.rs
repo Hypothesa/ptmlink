@@ -29,12 +29,18 @@
 //!   enumerations are those of ptmweave `EDGE_COLUMNS` and `schema/network-v1.schema.json` (read 2026-12-21):
 //!   `source_id` = the enzyme's UniProt accession, `target_id` = the site id, `edge_type` `enzyme->site`, `sign` +1
 //!   (int8), `score` = the percentile (v0.1; null when none), `evidence_class` `predicted`, `source_db`
-//!   `ptmlink:kinase_library`, `db_version` = the library version of the manifest (null when it could not be read),
-//!   `reference` = the two papers' DOIs as `doi:...;doi:...` and `licence` `CC BY-NC-SA 3.0`. A link needs both ids to be
-//!   an edge: one without an enzyme accession or without a site id is not written to `edges.parquet` and is counted in
-//!   the manifest (`counts.edges.not_written`, by reason). Rows are not sorted by ptmweave's key (the writer streams);
-//!   ptmweave sorts on read. Two matrices of one kinase accession would give two edges for one pair; ptmlink does not
-//!   merge them.
+//!   `kinase_library` (the data source; ptmlink's own name, version and commit are the manifest's `generator`),
+//!   `db_version` = the library version of the manifest (null when it could not be read), `reference` = the two
+//!   papers' DOIs as `doi:...;doi:...`, `licence` `CC BY-NC-SA 3.0`, and `score_kind` (ptmlink's eleventh column;
+//!   `percentile` in v0.1, `probability` in v0.2). A link needs both ids to be an edge: one without an enzyme
+//!   accession or without a site id is not written to `edges.parquet` and is counted in the manifest
+//!   (`counts.edges.not_written`, by reason). **One row per (`source_id`, `target_id`)**: the links of a pair (one per
+//!   matrix of the kinase accession) collapse to the one with the highest `score`, then the higher `log2_score`, then
+//!   the smaller matrix name ([`dedup`]); the rule is the manifest's `edges.dedup_rule` and the counts are
+//!   `counts.edges.links_with_ids`, `written` and `collapsed`. Edges are in the order of their winning link in
+//!   `links.parquet` (input-site order, then the scorer's rank order), so the same run writes the same rows; they are
+//!   not sorted by ptmweave's key (the writer streams; ptmweave sorts on read). `links.parquet` keeps one row per
+//!   matrix.
 //! * `sites.csv`: **every** input row, used or not, with `status`, `reason` (stable code), `detail` (a sentence) and the
 //!   number of links kept for it.
 //! * `manifest.json`: see [`manifest`]; its JSON Schema is `schema/manifest.schema.json`.
@@ -45,6 +51,7 @@
 pub mod check;
 mod content;
 mod csvw;
+pub(crate) mod dedup;
 pub mod manifest;
 mod tables;
 mod writer;
@@ -58,8 +65,11 @@ pub use writer::{
 
 /// The manifest's `format` value.
 pub const MANIFEST_FORMAT: &str = "ptmlink-links/1";
-/// `edges.parquet` `source_db`.
-pub const EDGE_SOURCE_DB: &str = "ptmlink:kinase_library";
+/// `edges.parquet` `source_db`: the data source, which is the key ptmweave uses for `sources=` and `min_score=`.
+/// ptmlink itself is named in the manifest's `generator`.
+pub const EDGE_SOURCE_DB: &str = "kinase_library";
+/// `edges.parquet` `score_kind` of v0.1: `score` is the percentile (v0.2 writes `probability`).
+pub const EDGE_SCORE_KIND: &str = "percentile";
 /// Licence of the Kinase Library data (and so of every edge), spec section 3.
 pub const KL_LICENCE: &str = "CC BY-NC-SA 3.0";
 /// Git commit this crate was built from, when the build ran in a git checkout of it; `None` for a crate from

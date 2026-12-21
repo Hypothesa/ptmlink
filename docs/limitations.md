@@ -55,8 +55,10 @@ was not run is listed at the end. The limits of v0.2 (context, calibration) are 
 
 ## Outputs
 
-- **Edges are not merged or sorted** by ptmweave's key; two matrices with one accession would give two edges for one
-  pair. A link without a kinase accession or without a site id has no edge (counted in the manifest).
+- **Edges are one per (kinase accession, site)**: the best link of the pair wins (percentile, then log2 score, then
+  matrix name), and the links that lost are counted (`counts.edges.collapsed`); edges are not sorted by ptmweave's key.
+  A link without a kinase accession or without a site id has no edge (counted in the manifest); ptmlink does not resolve
+  a kinase by gene name.
 - **The manifest is not signed.** `check` shows intactness and consistency, not authorship.
 - **Licence.** Everything computed from the Kinase Library is CC BY-NC-SA 3.0 (non-commercial, share-alike,
   attribution). If you cannot meet that, you cannot use v0.1's outputs.

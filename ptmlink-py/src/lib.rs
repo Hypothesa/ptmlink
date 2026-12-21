@@ -236,6 +236,7 @@ fn run_score<'py>(
     d.set_item("links", done.summary.links)?;
     d.set_item("edges", done.summary.edges)?;
     d.set_item("edges_not_written", done.summary.edges_not_written)?;
+    d.set_item("edges_collapsed", done.summary.edges_collapsed)?;
     d.set_item("sites_input", r.input_rows)?;
     d.set_item("sites_used", r.used)?;
     d.set_item("sites_unused", r.unused_total())?;

@@ -26,6 +26,11 @@ fn root() -> PathBuf {
 
 /// Write a bundle from the invented fixtures into `dir` (csv on, deterministic).
 fn write_fixture_bundle(dir: &Path) {
+    write_fixture_bundle_with(dir, false)
+}
+
+/// With `shared`, FAKB shares FAKA's accession and FAKY2 FAKY1's (invented, set in memory): links collapse to edges.
+fn write_fixture_bundle_with(dir: &Path, shared: bool) {
     let lib = KinaseLibrary::open(root().join("tests/fixtures/fake_kl")).unwrap();
     let cache = Cache::compile(&lib).unwrap();
     let (store, report) =
@@ -37,7 +42,18 @@ fn write_fixture_bundle(dir: &Path) {
     )
     .unwrap();
     let options = Options::default();
-    let (links, stats) = score(&cache, &sites, &options, &ScoreControl::default()).unwrap();
+    let (mut links, stats) = score(&cache, &sites, &options, &ScoreControl::default()).unwrap();
+    if shared {
+        let mut kinases = (*links.kinases).clone();
+        for k in &mut kinases {
+            match k.matrix.as_str() {
+                "FAKB" => k.enzyme_id = "Q0FAK1".into(),
+                "FAKY2" => k.enzyme_id = "Q0FAK4".into(),
+                _ => {}
+            }
+        }
+        links.kinases = Arc::new(kinases);
+    }
     let spec = BundleSpec {
         sites: &sites,
         sites_file: Some("shape1.csv".into()),
@@ -67,6 +83,13 @@ fn write_fixture_bundle(dir: &Path) {
         deterministic: true,
     };
     write_bundle(dir, spec, &links, &stats, &[]).unwrap();
+}
+
+/// A bundle whose links collapse to fewer edges.
+fn bundle_with_shared_accessions() -> tempfile::TempDir {
+    let d = tempfile::tempdir().unwrap();
+    write_fixture_bundle_with(d.path(), true);
+    d
 }
 
 /// A fresh bundle in a temporary folder that the test owns.
@@ -381,8 +404,21 @@ fn the_manifest_shape_agrees_with_the_json_schema() {
         ("negative kept", |m| {
             m["counts"]["links"]["kept"] = json!(-1)
         }),
+        ("generator name", |m| {
+            m["generator"]["name"] = json!("other")
+        }),
+        ("generator missing", |m| {
+            m.as_object_mut().unwrap().remove("generator");
+        }),
+        ("score_kind", |m| m["edges"]["score_kind"] = json!("rank")),
+        ("edges block missing", |m| {
+            m.as_object_mut().unwrap().remove("edges");
+        }),
+        ("collapsed as text", |m| {
+            m["counts"]["edges"]["collapsed"] = json!("x")
+        }),
         ("commit not hex", |m| {
-            m["ptmlink"]["git_commit"] = json!("abc")
+            m["generator"]["git_commit"] = json!("abc")
         }),
         ("created shape", |m| {
             m["created"] = json!("2026-12-21 12:00:00")
@@ -791,7 +827,7 @@ fn a_manifest_with_a_placeholder_input_hash_fails() {
 #[test]
 fn a_manifest_with_a_version_that_is_not_one_fails() {
     refuses("manifest.constants", |d| {
-        edit_manifest(d, |m| m["ptmlink"]["version"] = json!("9"))
+        edit_manifest(d, |m| m["generator"]["version"] = json!("9"))
     });
 }
 
@@ -848,4 +884,145 @@ fn a_folder_of_unrelated_files_gives_a_capped_list_of_warnings() {
         "{:?}",
         r.findings
     );
+}
+
+// ---- Owner v0.1 changes: score_kind, deduplicated edges, source_db, generator (tamper tests, re-hashed). -----------
+
+/// The rows `idx` of a batch of edges (strings, float64 and int8 columns), in that order.
+fn take_rows(b: &RecordBatch, idx: &[usize]) -> RecordBatch {
+    let cols: Vec<ArrayRef> = b
+        .columns()
+        .iter()
+        .map(|c| {
+            if let Some(a) = c.as_any().downcast_ref::<StringArray>() {
+                let v: Vec<Option<&str>> = idx
+                    .iter()
+                    .map(|&k| (!a.is_null(k)).then(|| a.value(k)))
+                    .collect();
+                Arc::new(StringArray::from(v)) as ArrayRef
+            } else if let Some(a) = c.as_any().downcast_ref::<Float64Array>() {
+                let v: Vec<Option<f64>> = idx
+                    .iter()
+                    .map(|&k| (!a.is_null(k)).then(|| a.value(k)))
+                    .collect();
+                Arc::new(Float64Array::from(v)) as ArrayRef
+            } else {
+                let a = c.as_any().downcast_ref::<Int8Array>().unwrap();
+                Arc::new(Int8Array::from(
+                    idx.iter().map(|&k| a.value(k)).collect::<Vec<_>>(),
+                )) as ArrayRef
+            }
+        })
+        .collect();
+    RecordBatch::try_new(b.schema(), cols).unwrap()
+}
+
+#[test]
+fn a_shared_accession_bundle_passes() {
+    let d = bundle_with_shared_accessions();
+    let r = check_bundle(d.path());
+    assert!(r.ok, "{:?}", r.findings);
+    let m = manifest_value(d.path());
+    assert!(m["counts"]["edges"]["collapsed"].as_u64().unwrap() > 0);
+}
+
+#[test]
+fn rehashed_edges_with_another_score_kind_fail() {
+    refuses("edges.values", |d| {
+        edit_column(d, "edges.parquet", "score_kind", all_strings("probability"))
+    });
+}
+
+#[test]
+fn a_manifest_with_another_score_kind_fails() {
+    let d = bundle();
+    edit_manifest(d.path(), |m| {
+        m["edges"]["score_kind"] = json!("probability")
+    });
+    assert!(!check_bundle(d.path()).ok);
+}
+
+#[test]
+fn rehashed_edges_with_a_changed_source_db_fail() {
+    refuses("edges.values", |d| {
+        edit_column(
+            d,
+            "edges.parquet",
+            "source_db",
+            all_strings("ptmlink:kinase_library"),
+        )
+    });
+}
+
+#[test]
+fn a_manifest_with_another_source_db_or_dedup_rule_fails() {
+    for edit in [
+        (|m: &mut Value| m["edges"]["source_db"] = json!("ptmlink:kinase_library"))
+            as fn(&mut Value),
+        |m| m["edges"]["dedup_rule"] = json!("keep the lowest"),
+    ] {
+        let d = bundle();
+        edit_manifest(d.path(), edit);
+        assert_refused(&check_bundle(d.path()), "manifest.constants");
+    }
+}
+
+#[test]
+fn a_manifest_with_a_wrong_generator_fails() {
+    let d = bundle();
+    edit_manifest(d.path(), |m| m["generator"]["name"] = json!("other-tool"));
+    assert!(!check_bundle(d.path()).ok);
+    let d = bundle();
+    edit_manifest(d.path(), |m| m["generator"]["version"] = json!("x"));
+    assert_refused(&check_bundle(d.path()), "manifest.constants");
+}
+
+#[test]
+fn rehashed_edges_with_a_duplicate_pair_fail() {
+    // Duplicate the first row of edges.parquet (and keep the manifest's rows in step): the pair appears twice.
+    refuses("edges.derivation", |d| {
+        edit_batches(d, "edges.parquet", |b| {
+            let idx: Vec<usize> = std::iter::once(0).chain(0..b.num_rows()).collect();
+            take_rows(b, &idx)
+        });
+        edit_manifest(d, |m| {
+            let w = m["counts"]["edges"]["written"].as_u64().unwrap();
+            m["counts"]["edges"]["written"] = json!(w + 1);
+            for o in m["outputs"].as_array_mut().unwrap() {
+                if o["file"] == "edges.parquet" {
+                    o["rows"] = json!(w + 1);
+                }
+            }
+        });
+    });
+}
+
+#[test]
+fn rehashed_edges_without_the_best_edge_of_a_collapsed_pair_fail() {
+    // Replace the winner's score by another link's (a lower one): the edge is no longer the best link of its pair.
+    let d = bundle_with_shared_accessions();
+    edit_column(d.path(), "edges.parquet", "score", set_f64(0, -1.0));
+    assert_refused(&check_bundle(d.path()), "edges.derivation");
+}
+
+#[test]
+fn rehashed_edges_with_the_best_edge_removed_fail() {
+    let d = bundle_with_shared_accessions();
+    edit_batches(d.path(), "edges.parquet", |b| {
+        take_rows(b, &(1..b.num_rows()).collect::<Vec<_>>())
+    });
+    let r = check_bundle(d.path());
+    assert!(!r.ok);
+    assert!(
+        has_error(&r, "edges.derivation") || has_error(&r, "counts.rows"),
+        "{:?}",
+        r.findings
+    );
+}
+
+#[test]
+fn counts_that_forget_the_collapsed_links_fail() {
+    let d = bundle_with_shared_accessions();
+    edit_manifest(d.path(), |m| m["counts"]["edges"]["collapsed"] = json!(0));
+    assert_refused(&check_bundle(d.path()), "counts.identity");
 }

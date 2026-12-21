@@ -62,7 +62,7 @@ read 2026-12-21). For you:
 
 | where | what it carries |
 |---|---|
-| `edges.parquet`, column `licence` | `CC BY-NC-SA 3.0` on every edge; `source_db` `ptmlink:kinase_library`; `db_version` the Kinase Library version; `reference` the two DOIs |
+| `edges.parquet`, column `licence` | `CC BY-NC-SA 3.0` on every edge; `source_db` `kinase_library`; `score_kind` `percentile`; `db_version` the Kinase Library version; `reference` the two DOIs |
 | `manifest.json`, `licences` | the list of licences of the data in the outputs, `non_commercial: true`, notes saying the outputs are derived from CC BY-NC-SA material and are not covered by BSD |
 | `manifest.json`, `inputs.library` | package, version, URL, sdist sha256, retrieval date, licence, cache key |
 | `manifest.json`, `citations` | the two papers above, with DOIs |
