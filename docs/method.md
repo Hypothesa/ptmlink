@@ -210,5 +210,5 @@ share the lowest rank. Matrix values are `f64` (the gate cannot be passed with `
 On the machine of this run (48 hardware threads), the package's batch route took 10.6 s for the 3 951 windows
 (scores, percentiles and ranks over every matrix, in one process, including loading its reference), and its per-site
 route 151 s on 24 worker processes. ptmlink scored, ranked and computed percentiles for the same windows and all
-matrices in 0.08 s in one batch, after the 2.6 s it takes to build its cache from the package's data (a one-time cost;
+matrices in 0.08 s in one batch, after the 2.47 s it takes to build its cache from the package's data (a one-time cost;
 later runs load the cache). The timing is reported by the CI job and is not gated.

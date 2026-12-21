@@ -34,7 +34,7 @@ ptmlink fetch kinase-library --from-installed .venv/lib/python3.12/site-packages
 ```
 
 The copy goes to `PTMLINK_CACHE` (or `--cache`), else your platform's cache folder. The first `score` converts it to
-ptmlink's compact cache (about 2.5 seconds on the machine of [Benchmarks](benchmarks.md)); later runs load it in about
+ptmlink's compact cache (2.47 s on the machine of [Benchmarks](benchmarks.md)); later runs load it in about
 0.2 seconds.
 
 ## 3. Describe your sites

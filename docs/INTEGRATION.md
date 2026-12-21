@@ -72,7 +72,7 @@ ptmweave's `pyproject.toml` declares `requires-python = ">=3.11"`. Those two fac
 - **Speed:** on the same machine and day, `docs/benchmarks.md` and `docs/method.md` give the batch route
   (`PhosphoProteomics.score` and `.percentile`, the route the connector calls) at 10.6 s for 3 951 windows in one
   process, including loading its reference; ptmlink took 0.08 s for the same windows after a one-time cache build of
-  2.6 s. That is about two orders of magnitude, not three. The per-site route took 0.39 s per window serially; ptmlink
+  2.47 s. That is about two orders of magnitude, not three. The per-site route took 0.39 s per window serially; ptmlink
   took 166 µs per window on one thread, which is about three orders of magnitude, but the connector does not use the
   per-site route. The timings are informational and not gated.
 

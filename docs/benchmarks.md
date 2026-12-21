@@ -86,7 +86,7 @@ with a warm one (314 MB).
 Against the package: its per-site route took 0.39 s per window serially; ptmlink took 166 microseconds per window on
 one thread and 8.6 microseconds per window on 48 threads (`top_k = 5`). The package's batch route, which is the parity
 target, scored 3 951 windows over every matrix in 10.6 s in one process, including loading its reference; ptmlink did
-the same in 0.08 s after its 2.6 s cache build. The package does more per window than ptmlink's `top_k` run (it ranks
+the same in 0.08 s after its 2.47 s cache build. The package does more per window than ptmlink's `top_k` run (it ranks
 all matrices), and the timings are not gated.
 
 *Source: `benchmarks/reports/SPEED.md` and `docs/method.md` ("Speed"), same machine and day.*
