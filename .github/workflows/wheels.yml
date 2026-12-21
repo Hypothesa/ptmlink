@@ -116,9 +116,10 @@ jobs:
         shell: bash
         run: |
           uv venv --python ${{ matrix.python }} "$RUNNER_TEMP/smoke"
-          if [ "$RUNNER_OS" = "Windows" ]; then bin="$RUNNER_TEMP/smoke/Scripts"; else bin="$RUNNER_TEMP/smoke/bin"; fi
+          # uv does not add the .exe suffix to an interpreter path itself, so name it on Windows.
+          if [ "$RUNNER_OS" = "Windows" ]; then bin="$RUNNER_TEMP/smoke/Scripts"; py="$bin/python.exe"; else bin="$RUNNER_TEMP/smoke/bin"; py="$bin/python"; fi
           echo "$bin" >> "$GITHUB_PATH"
-          uv pip install --python "$bin/python" dist/*.whl "pytest>=8" "pandas>=2" "pyarrow>=14" "numpy>=2"
+          uv pip install --python "$py" dist/*.whl "pytest>=8" "pandas>=2" "pyarrow>=14" "numpy>=2"
       - name: The import comes from the installed wheel, not the checkout
         shell: bash
         working-directory: ${{ runner.temp }}
