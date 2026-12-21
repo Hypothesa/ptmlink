@@ -133,11 +133,15 @@ rebased onto `main`). The owner reviews, merges and tags; the agent never pushes
 
 ## Phase 8: network context
 
-- [ ] **8.1** Network reader (edge list CSV/parquet; ptmweave format v1 directory: `protein-protein` edges), CSR
-  sparse matrix, column normalisation, isolated nodes counted.
+- [ ] **8.1** Network readers: ptmweave format v1 directory (`protein-protein` edges, OmniPath) and STRING v12
+  native files (links + aliases; names and columns checked against the STRING download page and real headers, mapping
+  to UniProt with unmapped/ambiguous ids counted); generic edge list. CSR sparse matrix, column normalisation,
+  isolated nodes counted. Invented fixtures in both layouts.
 - [ ] **8.2** RWR by power iteration, parallel over kinases; tests against a dense linear solve on small random graphs
   (equal to 1e-9) and invariants (probabilities sum to 1, restart = 1 gives the indicator).
-- [ ] **8.3** Degree-corrected context; null for missing nodes, counted; `ptmlink context` CLI and Python function.
+- [ ] **8.3** Degree-corrected context; null for missing nodes, counted per network; both networks in one run
+  (`--omnipath <dir> --string-links <f> --string-aliases <f>`), columns per spec 5.2; `ptmlink context` CLI and Python
+  function.
 - [ ] **8.4** Speed on an invented graph of 2·10^4 nodes and 5·10^5 edges; report.
 
 ## Phase 9: gate and calibration
@@ -145,14 +149,20 @@ rebased onto `main`). The owner reviews, merges and tags; the agent never pushes
 - [ ] **9.1** Expression table reader; gate flag on links.
 - [ ] **9.2** Logistic regression (IRLS with L2), tests against a closed form / reference values computed in the test
   from first principles; grouped k-fold by kinase and by substrate protein; optional isotonic step chosen on folds.
-- [ ] **9.3** `calibration.json` (coefficients, features, folds, metrics, input sha256s); `ptmlink calibrate` and
-  `score --calibration`; probability column; `edges.parquet` score becomes the probability.
+- [ ] **9.3** `calibration.json` (coefficients, features, folds, metrics, matrix and network versions, input
+  sha256s, licence block); `ptmlink calibrate` and `score --calibration`, which refuses mismatched versions or
+  features; probability column; `edges.parquet` score becomes the probability.
+- [ ] **9.4** `ptmlink fetch calibration` (pinned sha256, in `src/fetch.rs`), and a release workflow step that
+  attaches `calibration.json` + its `LICENSE` (CC BY-NC-SA 3.0) and attribution file as release assets. It is never
+  packaged in the crate or wheels; `check_public_safe.py` and a packaging test prove it.
 
 ## Phase 10: benchmark
 
 - [ ] **10.1** `benchmarks/harness/` binary: inputs = ptmlink links, curated pairs (ptmweave edges with
-  `evidence_class = curated`, commercial-friendly OmniPath resources by default), network, expression; optional
-  pynetworkin TSV mapped to site ids. Arms and metrics as spec 5.5. Outputs JSON + log per run in
+  `evidence_class = curated`), both networks, expression; optional pynetworkin TSV mapped to site ids. Arms: motif;
+  motif + OmniPath; motif + STRING; motif + both; + gate; pynetworkin. Metrics as spec 5.5. Also write
+  `benchmarks/reports/CURATED_SOURCES.md`: each curated-pair resource used, its licence and whether its terms allow a
+  derived model to be redistributed (with the source of that statement), for the owner's open decision. Outputs JSON + log per run in
   `benchmarks/results/` (aggregates only) and Markdown in `benchmarks/reports/`.
 - [ ] **10.2** Run it on at least one real public dataset the owner names (ask if none is named; otherwise use the
   curated pairs alone). Report honestly, including arms that do not help.
