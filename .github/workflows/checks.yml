@@ -1,0 +1,57 @@
+# The cheap checks that run on every pull request and push to main, with no path filter, so a docs-only or prose-only
+# change cannot skip them: no Kinase Library data anywhere in git or its history (rule 1), release consistency, the
+# tests of the tools, and the documentation site build with warnings as errors. ci.yml holds the heavy, path-filtered
+# jobs. Both are reusable (workflow_call): release.yml and publish.yml run them on the tag before publishing.
+name: checks
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*.*.*"]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  public-safe:
+    # tools/check_public_safe.py (task 0.3): no Kinase Library data in git, in
+    # the tree or anywhere in history, so the whole history is fetched.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+      - run: python3 tools/check_public_safe.py --history
+
+  tools:
+    # Release-consistency check and the tests of the tools themselves. uv
+    # resolves binary wheels of pyarrow (snappy included), numpy and pandas,
+    # which the fixture generator test needs, with no compiler and no venv to
+    # manage. The tests run on the same two Python versions as the bindings.
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.14"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+      - run: python3 tools/check_release.py
+      - run: >-
+          uvx --python ${{ matrix.python }} --with pytest --with pyarrow --with numpy --with pandas --with jsonschema
+          pytest -q tools/tests
+
+  docs-site:
+    # The Zensical site, strict: a broken link, a missing page or a bad snippet fails here, not only on main.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+      - run: uv run --locked --only-group docs --python 3.14 zensical build --strict

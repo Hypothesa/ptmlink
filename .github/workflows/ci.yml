@@ -1,9 +1,10 @@
 name: CI
 
-# Runs for a release tag (always: path filters do not apply to tags), for
-# pushes and pull requests that change what is built, tested or packaged,
-# and by hand. Changes only to the docs site, the brand assets, the benchmark
-# reports or other prose skip it.
+# Heavy jobs. Runs for a release tag (always: path filters do not apply to tags), for pushes and pull requests that
+# change what is built, tested or packaged (the parity job needs src/**, tests/parity.rs, tools/parity/**, Cargo.*:
+# all in the list below), by hand, and as a reusable workflow (workflow_call: release.yml and publish.yml call it,
+# so a release cannot publish before these jobs pass on the tag). The cheap checks that must never be skipped
+# (no Kinase Library data in git, release consistency, tools tests, docs build) are in checks.yml, which has no path filter.
 on:
   push:
     branches: [main]
@@ -34,6 +35,7 @@ on:
       - "README.md"              # packaged; checked by the package job
       - ".github/workflows/ci.yml"
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -188,34 +190,6 @@ jobs:
           maturin develop --extras test
           cd ..
           pytest -q ptmlink-py/tests
-
-  public-safe:
-    # tools/check_public_safe.py (task 0.3): no Kinase Library data in git, in
-    # the tree or anywhere in history, so the whole history is fetched.
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          fetch-depth: 0
-      - run: python3 tools/check_public_safe.py --history
-
-  tools:
-    # Release-consistency check and the tests of the tools themselves. uv
-    # resolves binary wheels of pyarrow (snappy included), numpy and pandas,
-    # which the fixture generator test needs, with no compiler and no venv to
-    # manage. The tests run on the same two Python versions as the bindings.
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        python: ["3.11", "3.14"]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
-      - run: python3 tools/check_release.py
-      - run: >-
-          uvx --python ${{ matrix.python }} --with pytest --with pyarrow --with numpy --with pandas --with jsonschema
-          pytest -q tools/tests
 
   # The v0.1 gate (spec section 9): ptmlink against kinase-library==1.8.0, batch route (PhosphoProteomics, as
   # ptmweave calls it), for 4 000 windows and every matrix: the same dropped windows, exact equality of the scores
