@@ -15,6 +15,12 @@ padding), and verified against the package's output, not translated from its cod
 > call and is not a function of the window; ptmlink uses one fixed rule and equals the package in 98.8 percent of
 > those cells and in all others. This is also why the package's live scores differ from its stored reference file in
 > 2 percent of cells. See "Half-way cells".
+>
+> **The classification gate is a property of the package, not a tolerance of ptmlink.** At a half-way cell the
+> package's batch score is not a function of the window (it depends on BLAS noise), so no implementation can equal it
+> exactly. ptmlink is exact there up to the two rounded neighbours: its value is one of them, and so is the package's.
+> Every other cell is compared exactly, with no tolerance, and the agreement rate at half-way cells is printed
+> (98.80 percent). The owner accepted this design on 2026-12-21.
 
 ## From a site to links
 
@@ -75,7 +81,9 @@ stored reference values, which exercises ties in the percentile). The reference 
 `PhosphoProteomics(df, seq_col="Sequence", pad=False, pp=pp, drop_invalid_subs=True)`, then `.score(values_only=True)`
 and `.percentile(values_only=True)` over every matrix of the family, and the package's own rank columns.
 
-What the gate asserts, with no tolerance:
+What the gate asserts, with no tolerance (item 3 is the classification of the package's half-way cells, a property of
+the package and not a tolerance of ptmlink: no value is "close enough" anywhere; at a half-way cell the only two values
+the sum can round to are the two accepted ones; owner-accepted design, 2026-12-21):
 
 1. **The dropped windows.** The windows the package drops (`drop_invalid_subs=True`) are the windows ptmlink's
    encoder refuses, in both directions.
