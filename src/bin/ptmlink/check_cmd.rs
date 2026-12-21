@@ -35,7 +35,8 @@ pub fn render(dir: &Path, report: &CheckReport) -> String {
 /// Returns `Ok(true)` when the bundle is ok. Findings go to stdout (they are the answer, not diagnostics).
 pub fn run(dir: &Path) -> Result<bool, Fail> {
     let report = check_bundle(dir);
-    print!("{}", render(dir, &report));
+    // A closed reader does not change the verdict: the exit code stays that of the check.
+    crate::util::out(&render(dir, &report))?;
     Ok(report.ok)
 }
 

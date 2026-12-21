@@ -490,3 +490,92 @@ fn a_usage_error_exits_2() {
         .code(2)
         .stderr(predicate::str::contains("--sites"));
 }
+
+// (8) a closed or full standard output is not a panic (phase 4+5 review I5).
+
+/// Run `ptmlink` with arguments and the given stdout; return the exit code and stderr.
+#[cfg(unix)]
+fn run_with_stdout(
+    args: &[&std::ffi::OsStr],
+    stdout: std::process::Stdio,
+) -> (Option<i32>, String) {
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_ptmlink"))
+        .args(args)
+        .env("NO_COLOR", "1")
+        .env_remove("RUST_LOG")
+        .stdout(stdout)
+        .stderr(std::process::Stdio::piped())
+        .output()
+        .unwrap();
+    (
+        out.status.code(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
+}
+
+/// A stdout whose reader is gone: writing to it gives `EPIPE`.
+#[cfg(unix)]
+fn closed_pipe() -> std::process::Stdio {
+    let (writer, reader) = std::os::unix::net::UnixStream::pair().unwrap();
+    drop(reader);
+    std::process::Stdio::from(std::os::fd::OwnedFd::from(writer))
+}
+
+#[cfg(unix)]
+#[test]
+fn a_closed_stdout_is_a_clean_exit_for_inspect_and_check() {
+    let sites = fixture("sites/shape1.csv");
+    let (code, err) = run_with_stdout(&["inspect".as_ref(), sites.as_os_str()], closed_pipe());
+    assert_eq!(code, Some(0), "inspect: {err}");
+    assert!(!err.contains("panicked") && err.is_empty(), "{err}");
+
+    // `check` keeps its verdict: a bundle that fails still exits 1 when the reader is gone.
+    let dir = tempfile::tempdir().unwrap();
+    let (code, err) = run_with_stdout(&["check".as_ref(), dir.path().as_os_str()], closed_pipe());
+    assert_eq!(code, Some(1), "check: {err}");
+    assert!(!err.contains("panicked"), "{err}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_closed_stdout_does_not_fail_a_finished_score_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("bundle");
+    let args: Vec<std::ffi::OsString> = [
+        "score".as_ref(),
+        "--sites".as_ref(),
+        fixture("sites/shape1.csv").as_os_str(),
+        "--sequences".as_ref(),
+        fixture("seq/invented.fasta").as_os_str(),
+        "--library".as_ref(),
+        fake_library().as_os_str(),
+        "--cache".as_ref(),
+        dir.path().join("cache").as_os_str(),
+        "--out".as_ref(),
+        out.as_os_str(),
+    ]
+    .iter()
+    .map(|s: &&std::ffi::OsStr| (*s).to_owned())
+    .collect();
+    let refs: Vec<&std::ffi::OsStr> = args.iter().map(|s| s.as_os_str()).collect();
+    let (code, err) = run_with_stdout(&refs, closed_pipe());
+    assert_eq!(code, Some(0), "{err}");
+    assert!(!err.contains("panicked"), "{err}");
+    ptmlink().arg("check").arg(&out).assert().success();
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_full_stdout_is_exit_1_with_a_message_not_a_panic() {
+    let full = std::fs::OpenOptions::new()
+        .write(true)
+        .open("/dev/full")
+        .unwrap();
+    let sites = fixture("sites/shape1.csv");
+    let (code, err) = run_with_stdout(&["inspect".as_ref(), sites.as_os_str()], full.into());
+    assert_eq!(code, Some(1), "{err}");
+    assert!(
+        err.contains("error: cannot write to standard output") && !err.contains("panicked"),
+        "{err}"
+    );
+}

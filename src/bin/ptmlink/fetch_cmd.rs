@@ -152,7 +152,7 @@ pub fn run(a: &FetchArgs, mode: ProgressMode, quiet: bool) -> Result<(), Fail> {
         }
     };
     if !quiet {
-        print!("{}", summary(&fetched, &cache));
+        crate::util::out(&summary(&fetched, &cache))?;
     }
     Ok(())
 }

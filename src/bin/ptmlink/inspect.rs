@@ -116,7 +116,7 @@ pub fn run(a: &InspectArgs) -> Result<(), Fail> {
         &table,
         seq_view.as_ref().map(|(p, r)| (p.as_str(), *r)),
     );
-    print!("{text}");
+    crate::util::out(&text)?;
     Ok(())
 }
 

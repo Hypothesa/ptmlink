@@ -120,22 +120,21 @@ pub fn run(a: &ScoreArgs, reporter: &Reporter, quiet: bool) -> Result<(), Fail> 
     if !quiet {
         let mut all = done.timings.clone();
         all.push(("total".to_string(), started.elapsed().as_secs_f64()));
-        print!(
-            "{}",
-            summary(
-                &a.out,
-                &done.table,
-                &done.stats,
-                done.summary.links,
-                done.summary.edges_not_written,
-                &mode_line(
-                    a.no_parity,
-                    done.library_version.as_deref(),
-                    done.parity_library_verified
-                ),
-                &all
-            )
+        let text = summary(
+            &a.out,
+            &done.table,
+            &done.stats,
+            done.summary.links,
+            done.summary.edges_not_written,
+            &mode_line(
+                a.no_parity,
+                done.library_version.as_deref(),
+                done.parity_library_verified,
+            ),
+            &all,
         );
+        crate::util::out(&text)
+            .map_err(|f| f.hint("the bundle was written; only the summary could not be printed"))?;
     }
     Ok(())
 }

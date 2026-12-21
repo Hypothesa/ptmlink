@@ -31,6 +31,33 @@ pub fn fail<E: std::error::Error>(e: E) -> Fail {
     Fail::new(e.to_string())
 }
 
+/// Write `text` to `w` and flush. A reader that has gone away (`BrokenPipe`, for example `ptmlink inspect f | head`)
+/// is a clean stop, not an error: `Ok`, and the caller's exit code is unchanged. Any other failure (a full disk, a
+/// closed descriptor) is a [`Fail`]. Never panics, unlike `print!`.
+pub fn out_to<W: std::io::Write>(w: &mut W, text: &str) -> Result<(), Fail> {
+    match w.write_all(text.as_bytes()).and_then(|()| w.flush()) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => Ok(()),
+        Err(e) => Err(Fail::new(format!("cannot write to standard output: {e}"))
+            .hint("the answer is printed on standard output; send it to a file or a pipe that can take it")),
+    }
+}
+
+/// Print `text` on standard output through [`out_to`].
+pub fn out(text: &str) -> Result<(), Fail> {
+    out_to(&mut std::io::stdout().lock(), text)
+}
+
+/// Print a failure on standard error, ignoring a stderr that cannot be written (nowhere left to say it).
+pub fn report(f: &Fail) {
+    use std::io::Write as _;
+    let mut e = std::io::stderr().lock();
+    let _ = writeln!(e, "error: {}", f.message);
+    if let Some(h) = &f.hint {
+        let _ = writeln!(e, "hint: {h}");
+    }
+}
+
 /// What `--progress` and `--quiet` come to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Display {
@@ -99,6 +126,32 @@ pub fn cache_dir(arg: Option<&Path>) -> Result<PathBuf, Fail> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct Failing(std::io::ErrorKind);
+    impl std::io::Write for Failing {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            Err(std::io::Error::from(self.0))
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_closed_reader_is_a_clean_stop_and_other_errors_are_failures() {
+        assert_eq!(
+            out_to(&mut Failing(std::io::ErrorKind::BrokenPipe), "x"),
+            Ok(())
+        );
+        let e = out_to(&mut Failing(std::io::ErrorKind::StorageFull), "x").unwrap_err();
+        assert!(
+            e.message.contains("cannot write to standard output"),
+            "{e:?}"
+        );
+        let mut ok = Vec::new();
+        out_to(&mut ok, "hello\n").unwrap();
+        assert_eq!(ok, b"hello\n");
+    }
 
     #[test]
     fn display_choice() {
