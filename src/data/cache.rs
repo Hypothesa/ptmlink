@@ -33,6 +33,7 @@
 //!           family, subtype, uniprot entry name, kl_library, display name) | u8 has_pdb_id [str pdb_id] |
 //!           u8 dual_specificity | u8 has_favorability | f64 * 2 * n_kin (s, t) if set
 //!           f64 * (n_pos * n_res * n_kin) matrix | f64 * (n_kin * n_ref) reference
+//! warnings: u32 count | per warning: u8 kind tag (0, 1, 255 = none) | str subject | str reason
 //! trailer: [u8;32] sha256 of every byte before it
 //! ```
 //! `str` is `u32` length then UTF-8 bytes. Loading checks magic, version, size claims, checksum and the
@@ -52,7 +53,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 /// Version of the cache file layout. Bump on any change; older files then load as [`CacheError::FormatVersion`].
-pub const FORMAT_VERSION: u32 = 3;
+pub const FORMAT_VERSION: u32 = 4;
 
 /// Environment variable that overrides the cache folder.
 pub const CACHE_ENV: &str = "PTMLINK_CACHE";
@@ -103,6 +104,18 @@ pub enum CacheError {
     /// The content passes the checksum but is not valid (bad UTF-8, impossible shape).
     #[error("cache content invalid: {0}")]
     Malformed(String),
+}
+
+/// Something the build left out or could not use, with the reason. Never a silent drop: the list is stored in
+/// the cache file and the manifest reports it (hard rule 4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Warning {
+    /// The family it concerns, when it concerns one.
+    pub kind: Option<Kind>,
+    /// What was left out: a kinase (matrix) name or a column name.
+    pub subject: String,
+    /// Why.
+    pub reason: String,
 }
 
 /// One kinase of a [`KindCache`]: matrix name plus metadata from the kinome table.
@@ -198,12 +211,18 @@ impl KindCache {
 pub struct Cache {
     source_sha256: [u8; 32],
     kinds: Vec<KindCache>,
+    warnings: Vec<Warning>,
 }
 
 impl Cache {
     /// The digest of the source files this cache was built from.
     pub fn source_sha256(&self) -> &[u8; 32] {
         &self.source_sha256
+    }
+    /// What the build left out, with reasons (empty for a consistent library): kinome rows without a matrix and
+    /// reference columns that were not used.
+    pub fn warnings(&self) -> &[Warning] {
+        &self.warnings
     }
     /// The converted data of `kind`.
     pub fn kind(&self, kind: Kind) -> Option<&KindCache> {
@@ -218,12 +237,14 @@ impl Cache {
         let kinome = lib.read_kinome()?;
         let fav = lib.read_favorability()?;
         let mut kinds = Vec::new();
+        let mut warnings = Vec::new();
         for kind in [Kind::SerThr, Kind::Tyrosine] {
-            kinds.push(compile_kind(lib, kind, &kinome, &fav)?);
+            kinds.push(compile_kind(lib, kind, &kinome, &fav, &mut warnings)?);
         }
         Ok(Self {
             source_sha256,
             kinds,
+            warnings,
         })
     }
 
@@ -311,6 +332,16 @@ impl Cache {
             for v in &k.reference {
                 w.extend_from_slice(&v.to_le_bytes());
             }
+        }
+        w.extend_from_slice(&(self.warnings.len() as u32).to_le_bytes());
+        for x in &self.warnings {
+            w.push(match x.kind {
+                Some(Kind::SerThr) => 0,
+                Some(Kind::Tyrosine) => 1,
+                None => 255,
+            });
+            put_str(&mut w, &x.subject);
+            put_str(&mut w, &x.reason);
         }
         let sum = Sha256::digest(&w);
         w.extend_from_slice(&sum);
@@ -439,12 +470,32 @@ impl Cache {
                 reference,
             });
         }
+        let n_warn = r.u32()? as usize;
+        // Each warning takes at least 9 bytes.
+        if n_warn > r.left() / 9 {
+            return Err(CacheError::Truncated);
+        }
+        let mut warnings = Vec::with_capacity(n_warn);
+        for _ in 0..n_warn {
+            let kind = match r.u8()? {
+                0 => Some(Kind::SerThr),
+                1 => Some(Kind::Tyrosine),
+                255 => None,
+                t => return Err(CacheError::Malformed(format!("unknown warning kind {t}"))),
+            };
+            warnings.push(Warning {
+                kind,
+                subject: r.str()?,
+                reason: r.str()?,
+            });
+        }
         if r.left() != 0 {
             return Err(CacheError::Malformed("trailing bytes".into()));
         }
         Ok(Self {
             source_sha256,
             kinds,
+            warnings,
         })
     }
 }
@@ -546,8 +597,33 @@ fn compile_kind(
     kind: Kind,
     kinome: &[super::KinomeEntry],
     fav: &[super::Favorability],
+    warnings: &mut Vec<Warning>,
 ) -> Result<KindCache, CacheError> {
     let mats = lib.read_matrices(kind)?;
+    // A matrix name must be unique within the kinome table of its family: the first match is not a choice.
+    let mut seen: Vec<&str> = Vec::new();
+    for e in kinome.iter().filter(|e| e.kind == kind) {
+        if seen.contains(&e.matrix_name.as_str()) {
+            return Err(CacheError::Source(format!(
+                "matrix name {} appears twice in the {} kinome table",
+                e.matrix_name,
+                kind.dir_name()
+            )));
+        }
+        seen.push(&e.matrix_name);
+    }
+    for e in kinome.iter().filter(|e| e.kind == kind) {
+        if !mats.iter().any(|m| m.name() == e.matrix_name) {
+            warnings.push(Warning {
+                kind: Some(kind),
+                subject: e.matrix_name.clone(),
+                reason: format!(
+                    "kinome table row with no matrix file in matrices/{}/log2; kinase not scored",
+                    kind.dir_name()
+                ),
+            });
+        }
+    }
     let first = mats
         .first()
         .ok_or_else(|| CacheError::Source(format!("no {} matrices", kind.dir_name())))?;
@@ -614,6 +690,22 @@ fn compile_kind(
     #[cfg(feature = "parquet")]
     let (n_ref, reference) = {
         let refs = lib.read_reference_scores(kind, None)?;
+        for (name, why) in refs.skipped_columns() {
+            warnings.push(Warning {
+                kind: Some(kind),
+                subject: name.clone(),
+                reason: format!("reference column {why}"),
+            });
+        }
+        for name in refs.kinases() {
+            if !kinases.iter().any(|m| &m.matrix_name == name) {
+                warnings.push(Warning {
+                    kind: Some(kind),
+                    subject: name.clone(),
+                    reason: "reference column with no matrix; not used".into(),
+                });
+            }
+        }
         let mut reference = Vec::new();
         let mut n_ref = None;
         for m in &kinases {

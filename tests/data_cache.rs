@@ -341,3 +341,101 @@ fn platform_cache_dir_per_os() {
     );
     assert_eq!(p("windows", None, o("/h"), None), None);
 }
+
+/// Review phase 1, I3: nothing the cache leaves out is left out silently.
+#[test]
+fn kinome_row_without_matrix_is_counted_with_a_reason() {
+    let (_g, root) = copy_fake();
+    std::fs::remove_file(root.join("matrices/tyrosine/log2/FAKY2.tsv")).unwrap();
+    let lib = KinaseLibrary::open(&root).unwrap();
+    let c = Cache::compile(&lib).unwrap();
+    let w: Vec<_> = c
+        .warnings()
+        .iter()
+        .filter(|w| w.subject == "FAKY2" && w.kind == Some(Kind::Tyrosine))
+        .collect();
+    assert!(
+        w.iter()
+            .any(|w| w.reason.contains("kinome") && w.reason.contains("no matrix")),
+        "{:?}",
+        c.warnings()
+    );
+    assert_eq!(c.kind(Kind::Tyrosine).unwrap().kinases().len(), 1);
+    // The warnings are part of the cache file, so they survive a load.
+    let back = Cache::from_bytes(&c.to_bytes()).unwrap();
+    assert_eq!(back.warnings(), c.warnings());
+}
+
+#[test]
+fn a_clean_library_has_no_warnings() {
+    let (_, c) = compiled();
+    assert!(c.warnings().is_empty(), "{:?}", c.warnings());
+}
+
+#[test]
+fn duplicate_matrix_name_in_the_kinome_is_an_error() {
+    let (_g, root) = copy_fake();
+    let k = root.join("kinase_data/kinome_information.tsv");
+    let s = std::fs::read_to_string(&k).unwrap();
+    let dup = s
+        .lines()
+        .find(|l| l.starts_with("FAKA\t"))
+        .unwrap()
+        .to_owned();
+    std::fs::write(&k, format!("{s}{dup}\n")).unwrap();
+    let lib = KinaseLibrary::open(&root).unwrap();
+    let e = Cache::compile(&lib).unwrap_err();
+    assert!(
+        e.to_string().contains("FAKA") && e.to_string().contains("twice"),
+        "{e}"
+    );
+}
+
+#[cfg(feature = "parquet")]
+#[test]
+fn unusable_reference_columns_are_counted_with_a_reason() {
+    use arrow_array::{ArrayRef, Float64Array, Int64Array, RecordBatch, StringArray};
+    use std::sync::Arc;
+    let (_g, root) = copy_fake();
+    let n = 4usize;
+    let f = |v: f64| -> ArrayRef { Arc::new(Float64Array::from(vec![v; n])) };
+    let cols: Vec<(&str, ArrayRef)> = vec![
+        (
+            "Sequence",
+            Arc::new(StringArray::from(vec!["AAAAAAAAAAAAAAA"; n])),
+        ),
+        ("FAKY1", f(1.0)),
+        ("FAKY2", f(2.0)),
+        ("EXTRA", f(3.0)),
+        ("COUNT", Arc::new(Int64Array::from(vec![1i64; n]))),
+    ];
+    let batch = RecordBatch::try_from_iter(cols).unwrap();
+    let p = root.join("substrates/ochoa/scored_phosprots/tyrosine_phosphoproteome_scored.parquet");
+    let mut w = parquet::arrow::ArrowWriter::try_new(
+        std::fs::File::create(&p).unwrap(),
+        batch.schema(),
+        None,
+    )
+    .unwrap();
+    w.write(&batch).unwrap();
+    w.close().unwrap();
+    let lib = KinaseLibrary::open(&root).unwrap();
+    let c = Cache::compile(&lib).unwrap();
+    let why = |name: &str| {
+        c.warnings()
+            .iter()
+            .find(|w| w.subject == name && w.kind == Some(Kind::Tyrosine))
+            .map(|w| w.reason.clone())
+    };
+    assert!(
+        why("EXTRA").unwrap().contains("no matrix"),
+        "{:?}",
+        c.warnings()
+    );
+    assert!(
+        why("COUNT").unwrap().contains("not float64"),
+        "{:?}",
+        c.warnings()
+    );
+    assert!(why("FAKY1").is_none());
+}

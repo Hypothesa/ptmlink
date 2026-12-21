@@ -94,7 +94,7 @@ Under `src/kinase_library/databases/`:
 | `matrices/ser_thr/{raw,norm,log2,densitometry}/<KINASE>.tsv` | 311 Ser/Thr matrices per type |
 | `matrices/ser_thr/ser_thr_all_{raw,norm,log2}_matrices.tsv` | the same, concatenated |
 | `matrices/ser_thr/st_favorability.tsv` | per kinase, favorability of S and T as central acceptor (columns `s`, `t`) |
-| `matrices/tyrosine/{raw,norm,log2,densitometry}/<KINASE>.tsv` | 93 Tyr matrices per type (78 canonical + 15 non-canonical, per ptmweave's reading of `kinome_information.tsv`) |
+| `matrices/tyrosine/{raw,norm,log2,densitometry}/<KINASE>.tsv` | 93 Tyr matrices per type (78 canonical + 15 non-canonical, per ptmweave's reading of `kinome_information.tsv`; note 2026-12-21, review-phase1: in the real 1.8.0 table `KL_LIBRARY` of the 93 `TYPE` tyrosine rows is `tyr` 74 and `ser_thr_tyr` 19, which does not reproduce 78 + 15; what the column means in the package is still to be checked before the split is relied on) |
 | `matrices/tyrosine/tyrosine_all_{raw,norm,log2}_matrices.tsv` | concatenated |
 | `kinase_data/kinome_information.tsv` | one row per matrix: `MATRIX_NAME, KINASE, GENE_NAME, TYPE, SUBTYPE, FAMILY, UNIPROT_ID, …` |
 | `substrates/ochoa/scored_phosprots/{ser_thr,tyrosine}_phosphoproteome_scored.parquet` | reference phosphoproteome scored by every kinase (62.9 MB and 2.3 MB) |

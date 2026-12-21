@@ -16,6 +16,7 @@ pub struct ReferenceScores {
     sequences: Vec<String>,
     kinases: Vec<String>,
     columns: Vec<Vec<f64>>,
+    skipped: Vec<(String, String)>,
 }
 
 impl ReferenceScores {
@@ -26,6 +27,11 @@ impl ReferenceScores {
     /// Kinase (matrix) names of the loaded columns, in file order.
     pub fn kinases(&self) -> &[String] {
         &self.kinases
+    }
+    /// Columns of the file that are not scores and were not read, each with the reason (`(name, reason)`): a
+    /// non-float64 column is never silently ignored.
+    pub fn skipped_columns(&self) -> &[(String, String)] {
+        &self.skipped
     }
     /// The scores of one kinase, one per row, or `None` if that column was not loaded.
     pub fn column(&self, kinase: &str) -> Option<&[f64]> {
@@ -67,6 +73,17 @@ pub(crate) fn read(path: &Path, only: Option<&[&str]>) -> Result<ReferenceScores
             column: SEQUENCE.into(),
         });
     }
+    let skipped: Vec<(String, String)> = schema
+        .fields()
+        .iter()
+        .filter(|f| f.name() != SEQUENCE && *f.data_type() != DataType::Float64)
+        .map(|f| {
+            (
+                f.name().clone(),
+                format!("not float64 (is {}), not read", f.data_type()),
+            )
+        })
+        .collect();
     let all: Vec<String> = schema
         .fields()
         .iter()
@@ -128,6 +145,7 @@ pub(crate) fn read(path: &Path, only: Option<&[&str]>) -> Result<ReferenceScores
         sequences,
         kinases: wanted,
         columns,
+        skipped,
     })
 }
 
