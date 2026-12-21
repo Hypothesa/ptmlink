@@ -49,13 +49,51 @@ fn matrix_matches_reader_in_internal_residue_order() {
             for (pi, &p) in kc.positions().iter().enumerate() {
                 for (ri, ch) in RESIDUES.chars().enumerate() {
                     let got = kc.row(pi, ri).unwrap()[k];
-                    assert_eq!(got, m.get(p, ch).unwrap() as f32);
+                    assert_eq!(got, m.get(p, ch).unwrap());
                 }
             }
         }
     }
     assert!(c.kind(Kind::SerThr).unwrap().row(99, 0).is_none());
     assert!(c.kind(Kind::SerThr).unwrap().row(0, 23).is_none());
+}
+
+/// Review phase 1, I1: measured 2026-12-21, summing f32-rounded cells and adding log2(favorability) in f64
+/// changes the 4-decimal result in about 1 of 7 000 real (site, kinase) pairs. The cache must therefore hold the
+/// matrix cells at full f64 precision. 0.12345 and 0.00005 are invented values that f32 cannot hold exactly.
+#[test]
+fn matrix_cells_are_stored_as_exact_f64() {
+    let (_g, root) = copy_fake();
+    let f = root.join("matrices/ser_thr/log2/FAKA.tsv");
+    let s = std::fs::read_to_string(&f).unwrap();
+    let (head, rest) = s.split_once('\n').unwrap();
+    let (first, tail) = rest.split_once('\n').unwrap();
+    let mut cells: Vec<String> = first.split('\t').map(str::to_owned).collect();
+    cells[1] = "0.12345".into();
+    cells[2] = "0.00005".into();
+    std::fs::write(&f, format!("{head}\n{}\n{tail}", cells.join("\t"))).unwrap();
+    let lib = KinaseLibrary::open(&root).unwrap();
+    let c = Cache::from_bytes(&Cache::compile(&lib).unwrap().to_bytes()).unwrap();
+    let m = lib.read_matrix(Kind::SerThr, "FAKA").unwrap();
+    let kc = c.kind(Kind::SerThr).unwrap();
+    let p0 = kc.positions()[0];
+    let hdr: Vec<&str> = head.split('\t').collect();
+    for (col, want) in [(1, 0.12345f64), (2, 0.00005f64)] {
+        let ch = hdr[col].chars().next().unwrap();
+        let ri = RESIDUES.find(ch).unwrap();
+        let k = kc
+            .kinases()
+            .iter()
+            .position(|k| k.matrix_name == "FAKA")
+            .unwrap();
+        let got: f64 = kc.row(0, ri).unwrap()[k];
+        assert_eq!(got, want, "residue {ch} at position {p0}");
+        assert_eq!(got, m.get(p0, ch).unwrap());
+        assert_ne!(
+            want as f32 as f64, want,
+            "the test value must not survive f32"
+        );
+    }
 }
 
 #[cfg(feature = "parquet")]

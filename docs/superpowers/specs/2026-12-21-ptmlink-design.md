@@ -127,7 +127,7 @@ of percentiles.
   (`directories`-style platform cache dir, overridable by `PTMLINK_CACHE`), and writes `provenance.json` (package,
   version, URL, sha256, licence, date).
 - `--from-installed <site-packages>/kinase_library` uses an installed package instead; no network.
-- At first use, ptmlink converts the files it needs into its own compact cache (matrices as `f32` arrays in a
+- At first use, ptmlink converts the files it needs into its own compact cache (matrices as `f64` arrays in a
   kinase-major or position-major layout, reference scores sorted per kinase) keyed by the source sha256, so later runs
   start in milliseconds. The converted cache is derived data: it stays in the user cache, never in git.
 
@@ -144,6 +144,13 @@ of percentiles.
   rounding in `--parity` mode (default on in v0.1). Without parity mode the unrounded score is used and the manifest
   says so.
 - Ranks: per site, rank of each kinase by percentile and by score (the package's `rank(method="min")`).
+- **Ruling (measured 2026-12-21, review-phase1): matrix cells are `f64`, not `f32`.** An earlier draft of this
+  section and of section 4 named `f32` as a convention. On the real Ser/Thr matrices, summing `f32`-rounded cells
+  and adding `log2(favorability)` in `f64`, then rounding to 4 decimals, differed from the all-`f64` result in 899 of
+  6 220 000 (site, kinase) pairs (about 1 in 7 000; 20 000 random windows x 311 kinases); with no favorability term
+  there were 0 differences, so the failures sit where `log2(fav)` lands near a rounding boundary. Because the
+  parity gate (section 9) compares rounded scores and percentiles, `f32` storage cannot pass it. The cache stores
+  `f64` (Ser/Thr: 9 x 23 x 311 x 8 = 515 KB). This deviates from the earlier text; it is reported in the PR.
 
 ### 5.2 Network context (v0.2)
 

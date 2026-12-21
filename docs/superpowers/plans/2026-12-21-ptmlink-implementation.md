@@ -55,7 +55,7 @@ rebased onto `main`). The owner reviews, merges and tags; the agent never pushes
 - [x] **1.2 Reader** `src/data/`: parse matrices (positions and residue columns read from headers, any order),
   favorability, kinome table, scored reference; errors name the file, line and column. Tests on the fake library
   and on malformed copies.
-- [x] **1.3 Compact cache**: convert to `f32` position-major, kinase-contiguous arrays and sorted reference scores;
+- [x] **1.3 Compact cache**: convert to `f64` position-major (ruling in spec 5.1: `f32` breaks 4-decimal parity), kinase-contiguous arrays and sorted reference scores;
   store under the cache dir keyed by the source sha256 with a small header (format version, shapes, sha256); load
   with a check. Test round trip and invalidation.
 - [x] **1.4 `fetch`**: PyPI JSON API → sdist URL and sha256 for the requested version (default 1.8.0), stream

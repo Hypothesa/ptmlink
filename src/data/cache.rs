@@ -10,19 +10,19 @@
 //!   place in [`RESIDUES`] whatever the file order was.
 //! * Positions are those of the files, in the order of the first matrix (by name); every matrix of a kind must
 //!   have the same position set, otherwise the build fails (it never pads or drops).
-//! * `matrix` is `f32`, position-major, then residue, then kinase-contiguous:
+//! * `matrix` is `f64`, position-major, then residue, then kinase-contiguous:
 //!   `matrix[(pos_idx * 23 + res_idx) * n_kinases + k]`. Scoring a site is a gather-sum over positions with the
 //!   inner loop over kinases ([`KindCache::row`]). Kinases are in matrix-name order.
 //! * `reference` holds, per kinase, its reference scores sorted ascending (`f64`, [`f64::total_cmp`]), kinase
 //!   after kinase; all kinases of a kind have the same count.
 //!
-//! # Precision (checked 2026-12-21)
+//! # Precision (ruling, measured 2026-12-21, review-phase1)
 //!
-//! The log2 matrix files carry at most 4 decimals and are small in magnitude, so `f32` (about 7 significant
-//! digits) holds them to better than 1e-6 absolute; this is the spec's choice and it is kept. Accumulate in
-//! `f64` when summing if parity needs it. The reference scores are `f64` in the source (rounded to 4 decimals
-//! there) and are stored as `f64`, because a scaled integer is lossless only if every value is exactly a
-//! 4-decimal number, which is not guaranteed for a float column; nothing is downcast.
+//! The matrix is stored as `f64`, not `f32`. The spec (5.1) names `f32` as a convention; measurement on the
+//! real Ser/Thr matrices showed that summing `f32`-rounded cells and adding `log2(favorability)` in `f64`
+//! changes the 4-decimal result of about 1 in 7 000 (site, kinase) pairs, and parity with the package (which
+//! rounds to 4 decimals) is a hard gate, so the cells are kept exactly as read (515 KB for Ser/Thr). The
+//! reference scores are `f64` too; nothing is downcast.
 //!
 //! # File format (little endian)
 //!
@@ -31,7 +31,7 @@
 //! per kind: u8 tag (0 ser_thr, 1 tyrosine) | u32 n_pos | u32 n_res (23) | u32 n_kin | u64 n_ref
 //!           i32 * n_pos positions | 23 bytes residues | per kinase: 5 str (matrix name, kinase, gene, uniprot,
 //!           family) | u8 has_favorability | f64 * 2 * n_kin (s, t) if set
-//!           f32 * (n_pos * n_res * n_kin) matrix | f64 * (n_kin * n_ref) reference
+//!           f64 * (n_pos * n_res * n_kin) matrix | f64 * (n_kin * n_ref) reference
 //! trailer: [u8;32] sha256 of every byte before it
 //! ```
 //! `str` is `u32` length then UTF-8 bytes. Loading checks magic, version, size claims, checksum and the
@@ -51,7 +51,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 /// Version of the cache file layout. Bump on any change; older files then load as [`CacheError::FormatVersion`].
-pub const FORMAT_VERSION: u32 = 1;
+pub const FORMAT_VERSION: u32 = 2;
 
 /// Environment variable that overrides the cache folder.
 pub const CACHE_ENV: &str = "PTMLINK_CACHE";
@@ -125,7 +125,7 @@ pub struct KindCache {
     kind: Kind,
     positions: Vec<i32>,
     kinases: Vec<KinaseMeta>,
-    matrix: Vec<f32>,
+    matrix: Vec<f64>,
     /// `(s, t)` per kinase for Ser/Thr, empty for Tyr.
     favorability: Vec<(f64, f64)>,
     n_ref: usize,
@@ -149,13 +149,13 @@ impl KindCache {
     pub fn kinases(&self) -> &[KinaseMeta] {
         &self.kinases
     }
-    /// The whole `f32` array, `(pos_idx * 23 + res_idx) * n_kinases + k`.
-    pub fn matrix(&self) -> &[f32] {
+    /// The whole `f64` array, `(pos_idx * 23 + res_idx) * n_kinases + k`.
+    pub fn matrix(&self) -> &[f64] {
         &self.matrix
     }
     /// The values of all kinases for one position index and one residue index (index in [`RESIDUES`]), or
     /// `None` when either is out of range.
-    pub fn row(&self, pos_idx: usize, res_idx: usize) -> Option<&[f32]> {
+    pub fn row(&self, pos_idx: usize, res_idx: usize) -> Option<&[f64]> {
         if pos_idx >= self.positions.len() || res_idx >= N_RES {
             return None;
         }
@@ -342,7 +342,7 @@ impl Cache {
             let refs = n_kin.checked_mul(n_ref).ok_or(CacheError::Truncated)?;
             let need = n_pos
                 .checked_mul(4)
-                .and_then(|x| x.checked_add(cells.checked_mul(4)?))
+                .and_then(|x| x.checked_add(cells.checked_mul(8)?))
                 .and_then(|x| x.checked_add(refs.checked_mul(8)?))
                 .ok_or(CacheError::Truncated)?;
             if need > r.left() {
@@ -376,7 +376,7 @@ impl Cache {
             };
             let mut matrix = Vec::with_capacity(cells);
             for _ in 0..cells {
-                matrix.push(r.f32()?);
+                matrix.push(r.f64()?);
             }
             let mut reference = Vec::with_capacity(refs);
             for _ in 0..refs {
@@ -436,9 +436,6 @@ impl<'a> Reader<'a> {
     }
     fn i32(&mut self) -> Result<i32, CacheError> {
         Ok(i32::from_le_bytes(self.arr()?))
-    }
-    fn f32(&mut self) -> Result<f32, CacheError> {
-        Ok(f32::from_le_bytes(self.arr()?))
     }
     fn f64(&mut self) -> Result<f64, CacheError> {
         Ok(f64::from_le_bytes(self.arr()?))
@@ -509,7 +506,7 @@ fn compile_kind(
         .ok_or_else(|| CacheError::Source(format!("no {} matrices", kind.dir_name())))?;
     let positions = first.positions().to_vec();
     let n_kin = mats.len();
-    let mut matrix = vec![0f32; positions.len() * N_RES * n_kin];
+    let mut matrix = vec![0f64; positions.len() * N_RES * n_kin];
     let mut kinases = Vec::with_capacity(n_kin);
     let mut favorability = Vec::new();
     for (k, m) in mats.iter().enumerate() {
@@ -531,7 +528,7 @@ fn compile_kind(
                 let v = m.get(p, c).ok_or_else(|| {
                     CacheError::Source(format!("matrix {}: no value at {p} {c}", m.name()))
                 })?;
-                matrix[(pi * N_RES + ri) * n_kin + k] = v as f32;
+                matrix[(pi * N_RES + ri) * n_kin + k] = v;
             }
         }
         let e = kinome
