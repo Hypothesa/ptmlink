@@ -14,7 +14,7 @@ categories = ["science", "command-line-utilities"]
 
 [workspace]
 members = [".", "ptmlink-py"]
-default-members = ["."]
+default-members = [".", "ptmlink-py"]
 
 [features]
 default = ["parquet"]
