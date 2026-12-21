@@ -33,11 +33,16 @@
 //! [`score`] is the same run collecting the chunks, with a guard on the number of links held
 //! ([`ScoreControl::max_collected_links`]).
 //!
-//! The progress callback of [`ScoreControl`] is a placeholder until the `Progress` trait of task 4.3 replaces it.
+//! # Progress
+//!
+//! [`ScoreControl::progress`] receives a [`Stage::Score`] report before the first chunk (`done` 0) and after each chunk
+//! (`done` counts used sites, `total` is the used sites of the run). Reports come from the thread that calls
+//! [`score_stream`] or [`score`], never from a rayon worker.
 
 use crate::data::Kind;
 use crate::data::cache::{Cache, KindCache};
 use crate::percentile::{rank_percentile, rank_score, rounded_and_percentiles};
+use crate::progress::{NoProgress, Progress, ProgressUpdate, Stage};
 use crate::score::{Options, ScoreError, score_windows};
 use crate::sites::SiteTable;
 use crate::window::{Acceptor, Window, encode};
@@ -86,9 +91,8 @@ pub type LinksChunk = Links;
 pub struct ScoreControl<'a> {
     /// Used sites per chunk (default 4096; at least 1).
     pub chunk_sites: usize,
-    /// Called after every chunk with `(used sites done, used sites in total)`. Placeholder for the `Progress`
-    /// trait of task 4.3.
-    pub on_chunk: Option<&'a dyn Fn(usize, usize)>,
+    /// Receives [`Stage::Score`] reports: one before the first chunk and one after every chunk. Default: [`NoProgress`].
+    pub progress: &'a dyn Progress,
     /// Most links [`score`] may collect (default 50 000 000, about 1.8 GB: a link takes 36 bytes). When a run would
     /// exceed it, [`score`] stops with [`ScoreError::TooManyLinks`]; `None` removes the limit. [`score_stream`]
     /// never holds more than a chunk and ignores it.
@@ -98,11 +102,13 @@ pub struct ScoreControl<'a> {
 /// Default of [`ScoreControl::max_collected_links`].
 pub const DEFAULT_MAX_COLLECTED_LINKS: usize = 50_000_000;
 
+static NO_PROGRESS: NoProgress = NoProgress;
+
 impl Default for ScoreControl<'_> {
     fn default() -> Self {
         ScoreControl {
             chunk_sites: 4096,
-            on_chunk: None,
+            progress: &NO_PROGRESS,
             max_collected_links: Some(DEFAULT_MAX_COLLECTED_LINKS),
         }
     }
@@ -325,7 +331,16 @@ pub fn score_stream<E: std::error::Error + 'static>(
         links_per_site: vec![0; sites.records.len()],
         ..ScoreStats::default()
     };
+    let total = used.len() as u64;
+    let report = |done: usize| {
+        control.progress.update(&ProgressUpdate {
+            stage: Stage::Score,
+            done: done as u64,
+            total: Some(total),
+        });
+    };
     let mut done = 0usize;
+    report(done);
     for chunk in used.chunks(control.chunk_sites) {
         let links = process_chunk(&plans, &refs, sites, chunk, options, &mut stats)?;
         stats.chunks += 1;
@@ -333,9 +348,7 @@ pub fn score_stream<E: std::error::Error + 'static>(
         if !links.is_empty() {
             sink(&links).map_err(StreamError::Sink)?;
         }
-        if let Some(cb) = control.on_chunk {
-            cb(done, used.len());
-        }
+        report(done);
     }
     Ok(stats)
 }
@@ -1057,17 +1070,25 @@ mod tests {
     }
 
     #[test]
-    fn progress_callback_sees_every_chunk() {
+    fn progress_reports_score_before_and_after_every_chunk() {
+        use crate::progress::{ProgressUpdate, Stage};
         let t = table(vec![rec(1, S_A), rec(2, S_A), rec(3, Y_A), unused(4)]);
-        let seen = std::cell::RefCell::new(Vec::new());
-        let cb = |d: usize, n: usize| seen.borrow_mut().push((d, n));
+        let seen = std::sync::Mutex::new(Vec::new());
+        let cb = |u: &ProgressUpdate| seen.lock().unwrap().push((u.stage, u.done, u.total));
         let ctl = ScoreControl {
             chunk_sites: 2,
-            on_chunk: Some(&cb),
+            progress: &cb,
             ..ScoreControl::default()
         };
         score(&fake(true), &t, &Options::default(), &ctl).unwrap();
-        assert_eq!(*seen.borrow(), vec![(2, 3), (3, 3)]);
+        assert_eq!(
+            *seen.lock().unwrap(),
+            vec![
+                (Stage::Score, 0, Some(3)),
+                (Stage::Score, 2, Some(3)),
+                (Stage::Score, 3, Some(3)),
+            ]
+        );
     }
 
     #[test]

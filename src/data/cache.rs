@@ -66,6 +66,7 @@
 //! followed by one byte telling whether reference scores were included.
 
 use super::{DataError, KinaseLibrary, Kind, RESIDUES};
+use crate::progress::{NoProgress, Progress, ProgressUpdate, Stage};
 use sha2::{Digest, Sha256};
 use std::ffi::OsString;
 use std::io::Read;
@@ -1064,7 +1065,17 @@ pub enum Origin {
 /// 63 MB parquet would otherwise be hashed every time). A change that keeps both size and modification time is
 /// not noticed; [`load_or_build_verified`] re-hashes the files and does not have this gap.
 pub fn load_or_build(lib: &KinaseLibrary, dir: &Path) -> Result<(Cache, Origin), CacheError> {
-    load_or_build_with(lib, dir, true)
+    load_or_build_with(lib, dir, true, &NoProgress)
+}
+
+/// [`load_or_build`] reporting [`Stage::BuildCache`] when it has to compile the library: one spinner update
+/// (`done` 0, no total) before the compile, and `done` 1 of 1 after the file is saved. A warm start reports nothing.
+pub fn load_or_build_with_progress(
+    lib: &KinaseLibrary,
+    dir: &Path,
+    progress: &dyn Progress,
+) -> Result<(Cache, Origin), CacheError> {
+    load_or_build_with(lib, dir, true, progress)
 }
 
 /// [`load_or_build`] that always re-hashes every source file (slower; for `--verify`).
@@ -1072,7 +1083,7 @@ pub fn load_or_build_verified(
     lib: &KinaseLibrary,
     dir: &Path,
 ) -> Result<(Cache, Origin), CacheError> {
-    load_or_build_with(lib, dir, false)
+    load_or_build_with(lib, dir, false, &NoProgress)
 }
 
 fn sidecar_path(dir: &Path, stamp: &[u8; 32]) -> PathBuf {
@@ -1116,6 +1127,7 @@ fn load_or_build_with(
     lib: &KinaseLibrary,
     dir: &Path,
     quick: bool,
+    progress: &dyn Progress,
 ) -> Result<(Cache, Origin), CacheError> {
     // The sidecar is read only on the quick path but refreshed on both, so a verified start also repairs it.
     let sidecar = source_stamp(lib)?.map(|s| sidecar_path(dir, &s));
@@ -1136,8 +1148,18 @@ fn load_or_build_with(
         Err(CacheError::Io { source, .. }) if source.kind() == std::io::ErrorKind::NotFound => None,
         Err(e) => Some(e),
     };
+    progress.update(&ProgressUpdate {
+        stage: Stage::BuildCache,
+        done: 0,
+        total: None,
+    });
     let c = Cache::compile(lib)?;
     c.save(&path)?;
+    progress.update(&ProgressUpdate {
+        stage: Stage::BuildCache,
+        done: 1,
+        total: Some(1),
+    });
     Ok((c, Origin::Rebuilt { reason }))
 }
 

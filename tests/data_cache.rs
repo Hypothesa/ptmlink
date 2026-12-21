@@ -2,9 +2,10 @@
 
 use ptmlink::data::cache::{
     Cache, CacheError, FORMAT_VERSION, Origin, cache_path, load_or_build, load_or_build_verified,
-    platform_cache_dir, resolve_cache_dir, source_sha256,
+    load_or_build_with_progress, platform_cache_dir, resolve_cache_dir, source_sha256,
 };
 use ptmlink::data::{KinaseLibrary, Kind, RESIDUES};
+use ptmlink::progress::{ProgressUpdate, Stage};
 use std::path::{Path, PathBuf};
 
 fn fake() -> PathBuf {
@@ -159,6 +160,27 @@ fn bytes_round_trip_and_file_round_trip() {
     assert_eq!(c.source_sha256(), &sha);
     // No temp file left behind.
     assert_eq!(std::fs::read_dir(d.path()).unwrap().count(), 1);
+}
+
+#[test]
+fn cache_build_is_reported_once_and_a_warm_start_reports_nothing() {
+    let lib = KinaseLibrary::open(fake()).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let seen = std::sync::Mutex::new(Vec::new());
+    let cb = |u: &ProgressUpdate| seen.lock().unwrap().push((u.stage, u.done, u.total));
+    let (_, o1) = load_or_build_with_progress(&lib, dir.path(), &cb).unwrap();
+    assert!(matches!(o1, Origin::Rebuilt { reason: None }));
+    assert_eq!(
+        *seen.lock().unwrap(),
+        vec![
+            (Stage::BuildCache, 0, None),
+            (Stage::BuildCache, 1, Some(1))
+        ]
+    );
+    seen.lock().unwrap().clear();
+    let (_, o2) = load_or_build_with_progress(&lib, dir.path(), &cb).unwrap();
+    assert!(matches!(o2, Origin::Loaded));
+    assert!(seen.lock().unwrap().is_empty());
 }
 
 #[test]
