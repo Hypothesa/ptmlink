@@ -1,0 +1,32 @@
+Validate a result bundle (manifest, schema, sizes, sha256, row counts); exit 1 on errors
+
+Usage: ptmlink check [OPTIONS] <DIR>
+
+Arguments:
+  <DIR>
+          The bundle folder (the one `score --out` wrote)
+
+Options:
+  -q, --quiet
+          Show nothing on stdout or as progress, except errors (a warning still prints)
+
+  -v, --verbose...
+          More log lines on stderr: -v info, -vv debug (RUST_LOG overrides)
+
+      --progress <PROGRESS>
+          Progress on stderr: bars and spinners (only when stderr is a terminal), one JSON object
+          per line, or nothing
+
+          Possible values:
+          - terminal: Bars and spinners, drawn only when stderr is a terminal
+          - json:     One JSON object per line on stderr:
+            `{"stage":"score","done":4096,"total":10000}`
+          - none:     No progress output
+          
+          [default: terminal]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+EXAMPLE:
+  ptmlink check links/

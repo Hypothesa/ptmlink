@@ -6,6 +6,152 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-21
+
+First release. ptmlink v0.1 links each PTM site to the kinases likely to modify it, from Kinase Library motif scores
+(Johnson et al. 2023; Yaron-Barir et al. 2024). It reproduces the batch route of `kinase-library==1.8.0`, verified by a
+parity gate. Network context, the expression gate and the calibrated probability are v0.2 and are not in this
+release. The data are not shipped: the user installs `kinase-library==1.8.0` or lets `ptmlink fetch` download it.
+
 ### Added
 
-- Design, implementation plan, contribution and community files.
+- `edges.parquet` has an eleventh column, `score_kind` (`percentile` in v0.1, `probability` in v0.2), recorded in the
+  manifest as `edges.score_kind` and verified by `ptmlink check`. ptmweave's `check` reads it as an extra column and drops
+  it silently (see `docs/INTEGRATION.md`).
+- `edges.parquet` has **one row per (`enzyme_id`, `site_id`)**: the link with the highest percentile wins (ties: higher
+  log2 score, then the smaller matrix name). The rule is the manifest's `edges.dedup_rule`; `counts.edges` has
+  `links_with_ids`, `written` and `collapsed`; `check` verifies `edges == dedupe(links)` exactly. `links.parquet` keeps
+  one row per matrix. The score summary and the Python result dict report the collapsed links.
+- Edge `source_db` is `kinase_library` (the data source, the key ptmweave uses for `sources=` and `min_score=`); the
+  manifest key `ptmlink` is now `generator` (`name`, `version`, `git_commit`).
+- Docs: the half-way-cell classification of the parity gate is stated as a property of the package, not a tolerance of
+  ptmlink (owner-accepted 2026-12-21); `docs/INTEGRATION.md` reports the `predict` and `get_kinase_list` checks and the
+  proposals for ptmweave, KinOpt and phoskintime.
+- The `score` summary line says what each filter removed ("removed: by min-percentile N, by no percentile N, by top-k N").
+- CI: an always-on `checks.yml` (public-safe, release check, tools tests, strict docs build); releases wait for `ci.yml` and `checks.yml` on the tag.
+- Crate, wheel and Zenodo metadata describe v0.1 (motif scores, percentiles, ranks); `ptmlink-py/LICENSE` ships in the wheel.
+- **Scoring.** Per (site, kinase) links: the Kinase Library log2 score (position-wise matrix sum, plus the favorability
+  term for Ser/Thr acceptors), the percentile of that score among the kinase's scored reference sites, and the rank of
+  the kinase by score and by percentile within the site. 311 Ser/Thr and 93 Tyr matrices; the default kinase set is the
+  78 canonical Tyr matrices and 311 Ser/Thr (`--include-noncanonical` adds the 15 others; ranks are then over the set
+  scored). Selection by `--min-percentile` and `--top-k`, with every removed link counted by reason. Output is identical
+  for any thread count and chunk size. Streaming (`score_stream`) keeps memory bounded; `links::score` stops above 50
+  million links (`ScoreControl::max_collected_links`).
+- **Sites.** Three input shapes (`uniprot, residue, position[, ptm]`; `site_id`; `window` with an optional `site_id`)
+  and a ptmweave entities table. Positions are never moved or guessed. Every input row is either used or unused with a
+  reason, and the counts sum to the input rows (`sites.csv`, manifest).
+- **Sequences.** UniProt FASTA (`sp|`, `tr|`, bare accessions; isoforms other than the canonical one refused), the
+  UniProt download and ptmweave's mapping table; refused records counted with a reason; a conflicting duplicate is an
+  error.
+- **Identifiers.** `Accession`, `SiteId` (`UNIPROT-RESIDUE-POSITION-PTM`) and the 19 PTM spellings of ptmweave's
+  `PTM_ALIASES`, checked against ptmweave's `docs/identifiers.md` and `ids.py` (2026-12-21).
+- **Library data.** Reads the installed `kinase-library==1.8.0` databases, or downloads the sdist from PyPI with a
+  sha256 check and extracts only its `databases/` folder (`ptmlink fetch kinase-library`; `src/fetch.rs` is the only
+  network code). A compact cache is built once (cold 2.47 s, warm 0.21 to 0.27 s on the measured machine), with a
+  CRC-32 trailer, keyed by a digest of the source files. A version that cannot be read is null and claims no parity.
+- **Result bundle** (`--out DIR`): `links.parquet` (and `links.csv` with `--csv`), `edges.parquet` in the columns,
+  order and enumerations of ptmweave network format v1 (`enzyme->site`, sign +1, `score` = percentile, `predicted`,
+  `kinase_library`, the two Nature DOIs, `CC BY-NC-SA 3.0`) plus a `score_kind` column (`percentile`), one edge per
+  (kinase accession, site), `sites.csv`, and `manifest.json` (format
+  `ptmlink-links/1`: `generator` (name, version, git commit), input and output sha256, library provenance, options, counts with sum
+  identities, timings, licence block, citations). JSON Schemas `schema/{links,edges,manifest}.schema.json` (the packaged
+  copies are byte-identical). Missing values are null, never zero. `links.parquet` carries one column beyond spec 6,
+  `input_row`, which joins to `sites.csv`.
+- **Check.** `ptmlink check DIR` verifies a bundle's hashes, counts, schemas, derivations of the edges, the ranks and
+  the constants of the writer, and the manifest's citations and licence text. Limit: the manifest is not signed, so a
+  consistent forgery of data, manifest and input hashes cannot be detected.
+- **Command line** (`ptmlink`, feature `cli`): `fetch`, `inspect` (counts every row that would not be scored, with its
+  reason, and writes nothing), `score`, `check`; `--progress terminal|json|none`, `--quiet`, `-v`/`-vv`; exit codes 0
+  ok, 1 input, output or bundle problem, 2 usage. Help snapshots in `tests/cli_snapshots/`.
+- **Python bindings** (`ptmlink-py`, PyO3 0.30.1, abi3-py311, maturin): `ptmlink.score(...)` returns a pyarrow `Table`
+  with the `links` schema (`.to_pandas()` for a DataFrame); inputs may be paths, pandas DataFrames, pyarrow tables,
+  dicts or Series. Also `ptmlink.fetch`, `ptmlink.read` (a `LinksBundle`) and `ptmlink.check` (a `CheckReport`). Errors
+  are `PtmlinkError` and subclasses with a `.hint`; a Rust panic becomes a `PtmlinkError`. The GIL is released while
+  scoring; a progress callable can stop a run by raising. Type stubs and `py.typed` ship. Runtime dependency
+  `pyarrow>=14`; extras `pandas` and `test`.
+- **Progress.** `ptmlink::progress::Progress` (`update`, `cancelled`, `Sync`), with terminal bars, JSON lines and quiet
+  renderers (`ptmlink::render`, feature `cli`); the stages are the manifest's timing keys plus the two setup stages.
+- **Tests and checks.** Rust tests on the invented fake library, the CLI end to end, the bundle writer and `check` (one
+  test per kind of damage), and a no-panic sweep over malformed bundles. Python suite (69 tests) on Python 3.11 and 3.14.
+  `tools/check_public_safe.py` (no Kinase Library data in git or its history), `tools/check_release.py` (versions and
+  release metadata agree; `--strict-release` before tagging), `tools/check_package.py` (the crate's file list).
+- **Parity gate** (spec section 9, `tests/parity.rs`, `#[ignore]`, run in CI job `parity` on Python 3.12, and by hand
+  with `PTMLINK_PARITY_REQUIRE=1`). It compares ptmlink with `kinase-library==1.8.0` on 4 000 seeded windows (2 000
+  invented, 2 000 from the package's reference phosphoproteome), every matrix. Result on 2026-12-21: 9 590 994
+  comparisons, 0 mismatches (details in `docs/method.md`).
+- **Speed** (`benches/score.rs`, `examples/speed_real.rs`, `benchmarks/reports/SPEED.md`): on the real library, 100 000
+  sites, 48 threads: `top_k = 5` about 0.86 to 0.95 s (105 000 to 117 000 sites/s), every link kept 1.75 to 1.9 s
+  (52 500 to 57 000 sites/s). The package's own batch route took 10.6 s for the 3 951 parity windows in one process.
+- **Documentation.** README, quick start (CLI and Python), method, data and licences, formats, Python API, benchmarks,
+  limitations, integration proposals (`docs/INTEGRATION.md`: a proposal for ptmweave's `kinase_library` connector to call
+  `ptmlink.score`; nothing is applied to other repositories). Zensical site with the brand assets (`tools/build_brand.py`).
+- **Release infrastructure.** CI (fmt, clippy with `-D warnings` for no features, default and all features, tests on
+  Linux, macOS and Windows, docs with `-D warnings`, MSRV 1.85, cargo-deny, the package job, the Python job on 3.11 and
+  3.14, the public-safe check, the tools tests, the parity job); `wheels.yml` (one abi3-py311 wheel per platform and the
+  sdist, smoke tests where the runner is native); `release.yml` (on a published release: tag check, wheels, GitHub
+  assets, PyPI by trusted publishing); `publish.yml` (crates.io on a published release: tag check, tests, `cargo publish
+  -p ptmlink`); `docs-deploy.yml`. Nothing of this has run on GitHub yet (see the release notes).
+- **Invented fixtures.** `tests/fixtures/` holds only invented data: a fake Kinase Library (3 Ser/Thr and 2 Tyr matrices,
+  favorability, kinome table, 400 + 120 reference sites), sequences and site tables. It is generated by the seeded
+  `tests/fixtures/make_fake_kl.py`, and `tests/fixtures/README.md` says so for every file.
+
+### Changed
+
+- **Parity target: the batch route.** ptmlink reproduces `PhosphoProteomics.score` and `.percentile` of
+  `kinase-library==1.8.0` (the route ptmweave calls), not the single-site `Substrate` route. Owner decision of
+  2026-12-21. The two routes disagree on 90 percent of score cells and 39 percent (Ser/Thr) and 28 percent (Tyr)
+  of percentile cells (`docs/method.md`, "The two routes").
+- **Rounding of the batch route.** The matrix sum is rounded to 3 decimals before the favorability term is added and the
+  sum is rounded again to 3 decimals (`Options::score_decimals` is 3; it was 4 in the per-site route). Percentiles are
+  rounded to 2 decimals, ranks use `method="min"`. Rounding is numpy's ties-to-even on the binary value (checked equal to
+  `numpy.round` on 2 300 000 values).
+- **Deviation: half-way cells.** About one cell in ten (a matrix sum half-way at the third decimal) is not a function of
+  the window in the package itself: its batch score depends on the floating-point noise of its BLAS call (the same window
+  in a different batch size differs by 0.001 in 0.15 to 0.4 percent of cells). The parity gate therefore classifies these
+  cells: at a half-way cell the package's score and ptmlink's score must each be one of the two rounded neighbours, and the
+  rate of equality is printed (ptmlink equals the package in 98.80 percent of half-way cells, a fixed rule's best).
+  Everywhere else the comparison is exact. The package's own stored reference file differs from its live batch scores in
+  about 2 percent of cells for the same reason. No tolerance was widened; the cause was found after the first, strict,
+  attempt failed on 1 285 half-way cells.
+- **Deviation: matrices are `f64`.** `f32` storage changed the rounded score in about 1 of 7 000 real (site, kinase) pairs,
+  so it could not pass the gate (spec 5.1).
+- **Deviation: case-sensitive window alphabet.** As the batch route: the 20 upper-case residues and `s t y x`; another
+  lower-case letter makes a window invalid (`window_invalid_char`). The per-site route upper-cased such windows; the
+  gate found 20 of them. A window given in a table is not case-folded. Lower-case `s`, `t`, `y` next to the site is
+  phospho-priming only when priming is on (off by default in the CLI and the Python bindings).
+- **Deviation: odd-length windows.** A window that is not 15 residues long is refused (`window_length`); the package pads or
+  trims such windows. Cut the window from the sequence instead (padding with `_`).
+- **Ranks and the non-canonical tyrosine matrices.** The package scores 78 of its 93 tyrosine matrices by default. ptmlink
+  follows, and ranks are taken over the kinases scored, so adding the 15 others changes most tyrosine ranks. A rank does
+  not change with `--top-k` or `--min-percentile`.
+- **The score wiring is in the library.** `ptmlink::pipeline::run_score` (feature `parquet`) runs a score for the CLI
+  and the Python bindings alike and returns a `ScoreOutcome` or a `PipelineError { kind, message, hint }`.
+  `ScoreControl::on_chunk` (a placeholder) is replaced by the `Progress` trait (`progress: &dyn Progress`).
+- **Percentile and rank stage.** Kinase-major lookups in chunks of 64 sites, only canonical columns, one rounding per cell,
+  ranks in parallel with a reused buffer (one sort and one scan per row); bit-identical output. Real library, 100 000 sites,
+  48 threads: `top_k = 5` from 4.2 s to 0.86 s, every link kept from 5.1 s to 1.8 s. The stage scales only to about 16
+  threads (not optimised further).
+
+### Fixed
+
+- **Selection.** A used site whose window fails to encode is counted once, under its own reason. A link without a
+  percentile under `--min-percentile` is counted (`dropped_no_percentile`), so the identity evaluated = kept +
+  dropped_min_percentile + dropped_no_percentile + dropped_top_k holds. A `top_k` cut inside a tie group keeps the earlier
+  matrix (documented and tested). `ScoreMatrix::from_parts` checks its shape in release builds.
+- **Tables.** A table `window` is no longer upper-cased (the batch route's rule decides). A window given with a sequence is
+  compared case-insensitively. A `window` with `uniprot, residue, position` columns is checked against the sequence
+  (`window_sequence_mismatch`, `window_site_mismatch`, `id_columns_disagree`). A TSV line of only tabs is a counted
+  `empty` row, not dropped. Parquet float columns (pandas writes missing integers as float64) are read; a fractional
+  position is a row refusal, not a file refusal.
+- **Bundles.** `ptmlink check` verifies content, not only hashes: edge rows derive from their link rows, ranks agree with
+  values, the manifest's citations, licence text and counts are the writer's. `--overwrite` removes exactly the five
+  bundle files and refuses an output folder that holds an input, or that is not a ptmlink bundle. The manifest records
+  `parity_library_verified` only for a known library version equal to 1.8.0, read from the installed distribution, and
+  the route and the half-way caveat in `known_limits`.
+- **Command line.** A closed stdout (`ptmlink inspect f | head`) is a clean stop; a full disk is exit 1, not a panic. The
+  thread count is limited to 1 to 1024. Warnings stay on stderr under `--quiet`.
+- **Fetch.** Redirects are followed by hand (at most 10), and every target must be https (`FetchError::InsecureUrl`).
+- **Cache.** Reference scores are stored as scaled integers when every value of a family is exactly `k / 1e4` (true for all
+  26 235 668 real values), halving the cache (210 MB to 106 MB) and the warm start (1.9 s to 0.22 s).
+- **Tooling.** `check_release.py` reports a malformed `.zenodo.json` or TOML file as a failure, not a traceback. The
+  crate builds on the MSRV (1.85); its `links.rs` no longer uses `if let ... &&` chains (Rust 1.88).

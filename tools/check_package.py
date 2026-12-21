@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""Check the file list of the crate that `cargo package` would publish. Standard library only (Python 3.11+).
+
+Usage: cargo package --locked --list -p ptmlink | python3 tools/check_package.py -
+       python3 tools/check_package.py LIST_FILE
+Exit 0 if the list has no problem, 1 otherwise (each problem is printed with the path it concerns).
+
+The crate ships to crates.io, so it must hold code, the JSON Schemas, the documentation that the code reads and the
+invented test fixtures, and nothing else. Checked:
+1. the required files are present (Cargo.toml, README, licences, CITATION.cff, CHANGELOG, the schemas, src/lib.rs);
+2. no development directory is packaged (docs/, tools/, benchmarks/, site/, .github/, .superpowers/, .cache/, .venv/,
+   target/, ptmlink-py/): these are excluded by Cargo.toml `exclude`;
+3. no path has a component named like the Kinase Library's data folder (kinase_library, kinase-library, databases);
+4. data containers (parquet, archives, spreadsheets, databases, pickles) appear only as invented .parquet fixtures
+   under tests/fixtures/fake_kl/;
+5. tests/fixtures/ holds only the folders its README describes (fake_kl/, seq/, sites/), its README and its generator.
+
+Rules 4 and 5 are about names only; the content of the fixtures is checked by tools/check_public_safe.py (in git).
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import PurePosixPath
+
+REQUIRED = (
+    "Cargo.toml",
+    "README.md",
+    "LICENSE",
+    "DATA_LICENSE.md",
+    "CITATION.cff",
+    "CHANGELOG.md",
+    "schema/manifest.schema.json",
+    "schema/links.schema.json",
+    "schema/edges.schema.json",
+    "src/lib.rs",
+)
+EXCLUDED_DIRS = (
+    "docs/",
+    "tools/",
+    "benchmarks/",
+    "site/",
+    ".github/",
+    ".superpowers/",
+    ".cache/",
+    ".venv/",
+    "target/",
+    "ptmlink-py/",
+)
+KINASE_LIBRARY_NAMES = {"kinase_library", "kinase-library", "databases"}
+DATA_CONTAINERS = (
+    ".parquet", ".gz", ".tgz", ".bz2", ".xz", ".zip", ".tar", ".7z", ".xlsx", ".feather", ".arrow", ".h5", ".hdf5",
+    ".sqlite", ".db", ".pkl", ".pickle",
+)
+FIXTURE_ROOT = "tests/fixtures/"
+FIXTURE_ALLOWED = (
+    "tests/fixtures/README.md",
+    "tests/fixtures/make_fake_kl.py",
+    "tests/fixtures/fake_kl/",
+    "tests/fixtures/seq/",
+    "tests/fixtures/sites/",
+)
+
+
+def check_package(paths: list[str]) -> list[str]:
+    """Return the problems found in the list of packaged paths (empty when it is clean)."""
+    problems: list[str] = []
+    listed = {p.strip() for p in paths if p.strip()}
+    for name in REQUIRED:
+        if name not in listed:
+            problems.append(f"required file is not packaged: {name}")
+    for path in sorted(listed):
+        if path.startswith(EXCLUDED_DIRS):
+            problems.append(f"development file is packaged (add it to Cargo.toml exclude): {path}")
+        parts = PurePosixPath(path).parts
+        if any(part in KINASE_LIBRARY_NAMES for part in parts):
+            problems.append(f"Kinase Library data folder name in the package: {path}")
+        suffix = PurePosixPath(path).suffix.lower()
+        if suffix in DATA_CONTAINERS:
+            invented_parquet = path.startswith("tests/fixtures/fake_kl/") and suffix == ".parquet"
+            if not invented_parquet:
+                problems.append(f"data container in the package: {path}")
+        if path.startswith(FIXTURE_ROOT) and not path.startswith(FIXTURE_ALLOWED):
+            problems.append(f"fixture outside the folders its README describes: {path}")
+    return problems
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Check the file list of the crate that cargo would package.")
+    parser.add_argument("source", help="a file of paths, one per line, or - for standard input")
+    args = parser.parse_args(argv)
+    text = sys.stdin.read() if args.source == "-" else open(args.source, encoding="utf-8").read()
+    problems = check_package(text.splitlines())
+    for problem in problems:
+        print(f"package check: FAIL: {problem}")
+    if problems:
+        print(f"package check: {len(problems)} problem(s)")
+        return 1
+    print(f"package check: ok ({len(text.split())} files)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

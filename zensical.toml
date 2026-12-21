@@ -1,0 +1,93 @@
+# Documentation site. Sources: docs/ ; build: uv run --only-group docs zensical build --strict ; output: site/ (gitignored)
+[project]
+site_name = "ptmlink"
+site_description = "Links each PTM site to the enzymes likely to modify it, from Kinase Library motif scores, percentiles and ranks (v0.1, sequence only; network context and a calibrated probability are planned for v0.2)."
+site_author = "Abhinav Mishra"
+site_url = "https://bibymaths.github.io/ptmlink/"
+repo_url = "https://github.com/bibymaths/ptmlink"
+repo_name = "bibymaths/ptmlink"
+edit_uri = "edit/main/docs/"
+copyright = "Copyright (c) 2026 Abhinav Mishra. BSD-3-Clause."
+docs_dir = "docs"
+site_dir = "site"
+use_directory_urls = true
+# Design notes and the implementation plan live in docs/superpowers and are not part of the site.
+exclude_docs = "superpowers/\n"
+extra_css = ["stylesheets/brand.css"]
+nav = [
+  { "Home" = "index.md" },
+  { "Quick start" = "quickstart.md" },
+  { "Method" = "method.md" },
+  { "Data and licences" = "data-and-licences.md" },
+  { "Formats" = "formats.md" },
+  { "Python" = "python.md" },
+  { "Benchmarks" = "benchmarks.md" },
+  { "Integration" = "INTEGRATION.md" },
+  { "Limitations" = "limitations.md" },
+  { "Changelog" = "changelog.md" },
+]
+
+[project.theme]
+variant = "modern"
+language = "en"
+logo = "assets/brand/logo.svg"
+favicon = "assets/brand/favicon.svg"
+features = [
+  "content.code.copy",
+  "content.action.edit",
+  "navigation.footer",
+  "navigation.indexes",
+  "navigation.instant",
+  "navigation.path",
+  "navigation.sections",
+  "navigation.tabs",
+  "navigation.top",
+  "navigation.tracking",
+  "search.highlight",
+]
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme)"
+primary = "custom"
+accent = "custom"
+toggle.icon = "lucide/sun-moon"
+toggle.name = "Switch to light mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+primary = "custom"
+accent = "custom"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+primary = "custom"
+accent = "custom"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to system preference"
+
+[[project.extra.social]]
+icon = "fontawesome/brands/github"
+link = "https://github.com/bibymaths/ptmlink"
+
+[project.markdown_extensions]
+abbr = {}
+admonition = {}
+attr_list = {}
+def_list = {}
+footnotes = {}
+md_in_html = {}
+tables = {}
+toc.permalink = true
+pymdownx.details = {}
+pymdownx.highlight.anchor_linenums = true
+pymdownx.inlinehilite = {}
+pymdownx.keys = {}
+pymdownx.superfences = {}
+pymdownx.tabbed.alternate_style = true
+pymdownx.tasklist.custom_checkbox = true
+pymdownx.snippets.base_path = ["."]
+pymdownx.snippets.check_paths = true

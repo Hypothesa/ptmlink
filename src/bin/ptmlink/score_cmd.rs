@@ -1,0 +1,206 @@
+//! `ptmlink score`: read sites, score them against the Kinase Library, write the bundle.
+
+use crate::args::{ScoreArgs, score_options};
+use crate::util::{Fail, Reporter};
+use ptmlink::data::cache::Origin;
+use ptmlink::io::BundleSummary;
+use ptmlink::links::ScoreStats;
+use ptmlink::pipeline::{ScoreRequest, run_score};
+use ptmlink::sites::SiteTable;
+use std::fmt::Write as _;
+use std::path::Path;
+use std::time::Instant;
+
+/// The text printed at the end of a run (stdout).
+pub fn summary(
+    out: &Path,
+    table: &SiteTable,
+    stats: &ScoreStats,
+    bundle: &BundleSummary,
+    mode: &str,
+    timings: &[(String, f64)],
+) -> String {
+    let r = &table.report;
+    let (links, edges_not_written, edges_collapsed) = (
+        bundle.links,
+        bundle.edges_not_written,
+        bundle.edges_collapsed,
+    );
+    let mut s = String::new();
+    let _ = writeln!(
+        s,
+        "sites: {} rows, {} scored, {} not scored",
+        r.input_rows,
+        r.used,
+        r.unused_total()
+    );
+    for (reason, n) in &r.unused {
+        let _ = writeln!(s, "  not scored: {n:>6}  {reason}");
+    }
+    let _ = writeln!(
+        s,
+        "links: {} scored, {} kept, {} removed: by min-percentile {}, by no percentile {}, by top-k {}",
+        stats.links_evaluated,
+        links,
+        stats.dropped_min_percentile + stats.dropped_no_percentile + stats.dropped_top_k,
+        stats.dropped_min_percentile,
+        stats.dropped_no_percentile,
+        stats.dropped_top_k,
+    );
+    let _ = writeln!(
+        s,
+        "  scored sites with no kept link: {}",
+        stats.sites_zero_links
+    );
+    if edges_not_written > 0 {
+        let _ = writeln!(
+            s,
+            "  links without an edge (no enzyme accession or site id): {edges_not_written}"
+        );
+    }
+    if edges_collapsed > 0 {
+        let _ = writeln!(
+            s,
+            "  links collapsed into the better link of the same enzyme accession and site (one edge per pair): {edges_collapsed}"
+        );
+    }
+    let _ = writeln!(s, "{mode}");
+    let t: Vec<String> = timings
+        .iter()
+        .map(|(k, v)| format!("{k} {v:.2}s"))
+        .collect();
+    let _ = writeln!(s, "timings: {}", t.join(", "));
+    let _ = writeln!(s, "bundle: {}", out.display());
+    let _ = writeln!(
+        s,
+        "licence: the links derive from the Kinase Library (CC BY-NC-SA 3.0: non-commercial, share-alike, attribution); see manifest.json"
+    );
+    s
+}
+
+/// The scoring mode, the library version and the known limits, as one stdout line (review phase 4+5, I3).
+pub fn mode_line(no_parity: bool, version: Option<&str>, verified: bool) -> String {
+    if no_parity {
+        return "scoring: exact (not rounded); no parity claim".to_string();
+    }
+    let claim = if verified {
+        "parity claimed".to_string()
+    } else {
+        "parity NOT claimed".to_string()
+    };
+    format!(
+        "scoring: batch route of kinase-library {} (parity target); library version: {} ({claim}); known limits: half-way cells can differ by 0.001, windows other than 15 residues are refused; see docs/method.md",
+        ptmlink::percentile::PARITY_TARGET_VERSION,
+        version.unwrap_or("unknown"),
+    )
+}
+
+pub fn run(a: &ScoreArgs, reporter: &Reporter, quiet: bool) -> Result<(), Fail> {
+    let started = Instant::now();
+    if let Some(n) = a.threads {
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(n)
+            .build_global()
+            .map_err(|e| Fail::new(format!("cannot set {n} threads: {e}")))?;
+    }
+    let req = ScoreRequest {
+        sites: a.sites.clone(),
+        sites_label: None,
+        sequences: a.sequences.clone(),
+        sequences_label: None,
+        library: a.library.clone(),
+        library_version: a.library_version.clone(),
+        cache: a.cache.clone(),
+        out: a.out.clone(),
+        options: score_options(a),
+        csv: a.csv,
+        overwrite: a.overwrite,
+        verify: a.verify,
+    };
+    let done = run_score(&req, reporter)?;
+    tracing::info!(library = %done.databases.display(), "Kinase Library read");
+    match &done.origin {
+        Origin::Loaded => tracing::info!("compact cache loaded"),
+        Origin::Rebuilt { reason: None } => tracing::info!("compact cache built"),
+        _ => {}
+    }
+    for w in &done.warnings {
+        tracing::warn!("{w}");
+    }
+    reporter.finish();
+    if !quiet {
+        let mut all = done.timings.clone();
+        all.push(("total".to_string(), started.elapsed().as_secs_f64()));
+        let text = summary(
+            &a.out,
+            &done.table,
+            &done.stats,
+            &done.summary,
+            &mode_line(
+                a.no_parity,
+                done.library_version.as_deref(),
+                done.parity_library_verified,
+            ),
+            &all,
+        );
+        crate::util::out(&text)
+            .map_err(|f| f.hint("the bundle was written; only the summary could not be printed"))?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_summary_lists_every_reason_and_the_licence() {
+        use ptmlink::sites::{SiteOptions, read};
+        let fx = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        let (st, _) =
+            ptmlink::seq::SequenceStore::read_fasta(&fx.join("seq/invented.fasta")).unwrap();
+        let t = read(
+            &fx.join("sites/shape1.csv"),
+            Some(&st),
+            &SiteOptions::default(),
+        )
+        .unwrap();
+        let s = summary(
+            Path::new("out"),
+            &t,
+            &ScoreStats::default(),
+            &BundleSummary {
+                dir: Path::new("out").to_path_buf(),
+                links: 0,
+                edges: 0,
+                sites: 0,
+                edges_not_written: 0,
+                edges_collapsed: 0,
+            },
+            "scoring: x",
+            &[("read".into(), 0.5)],
+        );
+        for (reason, n) in &t.report.unused {
+            assert!(s.contains(&format!("{n:>6}  {reason}")));
+        }
+        assert!(
+            s.contains("CC BY-NC-SA 3.0") && s.contains("read 0.50s") && s.contains("bundle: out")
+        );
+    }
+
+    #[test]
+    fn the_mode_line_claims_parity_only_for_a_verified_library() {
+        let known = mode_line(false, Some("1.8.0"), true);
+        assert!(
+            known.contains("library version: 1.8.0 (parity claimed)"),
+            "{known}"
+        );
+        let unknown = mode_line(false, None, false);
+        assert!(
+            unknown.contains("library version: unknown (parity NOT claimed)"),
+            "{unknown}"
+        );
+        assert!(unknown.contains("half-way") && unknown.contains("docs/method.md"));
+        assert!(mode_line(true, None, false).contains("no parity claim"));
+    }
+}

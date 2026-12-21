@@ -1,0 +1,99 @@
+# Release on a published GitHub release v<version>. Nothing here runs until the owner publishes a release.
+#   check:          the tag is v<version> of Cargo.toml, and tools/check_release.py --strict-release passes (one version
+#                   everywhere, a dated CHANGELOG heading, CITATION.cff, .zenodo.json).
+#   gate:           ci.yml and checks.yml run again as reusable workflows on the tag, the parity gate included; the wheels,
+#                   the GitHub assets and PyPI all wait for them.
+#   wheels:         the reusable wheels workflow (.github/workflows/wheels.yml): every wheel, the sdist, the smoke tests
+#                   and the distribution checks. Publishing waits for all of them.
+#   github-assets:  the wheels and the sdist are attached to the GitHub release.
+#   pypi:           upload to PyPI with trusted publishing (OIDC) from the GitHub environment `pypi`; no API token.
+#
+# OWNER SETUP, once, before the first release (not done by this workflow): on PyPI, add a trusted publisher to the
+# project `ptmlink` with owner bibymaths, repository ptmlink, workflow file release.yml and environment `pypi`. The
+# GitHub environment `pypi` should require a reviewer. RELEASING.md repeats these steps.
+#
+# This workflow does not publish to crates.io; that is .github/workflows/publish.yml.
+name: release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: tag and version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.release.tag_name }}
+      - name: The tag is v<version> of Cargo.toml
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
+          echo "tag $TAG, Cargo.toml $version"
+          test "$TAG" = "v$version"
+      - name: Release metadata agrees (strict)
+        run: python3 tools/check_release.py --strict-release
+
+  ci:
+    name: ci on the tag
+    needs: check
+    uses: ./.github/workflows/ci.yml
+
+  checks:
+    name: checks on the tag
+    needs: check
+    uses: ./.github/workflows/checks.yml
+
+  wheels:
+    name: wheels
+    needs: [check, ci, checks]
+    uses: ./.github/workflows/wheels.yml
+
+  github-assets:
+    name: attach to the GitHub release
+    needs: wheels
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # attach the built files to the release
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: "{wheels-*,sdist}"
+          merge-multiple: true
+          path: dist/
+      - name: Attach the wheels and the sdist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY"
+
+  pypi:
+    name: pypi
+    needs: wheels
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/ptmlink
+    permissions:
+      id-token: write   # trusted publishing: PyPI accepts this job's OIDC token instead of a stored API token
+      contents: read
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: "{wheels-*,sdist}"
+          merge-multiple: true
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
+        with:
+          packages-dir: dist/

@@ -1,0 +1,153 @@
+name: wheels
+
+# Builds the Python wheels and the sdist of ptmlink-py (PyO3, maturin, one abi3-py311 wheel per platform) and
+# smoke-tests the installed wheels on Python 3.11 and 3.14. Runs for pushes to main and pull requests that change
+# what is packaged, and by hand. Nothing is published here: release.yml calls this workflow (workflow_call) and
+# publishes the same artifacts after a release is published.
+#   wheels:     one wheel per target: Linux x86_64 and aarch64 (manylinux_2_28, the aarch64 wheel is cross-compiled on
+#               the x86_64 runner), macOS x86_64 (cross-compiled on the arm64 runner) and arm64, Windows x86_64.
+#   sdist:      the source distribution, checked by twine.
+#   smoke:      each wheel that the runner can run natively is installed in a fresh venv (no checkout on the path) and
+#               the bindings' pytest suite runs against it. The aarch64 and macOS x86_64 wheels are not smoke-tested
+#               (no native runner used here); the release job waits for the wheels that are.
+#   dist-check: no data file in any distribution (the invented fixtures under tests/fixtures are allowed in the sdist
+#               only), and twine check on every file.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "ptmlink-py/**"
+      - "src/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/wheels.yml"
+  pull_request:
+    paths:
+      - "ptmlink-py/**"
+      - "src/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/wheels.yml"
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  wheels:
+    name: wheel ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x86_64, os: ubuntu-latest, target: x86_64, manylinux: "2_28" }
+          - { name: linux-aarch64, os: ubuntu-latest, target: aarch64, manylinux: "2_28" }
+          - { name: macos-x86_64, os: macos-latest, target: x86_64, manylinux: "off" }
+          - { name: macos-arm64, os: macos-latest, target: aarch64, manylinux: "off" }
+          - { name: windows-x86_64, os: windows-latest, target: x64, manylinux: "off" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with: { persist-credentials: false }
+      # PyO3/maturin-action: no pinned reference in ptmweave or ptmcurve, so the major tag is used (not a commit SHA).
+      # Pin it to a commit SHA when the owner chooses one. Native build for the runner's own target, cross otherwise.
+      - name: Build the wheel
+        uses: PyO3/maturin-action@v1
+        with:
+          target: ${{ matrix.target }}
+          manylinux: ${{ matrix.manylinux }}
+          args: --release --out dist --manifest-path ptmlink-py/Cargo.toml
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: wheels-${{ matrix.name }}
+          path: dist/
+          if-no-files-found: error
+
+  sdist:
+    name: sdist
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with: { persist-credentials: false }
+      - uses: PyO3/maturin-action@v1
+        with:
+          command: sdist
+          args: --manifest-path ptmlink-py/Cargo.toml --out dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: sdist
+          path: dist/
+          if-no-files-found: error
+
+  smoke:
+    name: smoke ${{ matrix.name }} py${{ matrix.python }}
+    needs: wheels
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x86_64, os: ubuntu-latest, artifact: wheels-linux-x86_64, python: "3.11" }
+          - { name: linux-x86_64, os: ubuntu-latest, artifact: wheels-linux-x86_64, python: "3.14" }
+          - { name: macos-arm64, os: macos-latest, artifact: wheels-macos-arm64, python: "3.11" }
+          - { name: macos-arm64, os: macos-latest, artifact: wheels-macos-arm64, python: "3.14" }
+          - { name: windows-x86_64, os: windows-latest, artifact: wheels-windows-x86_64, python: "3.11" }
+          - { name: windows-x86_64, os: windows-latest, artifact: wheels-windows-x86_64, python: "3.14" }
+    steps:
+      # The checkout supplies the tests (ptmlink-py/tests) and the invented fixtures; the package under test is the
+      # installed wheel, checked below.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with: { enable-cache: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: ${{ matrix.artifact }}
+          path: dist/
+      - name: Fresh environment with the wheel and the test dependencies
+        shell: bash
+        run: |
+          uv venv --python ${{ matrix.python }} "$RUNNER_TEMP/smoke"
+          # uv does not add the .exe suffix to an interpreter path itself, so name it on Windows.
+          if [ "$RUNNER_OS" = "Windows" ]; then bin="$RUNNER_TEMP/smoke/Scripts"; py="$bin/python.exe"; else bin="$RUNNER_TEMP/smoke/bin"; py="$bin/python"; fi
+          echo "$bin" >> "$GITHUB_PATH"
+          uv pip install --python "$py" dist/*.whl "pytest>=8" "pandas>=2" "pyarrow>=14" "numpy>=2"
+      - name: The import comes from the installed wheel, not the checkout
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          python -c "import ptmlink, sys; print(ptmlink.__version__, ptmlink.__file__); assert 'site-packages' in ptmlink.__file__, ptmlink.__file__"
+      - name: pytest against the installed wheel
+        shell: bash
+        run: python -m pytest -q ptmlink-py/tests
+
+  dist-check:
+    name: distributions
+    needs: [wheels, sdist]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: "{wheels-*,sdist}"
+          merge-multiple: true
+          path: dist/
+      - name: No data files in the wheels (no fixtures either)
+        run: |
+          ! (for f in dist/*.whl; do unzip -l "$f"; done) | grep -Ei '\.(parquet|tsv|gz|zip|cyjs)$|tests/fixtures'
+      - name: No data files in the sdist outside tests/fixtures (invented, see tests/fixtures/README.md)
+        run: |
+          ! tar -tzf dist/*.tar.gz | grep -Ei '\.(parquet|tsv|gz|zip|cyjs)$' | grep -v '^ptmlink-[^/]*/tests/fixtures/'
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+        with: { enable-cache: false }
+      - name: twine check
+        run: uvx twine check dist/*

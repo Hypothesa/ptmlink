@@ -1,0 +1,115 @@
+[package]
+name = "ptmlink"
+version = "0.1.0"
+edition = "2024"
+# Lowest version that edition 2024 allows (1.85); see CONTRIBUTING.md.
+rust-version = "1.85"
+license = "BSD-3-Clause"
+authors = ["Abhinav Mishra"]
+description = "Link PTM sites to enzymes: Kinase Library motif scores, percentiles and ranks from sequence only (v0.1)"
+repository = "https://github.com/bibymaths/ptmlink"
+readme = "README.md"
+keywords = ["proteomics", "ptm", "kinase", "phosphoproteomics", "motif"]
+categories = ["science", "command-line-utilities"]
+# The crate holds code, the schemas, the documentation the code reads and the invented fixtures. Development and
+# release material stays in the repository (tools/check_package.py checks the list that `cargo package` prints).
+exclude = [
+    "/.cache/",
+    "/.github/",
+    "/.superpowers/",
+    "/.venv/",
+    "/.zenodo.json",
+    "/.gitattributes",
+    "/.gitignore",
+    "/benchmarks/",
+    "/CLAUDE.md",
+    "/cliff.toml",
+    "/docs/",
+    "/ptmlink-py/",
+    "/pyproject.toml",
+    "/RELEASING.md",
+    "/release-notes/",
+    "/site/",
+    "/target/",
+    "/tools/",
+    "/uv.lock",
+    "/zensical.toml",
+]
+
+[workspace]
+members = [".", "ptmlink-py"]
+default-members = [".", "ptmlink-py"]
+
+[features]
+default = ["parquet"]
+# Command-line binary `ptmlink`.
+cli = ["fetch", "parquet", "dep:indicatif", "dep:clap", "dep:tracing", "dep:tracing-subscriber"]
+# Download the Kinase Library sdist from PyPI (blocking HTTPS client, rustls). The only code that uses the network is
+# `src/fetch.rs`. Off in a bare library build (`default-features = false`); the CLI and the Python bindings enable it.
+fetch = ["dep:ureq", "dep:rustls", "dep:flate2", "dep:tar", "dep:serde_json"]
+# Read and write .parquet files, and the result bundle writer `ptmlink::io` (links, edges).
+parquet = ["dep:parquet", "dep:arrow-array", "dep:arrow-schema", "dep:serde_json"]
+
+[[bin]]
+name = "ptmlink"
+path = "src/bin/ptmlink/main.rs"
+required-features = ["cli"]
+
+[[example]]
+name = "write_fixture_bundle"
+required-features = ["parquet"]
+
+[[test]]
+name = "bundle"
+required-features = ["parquet"]
+
+[[test]]
+name = "check"
+required-features = ["parquet"]
+
+[[test]]
+name = "pipeline"
+required-features = ["parquet"]
+
+[[test]]
+name = "cli"
+required-features = ["cli"]
+
+[[bench]]
+name = "score"
+harness = false
+
+[dependencies]
+thiserror = "2.0.21"
+parquet = { version = "59.3.3", default-features = false, features = ["arrow", "snap"], optional = true }
+arrow-array = { version = "59.3.3", optional = true }
+arrow-schema = { version = "59.3.3", optional = true }
+sha2 = "0.11.0"
+crc32fast = "1.5.6"
+ureq = { version = "3.6.0", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"], optional = true }
+# The `ring` crypto provider: no aws-lc-sys, so no cmake or C toolchain beyond what ring itself needs.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
+flate2 = { version = "1.1.11", optional = true }
+tar = { version = "0.4.47", optional = true }
+serde_json = { version = "1.0.157", optional = true }
+# Progress bars for the `cli` renderers (`ptmlink::render`); default features off (no unicode-width, no wasm).
+indicatif = { version = "0.18.6", default-features = false, optional = true }
+rayon = "1.12.0"
+# Command line (`cli` feature only).
+clap = { version = "4.6.10", features = ["derive", "wrap_help"], optional = true }
+tracing = { version = "0.1.45", optional = true }
+tracing-subscriber = { version = "0.3.24", default-features = false, features = ["env-filter", "fmt", "ansi"], optional = true }
+
+[dev-dependencies]
+tempfile = "3.27.0"
+proptest = "1.11"
+criterion = "0.5.1"
+# Cross-checks `ptmlink::io::check_bundle`'s manifest validator against the JSON Schema in tests. Not a normal
+# dependency: its licence tree needs MIT-0, which deny.toml does not allow.
+jsonschema = { version = "0.67.0", default-features = false }
+assert_cmd = "2.2.2"
+predicates = "3.1.4"
+
+[profile.release]
+codegen-units = 1
+lto = "thin"

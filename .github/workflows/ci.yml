@@ -1,0 +1,242 @@
+name: CI
+
+# Heavy jobs. Runs for a release tag (always: path filters do not apply to tags), for pushes and pull requests that
+# change what is built, tested or packaged (the parity job needs src/**, tests/parity.rs, tools/parity/**, Cargo.*:
+# all in the list below), by hand, and as a reusable workflow (workflow_call: release.yml and publish.yml call it,
+# so a release cannot publish before these jobs pass on the tag). The cheap checks that must never be skipped
+# (no Kinase Library data in git, release consistency, tools tests, docs build) are in checks.yml, which has no path filter.
+on:
+  push:
+    branches: [main]
+    tags: ["v*.*.*"]
+    paths:
+      - "src/**"
+      - "tests/**"
+      - "ptmlink-py/**"
+      - "schema/**"
+      - "tools/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".cargo/**"
+      - "deny.toml"
+      - "README.md"              # packaged; checked by the package job
+      - ".github/workflows/ci.yml"
+  pull_request:
+    paths:
+      - "src/**"
+      - "tests/**"
+      - "ptmlink-py/**"
+      - "schema/**"
+      - "tools/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".cargo/**"
+      - "deny.toml"
+      - "README.md"              # packaged; checked by the package job
+      - ".github/workflows/ci.yml"
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# Cargo.toml lists ptmlink-py in default-members, so cargo clippy, test, doc and
+# build at the root cover both packages. The bindings crate sets doc = false
+# because it shares the lib name `ptmlink` with the core crate. `cargo test`
+# links the PyO3 abi3 test binary without extra setup (checked locally).
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+jobs:
+  # The MSRV is read from Cargo.toml so that the declared rust-version is the
+  # only place it is written down.
+  msrv-version:
+    runs-on: ubuntu-latest
+    outputs:
+      rust-version: ${{ steps.read.outputs.rust-version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - id: read
+        run: |
+          v=$(sed -n 's/^rust-version *= *"\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          test -n "$v" || { echo "rust-version missing from Cargo.toml"; exit 1; }
+          echo "rust-version=$v" >> "$GITHUB_OUTPUT"
+
+  fmt:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - run: cargo fmt --all -- --check
+
+  clippy:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        features: ["--no-default-features", "", "--all-features"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: clippy${{ matrix.features }}
+      - run: cargo clippy --locked --all-targets ${{ matrix.features }} -- -D warnings
+
+  test:
+    name: test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: all features
+        run: cargo test --locked --all-features --no-fail-fast
+      - name: default features
+        run: cargo test --locked --no-fail-fast
+      # Compile only: the benchmark itself takes minutes and is run by hand (benchmarks/reports/SPEED.md).
+      - name: benches compile
+        run: cargo bench --locked --no-run
+
+  docs:
+    runs-on: ubuntu-latest
+    env:
+      RUSTDOCFLAGS: -D warnings
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo doc --locked --no-deps --all-features
+      - run: cargo doc --locked --no-deps
+
+  msrv:
+    needs: msrv-version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ needs.msrv-version.outputs.rust-version }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: msrv
+      - run: cargo check --locked -p ptmlink --all-targets --all-features
+      - run: cargo check --locked -p ptmlink --lib --no-default-features
+
+  deny:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          arguments: --workspace
+          command: check advisories bans licenses sources
+
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: package contents (no development files, no Kinase Library data; tools/check_package.py)
+        run: cargo package --locked --list -p ptmlink | python3 tools/check_package.py -
+      # Builds the packaged crate (cargo's own verification), then runs its tests from the unpacked copy: the tests
+      # that read fixtures must pass from what crates.io will hold, not only from the repository.
+      - name: packaged crate builds and its tests pass
+        run: |
+          cargo package --locked -p ptmlink
+          cargo test --locked --all-features --no-fail-fast --manifest-path target/package/ptmlink-0.1.0/Cargo.toml
+      # --dry-run only: this workflow never publishes.
+      - run: cargo publish --locked --dry-run -p ptmlink
+
+  python:
+    # Bindings in ptmlink-py (PyO3, abi3-py311). Runs on 3.11 (the floor the
+    # abi3 wheel targets) and 3.14 (the newest supported).
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.14"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: python-${{ matrix.python }}
+      - name: maturin develop and pytest
+        # The test extra (pyproject.toml: pytest, pandas, pyarrow, numpy) is installed with the package.
+        # Pytest runs from the repository root; an empty or missing test directory fails the job.
+        working-directory: ptmlink-py
+        run: |
+          python -m venv "$RUNNER_TEMP/venv"
+          . "$RUNNER_TEMP/venv/bin/activate"
+          pip install "maturin>=1.7,<2"
+          maturin develop --extras test
+          cd ..
+          pytest -q ptmlink-py/tests
+
+  # The v0.1 gate (spec section 9): ptmlink against kinase-library==1.8.0, batch route (PhosphoProteomics, as
+  # ptmweave calls it), for 4 000 windows and every matrix: the same dropped windows, exact equality of the scores
+  # (except half-way cells, where the package's own value depends on its BLAS noise and both values must be a rounded
+  # neighbour), of the percentiles of its scores and of the ranks. A mismatch fails the job; nothing is widened. The
+  # reference files hold Kinase Library derived values and live only in the runner's temp directory (never
+  # uploaded as an artifact, never committed). Timings are reported in the job summary, not gated.
+  parity:
+    runs-on: ubuntu-latest
+    env:
+      PTMLINK_PARITY_REQUIRE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@v6
+        with:
+          # 3.12: kinase-library 1.8.0 pins matplotlib 3.8.4, which has no Python 3.13 wheel
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install the package (CC BY-NC-SA 3.0 data, installed on the runner only)
+        run: python -m pip install "kinase-library==1.8.0"
+      - name: Reference scores from the package
+        run: |
+          echo "PTMLINK_PARITY_DIR=$RUNNER_TEMP/parity" >> "$GITHUB_ENV"
+          export PTMLINK_PARITY_DIR="$RUNNER_TEMP/parity"
+          python tools/parity/make_reference.py
+          echo "PTMLINK_KL_DIR=$(python -c 'import kinase_library, pathlib; print(pathlib.Path(kinase_library.__file__).parent / "databases")')" >> "$GITHUB_ENV"
+      - name: Parity test
+        shell: bash  # explicit shell: pipefail, so a failing test is not hidden by tee
+        run: cargo test --locked --release --test parity -- --include-ignored --nocapture | tee "$RUNNER_TEMP/parity.log"
+      - name: Summary (timing is reported, not gated)
+        if: always()
+        run: |
+          {
+            echo "### Parity against kinase-library 1.8.0"
+            echo
+            echo '```'
+            grep -E "PARITY (LINKS )?RESULT" "$RUNNER_TEMP/parity.log" || echo "no parity result line (the test did not finish)"
+            echo '```'
+            echo
+            echo "Informational, not asserted (half-way cells, end-to-end agreement, the package's stored reference file):"
+            echo '```'
+            grep -E "HALF-WAY|END TO END|STORED REFERENCE" "$RUNNER_TEMP/parity.log" || true
+            echo '```'
+            echo
+            echo "Package timing (same windows, batch route; from meta.json):"
+            echo '```'
+            python -c 'import json, os; m = json.load(open(os.environ["PTMLINK_PARITY_DIR"] + "/meta.json")); print(json.dumps(m["timing_seconds"], indent=2))' || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

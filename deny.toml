@@ -17,18 +17,25 @@ allow = [
     "Apache-2.0 WITH LLVM-exception",
     "BSD-2-Clause",
     "BSD-3-Clause",
-    "BSL-1.0",
     "Unicode-3.0",
     "Unlicense",
     "Zlib",
     "0BSD",
     "CC0-1.0",
+    # Added with the `fetch` feature (ureq + rustls with the `ring` provider): ISC (untrusted, ring family),
+    # CDLA-Permissive-2.0 (webpki-roots: the CA certificate list, data only). Both permissive. MIT-0 was needed
+    # only by the aws-lc provider and was removed with it.
+    "ISC",
+    "CDLA-Permissive-2.0",
 ]
 confidence-threshold = 0.9
 
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
+# ptmlink-py (publish = false) depends on the core crate by path alone; the core crate, which is published, has
+# no path dependencies, so cargo publish is unaffected. Wildcard versions from the registry stay denied.
+allow-wildcard-paths = true
 
 [sources]
 unknown-registry = "deny"

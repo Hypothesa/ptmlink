@@ -1,0 +1,29 @@
+[build-system]
+requires = ["maturin>=1.7,<2"]
+build-backend = "maturin"
+
+[project]
+name = "ptmlink"
+requires-python = ">=3.11"
+dependencies = ["pyarrow>=14"]
+classifiers = [
+    "Programming Language :: Rust",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: Implementation :: CPython",
+    "Typing :: Typed",
+]
+license = { text = "BSD-3-Clause" }
+authors = [{ name = "Abhinav Mishra" }]
+description = "Link PTM sites to enzymes: Kinase Library motif scores, percentiles and ranks from sequence only (v0.1)"
+readme = "../README.md"
+dynamic = ["version"]
+
+[project.optional-dependencies]
+pandas = ["pandas>=2"]
+# The test suite (ptmlink-py/tests): pytest, the DataFrame and table inputs, numpy for the seeded windows.
+test = ["pytest>=8", "pandas>=2", "pyarrow>=14", "numpy>=2"]
+
+[tool.maturin]
+module-name = "ptmlink._ptmlink"
+python-source = "python"
+features = ["pyo3/extension-module"]

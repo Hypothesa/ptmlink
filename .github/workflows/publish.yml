@@ -1,0 +1,58 @@
+name: publish to crates.io
+
+# Runs when a GitHub release is published. The release's tag must be v<version> with <version> the one in Cargo.toml;
+# the crate is published only after the tests of that tag pass. Nothing here runs until the owner publishes a release.
+#   tag:      the tag is v<version> of Cargo.toml (the same check as release.yml).
+#   metadata: tools/check_release.py --strict-release passes on the tag (CITATION.cff, .zenodo.json, CHANGELOG).
+#   gate:     ci.yml and checks.yml are run again as reusable workflows on the tag (fmt, clippy, tests on three systems,
+#             docs, MSRV, deny, package, Python, the parity gate against kinase-library 1.8.0, public-safe, tools, docs
+#             site). The publish job `needs` both, so a red parity gate or any other failure on the tag stops it.
+#   tests:    cargo test --locked --release --all-features.
+#   publish:  cargo publish --locked -p ptmlink, with the CARGO_REGISTRY_TOKEN repository secret. The workspace also has
+#             ptmlink-py (publish = false), so -p is required.
+# OWNER SETUP, once: add the repository secret CARGO_REGISTRY_TOKEN (a crates.io API token with publish rights for the
+# crate ptmlink). RELEASING.md repeats this.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  ci:
+    name: ci on the tag
+    uses: ./.github/workflows/ci.yml
+
+  checks:
+    name: checks on the tag
+    uses: ./.github/workflows/checks.yml
+
+  publish:
+    needs: [ci, checks]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.release.tag_name }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: The tag is v<version> of Cargo.toml
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
+          echo "tag $TAG, Cargo.toml $version"
+          test "$TAG" = "v$version"
+      - name: Release metadata agrees (strict)
+        run: python3 tools/check_release.py --strict-release
+      - name: Tests on the tag
+        run: cargo test --locked --release --all-features
+      - name: Publish ptmlink to crates.io
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: cargo publish --locked -p ptmlink

@@ -1,0 +1,7 @@
+id,kind,uniprot,gene,residue,position,ptm,in_input
+Q0SEQ1,protein,Q0SEQ1,FAKE1,,,,true
+Q0SEQ1-T-3-phospho,site,Q0SEQ1,FAKE1,T,3,phospho,true
+Q0SEQ1-S-13-phospho,site,Q0SEQ1,FAKE1,S,13,phospho,false
+Q0SEQ1-K-8-acetyl,site,Q0SEQ1,FAKE1,K,8,acetyl,true
+Q0SEQ2,protein,Q0SEQ2,FAKE2,,,,true
+Q0SEQ2-S-16-phospho,site,Q0SEQ2,FAKE2,S,16,phospho,true
