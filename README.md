@@ -9,7 +9,7 @@
 [![licence: BSD-3-Clause](https://img.shields.io/badge/licence-BSD--3--Clause-1f2a44)](https://github.com/bibymaths/ptmlink/blob/main/LICENSE)
 
 <!-- --8<-- [start:body] -->
-Fast, calibrated enzyme–site predictions for PTM networks.
+Kinase Library motif scores, percentiles and ranks for PTM sites, from sequence only (0.1; the rest is the 0.2 roadmap below).
 
 ptmlink links each post-translational modification site to the enzymes likely to modify it. **Version 0.1 scores
 each phospho-Ser/Thr/Tyr site against the Kinase Library's measured specificity matrices** (311 Ser/Thr and 93

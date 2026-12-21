@@ -14,7 +14,7 @@ classifiers = [
 ]
 license = { text = "BSD-3-Clause" }
 authors = [{ name = "Abhinav Mishra" }]
-description = "Link each PTM site to the enzymes likely to modify it"
+description = "Link PTM sites to enzymes: Kinase Library motif scores, percentiles and ranks from sequence only (v0.1)"
 readme = "../README.md"
 dynamic = ["version"]
 

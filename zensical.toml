@@ -1,7 +1,7 @@
 # Documentation site. Sources: docs/ ; build: uv run --only-group docs zensical build --strict ; output: site/ (gitignored)
 [project]
 site_name = "ptmlink"
-site_description = "Links each PTM site to the enzymes likely to modify it, from Kinase Library motif scores, with network context and a calibrated probability."
+site_description = "Links each PTM site to the enzymes likely to modify it, from Kinase Library motif scores, percentiles and ranks (v0.1, sequence only; network context and a calibrated probability are planned for v0.2)."
 site_author = "Abhinav Mishra"
 site_url = "https://bibymaths.github.io/ptmlink/"
 repo_url = "https://github.com/bibymaths/ptmlink"

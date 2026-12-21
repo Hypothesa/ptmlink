@@ -1,6 +1,6 @@
 {
-  "title": "ptmlink: fast, calibrated enzyme-site predictions for PTM networks",
-  "description": "ptmlink links each post-translational modification site to the enzymes likely to modify it: Kinase Library motif scores, network context and calibrated probabilities. Rust core, command line and Python bindings. Contains no third-party data.",
+  "title": "ptmlink: Kinase Library motif scores, percentiles and ranks for PTM sites",
+  "description": "ptmlink links each post-translational modification site to the enzymes likely to modify it: Kinase Library motif scores, percentiles and ranks, computed from sequence only (version 0.1; network context, an expression gate and calibrated probabilities are planned for 0.2). Rust core, command line and Python bindings. Contains no third-party data.",
   "upload_type": "software",
   "version": "0.1.0",
   "language": "eng",
