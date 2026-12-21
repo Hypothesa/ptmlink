@@ -9,7 +9,7 @@
 //! several operations.
 //!
 //! The library never draws anything. Rendering (bars, JSON lines, quiet) is the caller's choice; the optional
-//! `cli` feature provides the terminal and JSON renderers in [`crate::render`].
+//! `cli` feature provides the terminal and JSON renderers in `crate::render`.
 //!
 //! Stage names are the names of the per-stage timings in the manifest (`encode`, `score`, `percentile_rank`,
 //! `select`, `write`) and `read`, so a progress line and a manifest timing can be matched by name.
