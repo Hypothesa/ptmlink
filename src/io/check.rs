@@ -23,13 +23,30 @@
 //!   `edges.written + sum(edges.not_written) = links.written`, `inputs.sites.rows = counts.sites.read`.
 //! * licence: when the bundle holds scores (links rows > 0), the licence summary lists CC BY-NC-SA 3.0, a note
 //!   mentions it, and `non_commercial` is true.
+//! * content, from the bundle's own data (a bundle edited and then re-hashed fails here): every edge row has the
+//!   constants the writer writes (`edge_type`, `sign` +1, `evidence_class`, `source_db`, licence, `reference`,
+//!   `db_version` equal to the manifest's library version, a canonical `target_id`), and the edges are exactly the
+//!   links that have an enzyme accession and a site id, in the same order, with `score` equal to the percentile;
+//!   every links row has a percentile in 0 to 100 (above `min_percentile`), a `kin_type` that fits the residue of its
+//!   site and is one per matrix, ranks that follow the values within a site, at most `top_k` rows per site, no more
+//!   decimals than the parity mode, and an `input_row` of `sites.csv` whose `site_id` it repeats; `links.csv` equals
+//!   `links.parquet` cell by cell; the `links` column of `sites.csv` equals the rows of `links.parquet` per site and
+//!   `counts.sites.zero_links` + `encode_failed` equals the used sites without a link; the manifest's citations,
+//!   licence notes, scoring-mode text, matrix counts and licence list are what the writer writes for the recorded
+//!   options.
 //! * a file in the folder that is not one of the five bundle files is a warning.
+//!
+//! What this cannot do: the manifest is not signed, so a person who edits files **and** every number that describes
+//! them consistently (and the input hashes, which need the inputs) produces a bundle that passes. `check` proves that
+//! a bundle is intact and internally consistent, not who wrote it.
 //!
 //! The checks that need the manifest's values are skipped, with the schema error as the reason, when those values
 //! are missing or of the wrong type.
 
+use super::content::{EdgesAcc, Facts, Issues, LinksAcc, SiteRow, manifest_constants, site_rows};
 use super::tables::SITES_COLUMNS;
 use super::{KL_LICENCE, MANIFEST_FORMAT};
+use arrow_array::RecordBatch;
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -91,7 +108,8 @@ pub struct CheckReport {
 /// Codes: `bundle.missing`, `bundle.unreadable`, `bundle.extra_file` (warning), `manifest.missing`,
 /// `manifest.unreadable`, `manifest.schema`, `file.missing`, `file.unreadable`, `file.bytes`, `file.sha256`,
 /// `outputs.incomplete`, `parquet.unreadable`, `parquet.columns`, `sites.unreadable`, `sites.columns`, `counts.rows`,
-/// `counts.identity`, `licence.kinase_library`.
+/// `counts.identity`, `licence.kinase_library`, `manifest.constants`, `links.values`, `links.sites`, `links.order`,
+/// `links.csv`, `edges.values`, `edges.derivation`, `sites.links`, `sites.rows`.
 pub fn check_bundle(dir: &Path) -> CheckReport {
     let mut c = Checks::default();
     c.run(dir);
@@ -150,9 +168,26 @@ impl Checks {
             None => return,
         };
         let declared = self.check_outputs(dir, &manifest, &names);
-        let links = self.check_table(dir, "links.parquet", LINKS_SCHEMA, &declared);
-        let edges = self.check_table(dir, "edges.parquet", EDGES_SCHEMA, &declared);
+        let facts = Facts::from_manifest(&manifest);
         let sites = self.check_sites(dir, &declared);
+        let mut content = Issues::default();
+        let site_info: Option<Vec<SiteRow>> =
+            sites.as_ref().map(|s| site_rows(&s.rows, &mut content));
+        let csv_rows = self.read_links_csv(dir, &declared);
+        // The rows of both tables are visited while they are decoded; the content checks need sites.csv, so they
+        // are skipped when it cannot be read (reported already).
+        let mut links_acc = site_info
+            .as_deref()
+            .map(|s| LinksAcc::new(s, facts.clone(), csv_rows.as_deref()));
+        let mut edges_acc = EdgesAcc::new(facts.clone());
+        let links = self.check_table(dir, "links.parquet", LINKS_SCHEMA, &declared, &mut |b| {
+            if let Some(a) = links_acc.as_mut() {
+                a.batch(b);
+            }
+        });
+        let edges = self.check_table(dir, "edges.parquet", EDGES_SCHEMA, &declared, &mut |b| {
+            edges_acc.batch(b);
+        });
         self.check_identities(&manifest);
         if let Some(rows) = links.as_ref().map(|t| t.rows) {
             if let Some(w) = count(&manifest, "counts.links.written") {
@@ -193,6 +228,161 @@ impl Checks {
             self.check_site_rows(s, &manifest);
         }
         self.check_licence(&manifest, links.as_ref().map(|t| t.rows));
+        let has_scores = links.as_ref().is_some_and(|t| t.rows > 0)
+            || count(&manifest, "counts.links.written").is_some_and(|n| n > 0);
+        for msg in manifest_constants(&manifest, has_scores) {
+            self.error("manifest.constants", msg);
+        }
+        // Row content: what the rows of the tables must satisfy, from the bundle's own data.
+        let edge_digest = edges.as_ref().map(|_| edges_acc.finish());
+        content
+            .into_findings()
+            .into_iter()
+            .for_each(|f| self.findings.push(f));
+        edges_acc
+            .issues
+            .into_findings()
+            .into_iter()
+            .for_each(|f| self.findings.push(f));
+        if let (Some(mut acc), Some(t), Some(site_info)) =
+            (links_acc, links.as_ref(), site_info.as_ref())
+        {
+            let link_digest = acc.finish();
+            if let Some(csv) = csv_rows.as_ref() {
+                if csv.len() as u64 != t.rows {
+                    self.error(
+                        "links.csv",
+                        format!(
+                            "links.csv has {} rows, links.parquet has {}",
+                            csv.len(),
+                            t.rows
+                        ),
+                    );
+                }
+            }
+            self.check_links_vs_sites(&acc, site_info, &manifest);
+            if let (Some(d), Some(e)) = (edge_digest, edges.as_ref()) {
+                if acc.edgeable != e.rows {
+                    self.error(
+                        "edges.derivation",
+                        format!(
+                            "edges.parquet has {} rows, the links that have an enzyme and a site id give {}",
+                            e.rows, acc.edgeable
+                        ),
+                    );
+                } else if d != link_digest {
+                    self.error(
+                        "edges.derivation",
+                        "the rows of edges.parquet are not the links' (enzyme accession, site id, percentile) in the same order",
+                    );
+                }
+            }
+            for f in acc.issues.into_findings() {
+                self.findings.push(f);
+            }
+        }
+    }
+
+    /// `links.csv` rows (without the header), when the file is listed and parses.
+    fn read_links_csv(
+        &mut self,
+        dir: &Path,
+        declared: &BTreeMap<String, u64>,
+    ) -> Option<Vec<Vec<String>>> {
+        let p = dir.join("links.csv");
+        if !p.is_file() {
+            return None;
+        }
+        let text = match std::fs::read(&p).map(String::from_utf8) {
+            Ok(Ok(t)) => t,
+            _ => {
+                self.error("links.csv", "links.csv cannot be read as UTF-8 text");
+                return None;
+            }
+        };
+        let records = match parse_csv(&text) {
+            Ok(r) => r,
+            Err(e) => {
+                self.error("links.csv", format!("links.csv: {e}"));
+                return None;
+            }
+        };
+        let (header, rows) = records.split_first()?;
+        let want: Vec<&str> = super::LINKS_COLUMNS.to_vec();
+        if header.iter().map(String::as_str).collect::<Vec<_>>() != want
+            || rows.iter().any(|r| r.len() != want.len())
+        {
+            self.error(
+                "links.csv",
+                "links.csv does not have the columns of links.parquet",
+            );
+            return None;
+        }
+        if let Some(d) = declared.get("links.csv") {
+            if *d != rows.len() as u64 {
+                self.error(
+                    "counts.rows",
+                    format!(
+                        "links.csv has {} rows, the manifest's outputs say {d}",
+                        rows.len()
+                    ),
+                );
+            }
+        }
+        Some(rows.to_vec())
+    }
+
+    /// Links per site against `sites.csv`, zero-link and matrix counts against the manifest.
+    fn check_links_vs_sites(&mut self, acc: &LinksAcc<'_>, sites: &[SiteRow], m: &Value) {
+        let mut issues = Issues::default();
+        for (i, (s, n)) in sites.iter().zip(&acc.per_site).enumerate() {
+            if s.links.is_some_and(|l| l != *n) {
+                issues.add("sites.links", "links", || {
+                    format!(
+                        "sites.csv says input_row {} has {} links, links.parquet has {n}",
+                        i + 1,
+                        s.links.unwrap_or(0)
+                    )
+                });
+            }
+        }
+        let used_without_links = sites
+            .iter()
+            .zip(&acc.per_site)
+            .filter(|(s, n)| s.used && **n == 0)
+            .count() as u64;
+        if let (Some(z), Some(e)) = (
+            count(m, "counts.sites.zero_links"),
+            count(m, "counts.sites.encode_failed"),
+        ) {
+            if z + e != used_without_links {
+                issues.add("counts.rows", "zero_links", || {
+                    format!(
+                        "{used_without_links} used sites have no link, counts.sites.zero_links ({z}) + encode_failed ({e}) says {}",
+                        z + e
+                    )
+                });
+            }
+        }
+        for (kind, names) in &acc.matrices {
+            if let Some(scored) = count(m, &format!("counts.matrices.{kind}.scored")) {
+                if names.len() as u64 > scored {
+                    issues.add("counts.rows", "matrices", || {
+                        format!(
+                            "links.parquet has {} {kind} matrices, counts.matrices.{kind}.scored is {scored}",
+                            names.len()
+                        )
+                    });
+                }
+            } else {
+                issues.add("counts.rows", "matrices", || {
+                    format!("links.parquet has {kind} links, but counts.matrices has no {kind}")
+                });
+            }
+        }
+        for f in issues.into_findings() {
+            self.findings.push(f);
+        }
     }
 
     /// Read and validate `manifest.json`. `None` when it cannot be read or parsed (nothing else can be checked).
@@ -291,6 +481,7 @@ impl Checks {
         file: &str,
         schema_text: &str,
         declared: &BTreeMap<String, u64>,
+        visit: &mut dyn FnMut(&RecordBatch),
     ) -> Option<Table> {
         let p = dir.join(file);
         if !p.is_file() {
@@ -298,7 +489,7 @@ impl Checks {
             return None;
         }
         let schema: Value = serde_json::from_str(schema_text).unwrap_or(Value::Null);
-        let read = guarded(|| read_parquet(&p));
+        let read = guarded(|| read_parquet(&p, visit));
         let table = match read {
             Ok(Ok(t)) => t,
             Ok(Err(e)) | Err(e) => {
@@ -612,7 +803,7 @@ struct Sites {
     rows: Vec<Vec<String>>,
 }
 
-fn read_parquet(path: &Path) -> Result<Table, String> {
+fn read_parquet(path: &Path, visit: &mut dyn FnMut(&RecordBatch)) -> Result<Table, String> {
     let f = File::open(path).map_err(|e| e.to_string())?;
     let b = ParquetRecordBatchReaderBuilder::try_new(f).map_err(|e| e.to_string())?;
     let columns: Vec<(String, String, bool)> = b
@@ -627,6 +818,7 @@ fn read_parquet(path: &Path) -> Result<Table, String> {
     let mut nulls: BTreeMap<String, u64> = BTreeMap::new();
     for batch in reader {
         let batch = batch.map_err(|e| e.to_string())?;
+        visit(&batch);
         rows += batch.num_rows() as u64;
         for (f, c) in batch.schema().fields().iter().zip(batch.columns()) {
             *nulls.entry(f.name().clone()).or_insert(0) += c.null_count() as u64;

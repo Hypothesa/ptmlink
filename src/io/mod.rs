@@ -43,6 +43,7 @@
 //! Python package); tests compare the written parquet files with them.
 
 pub mod check;
+mod content;
 mod csvw;
 pub mod manifest;
 mod tables;

@@ -71,6 +71,27 @@ pub const CITATIONS: [Citation; 2] = [
     },
 ];
 
+/// `licences.notes` of every manifest (`ptmlink check` compares the written notes with these).
+pub(crate) const LICENCE_NOTES: [&str; 2] = [
+    "links.parquet, links.csv, edges.parquet and sites.csv hold scores derived from the Kinase Library (CC BY-NC-SA 3.0: attribution, non-commercial use, share alike). Cite both papers in `citations`.",
+    "ptmlink's own code is BSD-3-Clause; the outputs are not covered by that licence.",
+];
+
+/// The `citations` array as written to the manifest.
+pub(crate) fn citations_value() -> Value {
+    Value::Array(
+        CITATIONS
+            .iter()
+            .map(|c| {
+                json!({
+                    "authors": c.authors, "title": c.title, "journal": c.journal, "year": c.year,
+                    "volume": c.volume, "pages": c.pages, "doi": c.doi,
+                })
+            })
+            .collect(),
+    )
+}
+
 /// `reference` of every edge: the DOIs in ptmweave's `doi:...;doi:...` form.
 pub(crate) fn edge_reference() -> String {
     CITATIONS
@@ -233,17 +254,11 @@ pub(crate) fn build(
             "licences": licences,
             "non_commercial": true,
             "no_redistribution": false,
-            "notes": [
-                "links.parquet, links.csv, edges.parquet and sites.csv hold scores derived from the Kinase Library (CC BY-NC-SA 3.0: attribution, non-commercial use, share alike). Cite both papers in `citations`.",
-                "ptmlink's own code is BSD-3-Clause; the outputs are not covered by that licence.",
-            ],
+            "notes": LICENCE_NOTES,
             "inputs": spec.input_licences.iter()
                 .map(|l| json!({"name": l.name, "licence": l.licence, "note": l.note}))
                 .collect::<Vec<_>>(),
         },
-        "citations": CITATIONS.iter().map(|c| json!({
-            "authors": c.authors, "title": c.title, "journal": c.journal, "year": c.year,
-            "volume": c.volume, "pages": c.pages, "doi": c.doi,
-        })).collect::<Vec<_>>(),
+        "citations": citations_value(),
     })
 }

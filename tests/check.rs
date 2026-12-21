@@ -428,3 +428,381 @@ fn the_manifest_shape_agrees_with_the_json_schema() {
     }
     assert!(v.is_valid(&good) && ptmlink::io::check::manifest_errors(&good).is_empty());
 }
+
+// ---- Content checks (phase 4+5 review I2): a bundle edited and then re-hashed must still fail. --------------------
+//
+// Each test changes one thing in a valid bundle, makes the manifest's bytes and sha256 match the edited file again
+// (`refresh_output`), and requires `check` to refuse it with the named code.
+
+use arrow_array::{ArrayRef, Float64Array, Int8Array, StringArray};
+
+/// Replace column `name` of every batch of a parquet file with `f(column)`, then re-hash the file in the manifest.
+fn edit_column(dir: &Path, file: &str, name: &str, f: impl Fn(&ArrayRef) -> ArrayRef) {
+    edit_batches(dir, file, |b| {
+        let schema = b.schema();
+        let i = schema.index_of(name).unwrap();
+        let mut cols = b.columns().to_vec();
+        cols[i] = f(&cols[i]);
+        RecordBatch::try_new(schema, cols).unwrap()
+    });
+}
+
+fn edit_batches(dir: &Path, file: &str, f: impl Fn(&RecordBatch) -> RecordBatch) {
+    let p = dir.join(file);
+    let reader = ParquetRecordBatchReaderBuilder::try_new(std::fs::File::open(&p).unwrap())
+        .unwrap()
+        .build()
+        .unwrap();
+    let batches: Vec<RecordBatch> = reader.map(Result::unwrap).collect();
+    let schema = batches[0].schema();
+    let mut w = ArrowWriter::try_new(std::fs::File::create(&p).unwrap(), schema, None).unwrap();
+    for b in &batches {
+        w.write(&f(b)).unwrap();
+    }
+    w.close().unwrap();
+    refresh_output(dir, file);
+}
+
+fn all_strings(value: &'static str) -> impl Fn(&ArrayRef) -> ArrayRef {
+    move |c| Arc::new(StringArray::from(vec![value; c.len()]))
+}
+
+/// Replace row `i` of a string column.
+fn set_string(i: usize, value: &'static str) -> impl Fn(&ArrayRef) -> ArrayRef {
+    move |c| {
+        let a = c.as_any().downcast_ref::<StringArray>().unwrap();
+        let v: Vec<Option<&str>> = (0..a.len())
+            .map(|k| {
+                if k == i {
+                    Some(value)
+                } else {
+                    (!a.is_null(k)).then(|| a.value(k))
+                }
+            })
+            .collect();
+        Arc::new(StringArray::from(v))
+    }
+}
+
+fn set_f64(i: usize, value: f64) -> impl Fn(&ArrayRef) -> ArrayRef {
+    move |c| {
+        let a = c.as_any().downcast_ref::<Float64Array>().unwrap();
+        let v: Vec<Option<f64>> = (0..a.len())
+            .map(|k| {
+                if k == i {
+                    Some(value)
+                } else {
+                    (!a.is_null(k)).then(|| a.value(k))
+                }
+            })
+            .collect();
+        Arc::new(Float64Array::from(v))
+    }
+}
+
+fn set_u32(i: usize, value: u32) -> impl Fn(&ArrayRef) -> ArrayRef {
+    move |c| {
+        let a = c.as_any().downcast_ref::<UInt32Array>().unwrap();
+        let v: Vec<Option<u32>> = (0..a.len())
+            .map(|k| {
+                if k == i {
+                    Some(value)
+                } else {
+                    (!a.is_null(k)).then(|| a.value(k))
+                }
+            })
+            .collect();
+        Arc::new(UInt32Array::from(v))
+    }
+}
+
+fn edit_text(dir: &Path, file: &str, f: impl Fn(&str) -> String) {
+    let p = dir.join(file);
+    let text = std::fs::read_to_string(&p).unwrap();
+    std::fs::write(&p, f(&text)).unwrap();
+    refresh_output(dir, file);
+}
+
+fn edit_manifest(dir: &Path, f: impl Fn(&mut Value)) {
+    let mut m = manifest_value(dir);
+    f(&mut m);
+    save_manifest(dir, &m);
+}
+
+/// A re-hashed bundle with one edit must fail with `code`.
+fn refuses(code: &str, edit: impl FnOnce(&Path)) {
+    let d = bundle();
+    edit(d.path());
+    assert_refused(&check_bundle(d.path()), code);
+}
+
+#[test]
+fn rehashed_edges_with_another_licence_fail() {
+    refuses("edges.values", |d| {
+        edit_column(d, "edges.parquet", "licence", all_strings("MIT"))
+    });
+}
+
+#[test]
+fn rehashed_edges_with_sign_minus_one_fail() {
+    refuses("edges.values", |d| {
+        edit_column(d, "edges.parquet", "sign", |c| {
+            Arc::new(Int8Array::from(vec![-1i8; c.len()]))
+        })
+    });
+}
+
+#[test]
+fn rehashed_edges_with_another_edge_type_fail() {
+    refuses("edges.values", |d| {
+        edit_column(d, "edges.parquet", "edge_type", all_strings("tf->gene"))
+    });
+}
+
+#[test]
+fn rehashed_edges_with_another_evidence_class_source_db_or_reference_fail() {
+    refuses("edges.values", |d| {
+        edit_column(d, "edges.parquet", "evidence_class", all_strings("curated"))
+    });
+    refuses("edges.values", |d| {
+        edit_column(d, "edges.parquet", "source_db", all_strings("other"))
+    });
+    refuses("edges.values", |d| {
+        edit_column(d, "edges.parquet", "reference", all_strings("doi:10.1/x"))
+    });
+}
+
+#[test]
+fn rehashed_edges_with_a_bad_target_id_fail() {
+    refuses("edges.values", |d| {
+        edit_column(d, "edges.parquet", "target_id", set_string(0, "bad id"))
+    });
+}
+
+#[test]
+fn rehashed_edges_with_a_db_version_the_manifest_does_not_have_fail() {
+    refuses("edges.values", |d| {
+        edit_column(d, "edges.parquet", "db_version", all_strings("9.9.9"))
+    });
+}
+
+#[test]
+fn rehashed_edges_with_a_changed_score_do_not_derive_from_the_links() {
+    refuses("edges.derivation", |d| {
+        edit_column(d, "edges.parquet", "score", set_f64(0, 0.0))
+    });
+}
+
+#[test]
+fn rehashed_edges_with_a_changed_enzyme_do_not_derive_from_the_links() {
+    refuses("edges.derivation", |d| {
+        edit_column(d, "edges.parquet", "source_id", set_string(0, "Q0OTHER"))
+    });
+}
+
+#[test]
+fn rehashed_edges_in_reverse_order_do_not_pair_with_the_links() {
+    refuses("edges.derivation", |d| {
+        edit_batches(d, "edges.parquet", |b| {
+            let cols: Vec<ArrayRef> = b
+                .columns()
+                .iter()
+                .map(|c| {
+                    let n = c.len();
+                    if let Some(a) = c.as_any().downcast_ref::<StringArray>() {
+                        let v: Vec<Option<&str>> = (0..n)
+                            .rev()
+                            .map(|k| (!a.is_null(k)).then(|| a.value(k)))
+                            .collect();
+                        Arc::new(StringArray::from(v)) as ArrayRef
+                    } else if let Some(a) = c.as_any().downcast_ref::<Float64Array>() {
+                        let v: Vec<Option<f64>> = (0..n)
+                            .rev()
+                            .map(|k| (!a.is_null(k)).then(|| a.value(k)))
+                            .collect();
+                        Arc::new(Float64Array::from(v)) as ArrayRef
+                    } else {
+                        let a = c.as_any().downcast_ref::<Int8Array>().unwrap();
+                        Arc::new(Int8Array::from(
+                            (0..n).rev().map(|k| a.value(k)).collect::<Vec<_>>(),
+                        )) as ArrayRef
+                    }
+                })
+                .collect();
+            RecordBatch::try_new(b.schema(), cols).unwrap()
+        })
+    });
+}
+
+#[test]
+fn rehashed_links_with_a_percentile_out_of_range_fail() {
+    refuses("links.values", |d| {
+        edit_column(d, "links.parquet", "percentile", set_f64(0, 999.0))
+    });
+}
+
+#[test]
+fn rehashed_links_with_more_decimals_than_the_parity_mode_fail() {
+    refuses("links.values", |d| {
+        edit_column(d, "links.parquet", "log2_score", set_f64(0, 1.234_567))
+    });
+}
+
+#[test]
+fn rehashed_links_with_a_kin_type_that_is_not_one_fail() {
+    refuses("links.values", |d| {
+        edit_column(d, "links.parquet", "kin_type", set_string(0, "x"))
+    });
+}
+
+#[test]
+fn rehashed_links_with_a_kin_type_that_does_not_fit_the_residue_fail() {
+    refuses("links.values", |d| {
+        edit_column(d, "links.parquet", "kin_type", set_string(0, "tyrosine"))
+    });
+}
+
+#[test]
+fn rehashed_links_with_ranks_that_contradict_the_scores_fail() {
+    // Rows 0 and 1 are the same site: the first has the better score and rank 1; give it the worse rank.
+    refuses("links.values", |d| {
+        edit_column(d, "links.parquet", "rank_score", set_u32(0, 3))
+    });
+    refuses("links.values", |d| {
+        edit_column(d, "links.parquet", "rank_percentile", set_u32(1, 1))
+    });
+}
+
+#[test]
+fn rehashed_links_with_an_input_row_beyond_sites_csv_fail() {
+    refuses("links.sites", |d| {
+        edit_column(d, "links.parquet", "input_row", set_u32(0, 999_999))
+    });
+}
+
+#[test]
+fn rehashed_links_whose_site_id_differs_from_sites_csv_fail() {
+    refuses("links.sites", |d| {
+        edit_column(
+            d,
+            "links.parquet",
+            "site_id",
+            set_string(0, "Q0SEQ1-S-9-phospho"),
+        )
+    });
+}
+
+#[test]
+fn rehashed_links_csv_with_other_content_fails() {
+    refuses("links.csv", |d| {
+        edit_text(d, "links.csv", |t| t.replacen("FAKA", "FAKX", 1))
+    });
+}
+
+#[test]
+fn rehashed_links_csv_with_a_row_removed_fails() {
+    refuses("counts.rows", |d| {
+        edit_text(d, "links.csv", |t| {
+            let mut lines: Vec<&str> = t.lines().collect();
+            lines.remove(1);
+            lines.join("\n") + "\n"
+        })
+    });
+}
+
+#[test]
+fn rehashed_sites_csv_with_a_changed_site_id_fails() {
+    refuses("links.sites", |d| {
+        edit_text(d, "sites.csv", |t| {
+            t.replacen("Q0SEQ1-T-3-phospho", "Q0SEQ1-T-4-phospho", 1)
+        })
+    });
+}
+
+#[test]
+fn rehashed_sites_csv_with_swapped_link_counts_fails() {
+    // Rows 1 and 2 have 3 and 2 links; swapping them keeps the sum.
+    refuses("sites.links", |d| {
+        edit_text(d, "sites.csv", |t| {
+            t.replacen("used,,,3\n1", "X", 0)
+                .lines()
+                .map(|l| {
+                    if l.starts_with("1,Q0SEQ1-T-3") {
+                        l.trim_end_matches('3').to_string() + "2"
+                    } else if l.starts_with("2,Q0SEQ1-Y-5") {
+                        l.trim_end_matches('2').to_string() + "3"
+                    } else {
+                        l.to_string()
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+                + "\n"
+        })
+    });
+}
+
+#[test]
+fn a_manifest_with_other_citations_fails() {
+    refuses("manifest.constants", |d| {
+        edit_manifest(d, |m| m["citations"][0]["doi"] = json!("10.1/other"))
+    });
+}
+
+#[test]
+fn a_manifest_with_another_scoring_mode_text_fails() {
+    refuses("manifest.constants", |d| {
+        edit_manifest(d, |m| m["options"]["scoring_mode"] = json!("x"))
+    });
+}
+
+#[test]
+fn a_manifest_whose_parity_flag_contradicts_its_scoring_mode_fails() {
+    refuses("manifest.constants", |d| {
+        edit_manifest(d, |m| m["options"]["parity"] = json!(false))
+    });
+}
+
+#[test]
+fn a_manifest_with_inconsistent_matrix_counts_fails() {
+    refuses("manifest.constants", |d| {
+        edit_manifest(d, |m| {
+            m["counts"]["matrices"]["ser_thr"]["total"] = json!(5)
+        })
+    });
+}
+
+#[test]
+fn a_manifest_with_a_wrong_zero_link_count_fails() {
+    refuses("counts.rows", |d| {
+        edit_manifest(d, |m| m["counts"]["sites"]["zero_links"] = json!(7))
+    });
+}
+
+#[test]
+fn a_manifest_with_a_placeholder_input_hash_fails() {
+    refuses("manifest.constants", |d| {
+        edit_manifest(d, |m| {
+            m["inputs"]["sites"]["sha256"] = json!("0".repeat(64))
+        })
+    });
+}
+
+#[test]
+fn a_manifest_with_a_version_that_is_not_one_fails() {
+    refuses("manifest.constants", |d| {
+        edit_manifest(d, |m| m["ptmlink"]["version"] = json!("9"))
+    });
+}
+
+#[test]
+fn a_manifest_with_reduced_licence_notes_or_no_redistribution_fails() {
+    refuses("manifest.constants", |d| {
+        edit_manifest(d, |m| {
+            m["licences"]["notes"] = json!([m["licences"]["notes"][0].clone()])
+        })
+    });
+    refuses("manifest.constants", |d| {
+        edit_manifest(d, |m| m["licences"]["no_redistribution"] = json!(true))
+    });
+}
