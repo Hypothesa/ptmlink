@@ -13,6 +13,7 @@ pub mod data;
 #[cfg(feature = "fetch")]
 pub mod fetch;
 pub mod ids;
+pub mod seq;
 
 /// Version of this crate, from `Cargo.toml`.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
