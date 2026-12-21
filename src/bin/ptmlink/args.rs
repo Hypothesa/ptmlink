@@ -197,11 +197,14 @@ pub fn parse_top_k(s: &str) -> Result<usize, String> {
     }
 }
 
-/// `--threads`: an integer of at least 1.
+/// The most `--threads` accepts: more would make the thread pool the problem (review M1).
+pub const MAX_THREADS: usize = 1024;
+
+/// `--threads`: an integer from 1 to [`MAX_THREADS`].
 pub fn parse_threads(s: &str) -> Result<usize, String> {
     match s.trim().parse::<usize>() {
-        Ok(k) if k >= 1 => Ok(k),
-        _ => Err(format!("'{s}' is not an integer of at least 1")),
+        Ok(k) if (1..=MAX_THREADS).contains(&k) => Ok(k),
+        _ => Err(format!("'{s}' is not an integer from 1 to {MAX_THREADS}")),
     }
 }
 
@@ -215,10 +218,11 @@ pub fn score_options(a: &ScoreArgs) -> ptmlink::score::Options {
     o
 }
 
-/// The log filter from the flags: errors only with `--quiet`, warnings by default, then info and debug.
+/// The log filter from the flags: warnings by default and with `--quiet`, then info and debug.
 pub fn log_level(quiet: bool, verbose: u8) -> &'static str {
     match (quiet, verbose) {
-        (true, _) => "error",
+        // --quiet removes the summary and the progress, not the warnings (licence, no scorable row, cache): review M2.
+        (true, _) => "warn",
         (false, 0) => "warn",
         (false, 1) => "info",
         (false, _) => "debug",
@@ -339,6 +343,7 @@ mod tests {
             ["--top-k=-3", ""],
             ["--top-k", "1.5"],
             ["--threads", "0"],
+            ["--threads", "100000"],
         ] {
             let mut args = vec!["score", "--sites", "s", "--out", "o"];
             args.extend(bad.into_iter().filter(|a| !a.is_empty()));
@@ -379,7 +384,7 @@ mod tests {
 
     #[test]
     fn log_levels() {
-        assert_eq!(log_level(true, 2), "error");
+        assert_eq!(log_level(true, 2), "warn");
         assert_eq!(log_level(false, 0), "warn");
         assert_eq!(log_level(false, 1), "info");
         assert_eq!(log_level(false, 3), "debug");

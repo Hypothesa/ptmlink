@@ -830,3 +830,22 @@ fn a_manifest_without_the_known_limits_or_with_them_changed_fails() {
         edit_manifest(d, |m| m["options"]["known_limits"] = json!(["none"]))
     });
 }
+
+#[test]
+fn a_folder_of_unrelated_files_gives_a_capped_list_of_warnings() {
+    let d = bundle();
+    for i in 0..40 {
+        std::fs::write(d.path().join(format!("extra{i:02}.txt")), "x").unwrap();
+    }
+    let r = check_bundle(d.path());
+    assert!(r.ok, "{:?}", r.findings);
+    let warnings = codes(&r, Severity::Warning);
+    assert_eq!(warnings.len(), 11, "ten files and one summary line");
+    assert!(
+        r.findings
+            .iter()
+            .any(|f| f.message.contains("and 30 more files")),
+        "{:?}",
+        r.findings
+    );
+}

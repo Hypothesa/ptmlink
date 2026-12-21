@@ -68,6 +68,8 @@ const BUNDLE_FILES: [&str; 5] = [
     "sites.csv",
     "manifest.json",
 ];
+/// How many unexpected files are named in warnings before the rest is only counted.
+const EXTRA_FILE_WARNINGS: usize = 10;
 /// Files that `outputs` may list.
 const OUTPUT_FILES: [&str; 4] = ["links.parquet", "links.csv", "edges.parquet", "sites.csv"];
 /// Files that every bundle has.
@@ -157,10 +159,22 @@ impl Checks {
                 return;
             }
         };
-        for n in &names {
-            if !BUNDLE_FILES.contains(&n.as_str()) {
-                self.warn("bundle.extra_file", format!("{n} is not a bundle file"));
-            }
+        // At most EXTRA_FILE_WARNINGS are listed (`ptmlink check /etc` would print one line per file): review M6.
+        let extra: Vec<&String> = names
+            .iter()
+            .filter(|n| !BUNDLE_FILES.contains(&n.as_str()))
+            .collect();
+        for n in extra.iter().take(EXTRA_FILE_WARNINGS) {
+            self.warn("bundle.extra_file", format!("{n} is not a bundle file"));
+        }
+        if extra.len() > EXTRA_FILE_WARNINGS {
+            self.warn(
+                "bundle.extra_file",
+                format!(
+                    "and {} more files that are not bundle files",
+                    extra.len() - EXTRA_FILE_WARNINGS
+                ),
+            );
         }
 
         let manifest = match self.read_manifest(dir) {

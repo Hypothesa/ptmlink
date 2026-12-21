@@ -349,6 +349,11 @@ fn quiet_prints_no_summary_and_no_progress() {
         !stderr.contains("\"stage\""),
         "progress printed with --quiet:\n{stderr}"
     );
+    // A warning still prints under --quiet (review M2): the fixture library has no readable version.
+    assert!(
+        stderr.contains("does not claim parity"),
+        "the warning was dropped by --quiet:\n{stderr}"
+    );
     ptmlink().arg("check").arg(&out).assert().success();
 }
 

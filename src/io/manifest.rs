@@ -19,6 +19,9 @@
 //!   shape of ptmweave's `licences` block (`licences`, `non_commercial`, `no_redistribution`, `notes`);
 //! * `citations`: the two Kinase Library papers ([`CITATIONS`]).
 //!
+//! Paths are recorded as given (`inputs.*.file`, `inputs.library.path`): the sha256 identifies the file, the path is
+//! provenance and can reveal a folder layout, so remove it before sharing a bundle if that matters (review M3).
+//!
 //! Sum identities (checked by the writer and by `ptmlink check`): `sites.read = used + unused`,
 //! `used = scored_serthr + scored_tyr + encode_failed`, `links.evaluated = kept + dropped.total`,
 //! `links.kept = links.written`, `edges.written + sum(edges.not_written) = links.written`.

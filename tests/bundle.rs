@@ -815,3 +815,38 @@ fn packaged_schema_copies_are_identical() {
         assert_eq!(a, b, "{f}");
     }
 }
+
+#[test]
+fn the_citations_equal_citation_cff() {
+    // Review M4: the manifest's citations must not drift from CITATION.cff (titles, years, volumes, pages, DOIs).
+    let cff = std::fs::read_to_string(
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("CITATION.cff"),
+    )
+    .unwrap();
+    let refs = cff
+        .split("\nreferences:")
+        .nth(1)
+        .expect("references section");
+    let entries: Vec<&str> = refs.split("\n  - type: article").skip(1).collect();
+    assert_eq!(entries.len(), ptmlink::io::manifest::CITATIONS.len());
+    let value = |entry: &str, key: &str| -> String {
+        entry
+            .lines()
+            .find_map(|l| l.trim_start().strip_prefix(&format!("{key}: ")))
+            .unwrap_or_else(|| panic!("no {key}"))
+            .trim()
+            .trim_matches('"')
+            .to_string()
+    };
+    for (c, e) in ptmlink::io::manifest::CITATIONS.iter().zip(entries) {
+        assert_eq!(value(e, "title"), c.title);
+        assert_eq!(value(e, "journal"), c.journal);
+        assert_eq!(value(e, "year"), c.year.to_string());
+        assert_eq!(value(e, "volume"), c.volume.to_string());
+        assert_eq!(
+            format!("{}-{}", value(e, "start"), value(e, "end")),
+            c.pages
+        );
+        assert_eq!(value(e, "doi"), c.doi);
+    }
+}
