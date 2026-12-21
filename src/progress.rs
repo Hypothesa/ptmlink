@@ -32,6 +32,8 @@ pub enum Stage {
     Select,
     /// Writing the result bundle (manifest timing `write`).
     Write,
+    /// Random walks with restart from the kinases over a network (v0.2 context; `done` counts kinases).
+    Context,
 }
 
 impl Stage {
@@ -46,6 +48,7 @@ impl Stage {
             Stage::PercentileRank => "percentile_rank",
             Stage::Select => "select",
             Stage::Write => "write",
+            Stage::Context => "context",
         }
     }
 }

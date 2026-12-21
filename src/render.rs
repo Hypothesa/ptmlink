@@ -27,6 +27,7 @@ fn label(stage: Stage) -> &'static str {
         Stage::PercentileRank => "percentiles and ranks",
         Stage::Select => "selecting links",
         Stage::Write => "writing the bundle",
+        Stage::Context => "network context",
     }
 }
 

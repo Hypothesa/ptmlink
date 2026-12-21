@@ -15,6 +15,12 @@ All notable changes to this project are documented here. The format follows
   calibration phase chooses one) and a generic `a, b[, weight]` edge list. Symmetric CSR graph, column-normalised
   matrix, isolated nodes counted, every row not used counted with its reason, input hashes and licence provenance
   (STRING: CC BY 4.0, changes stated). Network files are never downloaded by ptmlink.
+- `ptmlink::context::rwr_from`, `rwr_many`: random walk with restart by power iteration (L1 stopping), parallel over
+  kinases and bit-identical for any thread count (task 8.2). `r`, `tol` and `max_iter` are required (`RwrParams::new`,
+  no default: they come from training folds). Mass of isolated nodes returns to the restart vector (documented);
+  non-convergence, missing and repeated sources are counted. `stationary_no_restart` (degree-proportional, normalised
+  per component) and `degree_corrected` (null when the baseline is 0). Checked against a dense linear solve to 1e-9.
+- Progress stage `context`.
 - Cargo feature `gzip` (default on) for reading `.gz` network files; `fetch` enables it.
 
 ## [0.1.0] - 2026-12-21

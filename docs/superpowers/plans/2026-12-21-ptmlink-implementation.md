@@ -138,7 +138,7 @@ rebased onto `main`). The owner reviews, merges and tags; the agent never pushes
   native files (links + aliases; names and columns checked against the STRING download page and real headers, mapping
   to UniProt with unmapped/ambiguous ids counted); generic edge list. CSR sparse matrix, column normalisation,
   isolated nodes counted. Invented fixtures in both layouts.
-- [ ] **8.2** RWR by power iteration, parallel over kinases; tests against a dense linear solve on small random graphs
+- [x] **8.2** RWR by power iteration, parallel over kinases; tests against a dense linear solve on small random graphs
   (equal to 1e-9) and invariants (probabilities sum to 1, restart = 1 gives the indicator).
 - [ ] **8.3** Degree-corrected context; null for missing nodes, counted per network; both networks in one run
   (`--omnipath <dir> --string-links <f> --string-aliases <f>`), columns per spec 5.2; `ptmlink context` CLI and Python

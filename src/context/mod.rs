@@ -26,12 +26,17 @@ mod edgelist;
 mod graph;
 #[cfg(feature = "parquet")]
 mod ptmweave;
+mod rwr;
 mod string;
 
 pub use edgelist::{EdgeListOptions, read_edge_list};
 pub use graph::{ColumnStochastic, Graph, GraphBuilder, GraphReport, MappingReport};
 #[cfg(feature = "parquet")]
 pub use ptmweave::{PTMWEAVE_NETWORK_FORMAT, read_ptmweave_network};
+pub use rwr::{
+    RwrError, RwrParams, RwrResult, RwrTable, components, degree_corrected, rwr_from,
+    rwr_from_matrix, rwr_many, rwr_many_by_accession, stationary_no_restart,
+};
 pub use string::{STRING_THRESHOLD_UNSET, StringOptions, read_string};
 
 use crate::ids::IdError;
