@@ -51,9 +51,6 @@ use crate::data::cache::KindCache;
 use crate::score::{Options, ScoreMatrix};
 use rayon::prelude::*;
 
-/// Sites per parallel work unit.
-const CHUNK_SITES: usize = 256;
-
 /// How scores and percentiles were rounded, for the manifest.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ScoringMode {
@@ -120,17 +117,23 @@ pub enum PercentileError {
 
 /// numpy's `round(x, decimals)`: `rint(x * 10^decimals) / 10^decimals`, halves to even on the scaled value.
 pub fn round_half_even(x: f64, decimals: u32) -> f64 {
-    let scale = 10f64.powi(decimals as i32);
+    round_scaled(x, 10f64.powi(decimals as i32))
+}
+
+/// [`round_half_even`] with the scale `10^decimals` already computed (hoisted out of loops).
+#[inline]
+fn round_scaled(x: f64, scale: f64) -> f64 {
     (x * scale).round_ties_even() / scale
 }
 
 /// Round a batch of scores as `options` says (parity: to `score_decimals`; otherwise a copy).
 pub fn round_scores(scores: &ScoreMatrix, options: &Options) -> ScoreMatrix {
     let data = if options.parity {
+        let scale = 10f64.powi(options.score_decimals as i32);
         scores
             .data()
             .iter()
-            .map(|&x| round_half_even(x, options.score_decimals))
+            .map(|&x| round_scaled(x, scale))
             .collect()
     } else {
         scores.data().to_vec()
@@ -150,23 +153,62 @@ pub fn percentile_of(reference: &[f64], score: f64, options: &Options) -> Option
     } else {
         score
     };
-    let count = reference.partition_point(|&r| r <= s);
-    let p = count as f64 / reference.len() as f64 * 100.0;
-    Some(if options.parity {
-        round_half_even(p, options.percentile_decimals)
-    } else {
-        p
-    })
+    Some(percentile_at(reference, s, &Scales::of(options)))
 }
 
-/// Percentile of every (site, kinase) score against the cache's references. The output has the shape of `scores`;
-/// in parity mode it is computed from the rounded scores and rounded to `percentile_decimals`.
-pub fn percentiles(
+/// The two rounding scales of parity mode, computed once per batch.
+#[derive(Clone, Copy)]
+struct Scales {
+    /// `10^score_decimals` in parity mode.
+    score: Option<f64>,
+    /// `10^percentile_decimals` in parity mode.
+    percentile: Option<f64>,
+}
+
+impl Scales {
+    fn of(options: &Options) -> Self {
+        Scales {
+            score: options
+                .parity
+                .then(|| 10f64.powi(options.score_decimals as i32)),
+            percentile: options
+                .parity
+                .then(|| 10f64.powi(options.percentile_decimals as i32)),
+        }
+    }
+}
+
+/// Percentile of an **already rounded** score (non-empty reference): the count of `reference <= s`, as a
+/// percentage, rounded in parity mode. The single place where the lookup is defined.
+#[inline]
+fn percentile_at(reference: &[f64], s: f64, scales: &Scales) -> f64 {
+    let count = reference.partition_point(|&r| r <= s);
+    let p = count as f64 / reference.len() as f64 * 100.0;
+    match scales.percentile {
+        Some(scale) => round_scaled(p, scale),
+        None => p,
+    }
+}
+
+/// Sites per task of the percentile stage. The stage runs kinase by kinase inside a task (see
+/// [`rounded_and_percentiles`]), so one reference column (about 700 KB for the real library) and a small block of
+/// scores stay in cache while all the task's sites are looked up.
+const PCT_TASK_SITES: usize = 64;
+
+/// Round the scores of the kinase columns `cols` and take their percentiles, in one pass over `raw`.
+///
+/// Returns `(rounded scores, percentiles)`, both with `cols.len()` columns in the order of `cols`; the same values
+/// as `round_scores(raw).select_columns(cols)` and `percentiles(raw).select_columns(cols)` (the percentile is taken
+/// from the score rounded once, which is what both of those compute). Iterates kinase-major within a task of
+/// [`PCT_TASK_SITES`] sites, so the reference column of a kinase is looked up for many sites in a row, and computes
+/// nothing for the columns not in `cols`.
+pub(crate) fn rounded_and_percentiles(
     cache: &KindCache,
-    scores: &ScoreMatrix,
+    raw: &ScoreMatrix,
     options: &Options,
-) -> Result<ScoreMatrix, PercentileError> {
-    let n = scores.n_kinases();
+    cols: &[usize],
+) -> Result<(ScoreMatrix, ScoreMatrix), PercentileError> {
+    let n = raw.n_kinases();
     if n != cache.kinases().len() {
         return Err(PercentileError::KinaseMismatch {
             got: n,
@@ -176,21 +218,53 @@ pub fn percentiles(
     if cache.reference_len() == 0 && n > 0 {
         return Err(PercentileError::NoReference);
     }
-    let refs: Vec<&[f64]> = (0..n).filter_map(|k| cache.reference(k)).collect();
-    // A NaN score has no percentile; the matrix carries NaN for it (never 0).
-    let mut out = vec![f64::NAN; scores.data().len()];
-    if n > 0 {
-        out.par_chunks_mut(CHUNK_SITES * n)
-            .zip(scores.data().par_chunks(CHUNK_SITES * n))
-            .for_each(|(o, sc)| {
-                for (ov, (&x, k)) in o.iter_mut().zip(sc.iter().zip((0..n).cycle())) {
-                    if let Some(p) = percentile_of(refs[k], x, options) {
-                        *ov = p;
+    let nc = cols.len();
+    let refs: Vec<&[f64]> = cols
+        .iter()
+        .map(|&c| cache.reference(c).unwrap_or(&[]))
+        .collect();
+    let scales = Scales::of(options);
+    let n_sites = raw.n_sites();
+    let mut scores = vec![f64::NAN; n_sites * nc];
+    let mut pct = vec![f64::NAN; n_sites * nc];
+    if n > 0 && nc > 0 {
+        scores
+            .par_chunks_mut(PCT_TASK_SITES * nc)
+            .zip(pct.par_chunks_mut(PCT_TASK_SITES * nc))
+            .zip(raw.data().par_chunks(PCT_TASK_SITES * n))
+            .for_each(|((so, po), rw)| {
+                let m = rw.len() / n;
+                for (j, (&c, reference)) in cols.iter().zip(&refs).enumerate() {
+                    for r in 0..m {
+                        let x = rw[r * n + c];
+                        let s = match scales.score {
+                            Some(scale) => round_scaled(x, scale),
+                            None => x,
+                        };
+                        so[r * nc + j] = s;
+                        // A NaN score has no percentile; a kinase without reference has none either (never 0).
+                        if !s.is_nan() && !reference.is_empty() {
+                            po[r * nc + j] = percentile_at(reference, s, &scales);
+                        }
                     }
                 }
             });
     }
-    Ok(ScoreMatrix::from_parts(n, out))
+    Ok((
+        ScoreMatrix::from_parts(nc, scores),
+        ScoreMatrix::from_parts(nc, pct),
+    ))
+}
+
+/// Percentile of every (site, kinase) score against the cache's references. The output has the shape of `scores`;
+/// in parity mode it is computed from the rounded scores and rounded to `percentile_decimals`.
+pub fn percentiles(
+    cache: &KindCache,
+    scores: &ScoreMatrix,
+    options: &Options,
+) -> Result<ScoreMatrix, PercentileError> {
+    let all: Vec<usize> = (0..scores.n_kinases()).collect();
+    rounded_and_percentiles(cache, scores, options, &all).map(|(_, p)| p)
 }
 
 /// Ranks of a batch, site-major like [`ScoreMatrix`]; 1 is the highest value, `0` marks a NaN value.
@@ -215,27 +289,44 @@ impl RankMatrix {
     }
 }
 
+/// Rows per parallel task of the rank stage.
+const RANK_TASK_ROWS: usize = 64;
+
 /// Rank within each row, `method='min'`, highest value is rank 1, ties share the lowest rank (1, 2, 2, 4).
+///
+/// One sort per row of `(value, column)` pairs, then one scan: the rank of a value is 1 + the number of values
+/// strictly greater, which is the position of the first element of its tie run in the descending order. Rows are
+/// done in parallel in tasks of [`RANK_TASK_ROWS`], each reusing one buffer.
 pub fn rank_min_descending(values: &ScoreMatrix) -> RankMatrix {
     let n = values.n_kinases();
     let mut data = vec![0u32; values.data().len()];
     if n > 0 {
-        for (o, row) in data.chunks_exact_mut(n).zip(values.data().chunks_exact(n)) {
-            let mut desc: Vec<f64> = row.iter().copied().filter(|x| !x.is_nan()).collect();
-            desc.sort_by(|a, b| b.total_cmp(a));
-            // total_cmp orders -0.0 before 0.0; they are equal numerically (as in the package), so normalise.
-            for d in &mut desc {
-                if *d == 0.0 {
-                    *d = 0.0;
-                }
-            }
-            for (r, &x) in o.iter_mut().zip(row) {
-                if !x.is_nan() {
-                    let x = if x == 0.0 { 0.0 } else { x };
-                    *r = desc.partition_point(|&v| v > x) as u32 + 1;
-                }
-            }
-        }
+        data.par_chunks_mut(RANK_TASK_ROWS * n)
+            .zip(values.data().par_chunks(RANK_TASK_ROWS * n))
+            .for_each_init(
+                || Vec::<(f64, u32)>::with_capacity(n),
+                |buf, (out, vals)| {
+                    for (o, row) in out.chunks_exact_mut(n).zip(vals.chunks_exact(n)) {
+                        buf.clear();
+                        // -0.0 and 0.0 are equal numerically (as in the package) but ordered by total_cmp: normalise.
+                        buf.extend(
+                            row.iter()
+                                .enumerate()
+                                .filter(|(_, x)| !x.is_nan())
+                                .map(|(c, &x)| (if x == 0.0 { 0.0 } else { x }, c as u32)),
+                        );
+                        buf.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
+                        let mut rank = 0u32;
+                        for (i, &(v, c)) in buf.iter().enumerate() {
+                            if i == 0 || v != buf[i - 1].0 {
+                                rank = i as u32 + 1;
+                            }
+                            o[c as usize] = rank;
+                        }
+                        // NaN columns stay 0: the output was zero-initialised and only non-NaN columns are written.
+                    }
+                },
+            );
     }
     RankMatrix { n_kinases: n, data }
 }
@@ -435,6 +526,81 @@ mod tests {
         let b = ScoringMode::from_options(&exact());
         assert_eq!(b, ScoringMode::Exact);
         assert!(b.description().starts_with("exact"));
+    }
+
+    /// The stage as it was before the speed-up, kept as the oracle: round, percentile of each cell by
+    /// `percentile_of`, rank by one sort and `partition_point` per cell.
+    fn slow_rank(row: &[f64]) -> Vec<u32> {
+        row.iter()
+            .map(|&x| {
+                if x.is_nan() {
+                    0
+                } else {
+                    1 + row.iter().filter(|&&y| !y.is_nan() && y > x).count() as u32
+                }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn fast_stage_is_bit_identical_to_the_cell_by_cell_definition() {
+        let n = 9;
+        let sites = 150; // more than two tasks of 64
+        // references with ties; scores with ties, negative zero, values near rounding boundaries and NaN
+        let reference: Vec<Vec<f64>> = (0..n)
+            .map(|k| {
+                let mut r: Vec<f64> = (0..300)
+                    .map(|i| (((i * 37 + k * 11) % 200) as f64 - 100.0) / 1e3 * (1 + k % 3) as f64)
+                    .collect();
+                r.sort_by(f64::total_cmp);
+                r
+            })
+            .collect();
+        let c = cache_with(reference.clone());
+        let mut data = Vec::new();
+        for i in 0..sites * n {
+            data.push(match i % 23 {
+                0 => f64::NAN,
+                1 => -0.0,
+                2 => 0.0,
+                3 => 0.000_05, // half-way at 4 decimals
+                _ => (((i * 7919) % 2001) as f64 - 1000.0) / 9_000.0,
+            });
+        }
+        let raw = ScoreMatrix::from_parts(n, data);
+        for parity in [true, false] {
+            let o = Options {
+                parity,
+                ..Options::default()
+            };
+            let cols = [7usize, 0, 3, 4];
+            let (sc, pc) = rounded_and_percentiles(&c, &raw, &o, &cols).unwrap();
+            let full = percentiles(&c, &raw, &o).unwrap();
+            let rounded = round_scores(&raw, &o);
+            for i in 0..sites {
+                for (j, &k) in cols.iter().enumerate() {
+                    let x = raw.row(i).unwrap()[k];
+                    let want = percentile_of(&reference[k], x, &o);
+                    let got = pc.row(i).unwrap()[j];
+                    assert_eq!(
+                        got.to_bits(),
+                        want.unwrap_or(f64::NAN).to_bits(),
+                        "pct {i} {k}"
+                    );
+                    assert_eq!(full.row(i).unwrap()[k].to_bits(), got.to_bits());
+                    assert_eq!(
+                        sc.row(i).unwrap()[j].to_bits(),
+                        rounded.row(i).unwrap()[k].to_bits()
+                    );
+                }
+            }
+            for m in [&raw, &rounded, &full] {
+                let r = rank_min_descending(m);
+                for i in 0..sites {
+                    assert_eq!(r.row(i).unwrap(), slow_rank(m.row(i).unwrap()).as_slice());
+                }
+            }
+        }
     }
 
     proptest! {

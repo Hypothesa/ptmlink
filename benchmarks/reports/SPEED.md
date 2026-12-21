@@ -1,7 +1,9 @@
 # Speed of scoring
 
-Measured 2026-12-21 on commit `14bc373` plus the uncommitted task 3.5 changes (the commit that adds this file is the
-one that follows `14bc373`). Times only; no Kinase Library value appears in this file or anywhere in git.
+Measured 2026-12-21. The first measurement ("before") is on commit `1a87b2a` (task 3.5), the second ("after the
+percentile and rank speed-up") on commit `fea9e12` plus the uncommitted phase 3 fix wave item I4; the commit that adds
+those numbers is the one that follows `fea9e12`. Times only; no Kinase Library value appears in this file or anywhere in
+git. The output is bit-identical before and after (parity gate: 0 mismatches, both tests; see "What changed").
 
 ## Machine
 
@@ -45,6 +47,18 @@ python tools/parity/make_reference.py ...      # the package's own timing (see "
 
 ## Results: invented library of real size, 48 threads
 
+After the speed-up (criterion, `cargo bench --bench score -- 'links_(all|top5)/(10000|100000)$'`, same machine;
+10^6 sites and `gather_sum` were not re-run, the scorer is unchanged):
+
+| Group | Sites | Time (low, median, high) | Throughput (sites/s, median) | Change vs before (criterion) |
+|---|---:|---|---:|---:|
+| links_all | 10^4 | 158.1 ms, 158.6 ms, 158.9 ms | 63 000 | -67 % |
+| links_all | 10^5 | 1.562 s, 1.567 s, 1.572 s | 63 800 | -66 % |
+| links_top5 | 10^4 | 57.6 ms, 58.0 ms, 58.2 ms | 172 500 | -84 % |
+| links_top5 | 10^5 | 511.9 ms, 515.6 ms, 520.0 ms | 193 900 | -85 % |
+
+Before (task 3.5, commit `1a87b2a`):
+
 | Group | Sites | Time (low, median, high) | Throughput (sites/s, median) |
 |---|---:|---|---:|
 | links_all | 10^4 | 471.6 ms, 475.5 ms, 478.8 ms | 21 000 |
@@ -57,10 +71,24 @@ python tools/parity/make_reference.py ...      # the package's own timing (see "
 | gather_sum | 10^5 | 30.89 ms, 31.93 ms, 32.51 ms | 3 130 000 |
 | gather_sum | 666 377 | 196.98 ms, 200.29 ms, 205.13 ms | 3 330 000 |
 
-Reading: the matrix gather-sum is about 100 times faster than the whole pipeline; the pipeline time is the rounding,
-percentile lookup and the two rank computations over the 311 or 93 kinases of every site (the `percentile+rank`
-stage is 95 percent of the pipeline time in the real-library run below). That stage is where a speed-up would have
-to come from; it is not optimised in v0.1.
+Reading (before): the matrix gather-sum was about 100 times faster than the whole pipeline; the pipeline time was
+the rounding, percentile lookup and the two rank computations over the 311 or 93 kinases of every site (the
+`percentile+rank` stage was 95 percent of the pipeline time in the real-library run). The speed-up below targets
+that stage.
+
+## What changed in the percentile and rank stage (phase 3 review I4)
+
+Bit-identical output, same arithmetic; only the order of the work and the allocation changed:
+
+- Percentile lookups run kinase by kinase inside a task of 64 sites (the reference column of one kinase, about
+  700 KB, is searched for 64 sites in a row) instead of site by site across 311 reference columns (217 MB).
+- Only the canonical columns are rounded and looked up (not all 93 Tyr columns, 15 of which were then discarded).
+- The score is rounded once per cell and the scales `10^d` are computed once per batch (before: the score was
+  rounded twice and `10f64.powi` called twice per cell).
+- The ranks were computed serially over the whole chunk (one allocation per row, twice); they now run in parallel in
+  tasks of 64 rows with one reused buffer, one sort per row and one scan. This, not the lookup, is where most of the
+  multi-thread gain comes from (1 thread: 5 220 to 6 020 sites/s, about 15 percent).
+- `top_k` selects with `select_nth_unstable_by` and sorts only the k kept.
 
 ## Results: real library (timings only)
 
@@ -75,29 +103,32 @@ printed.
 
 Agrees with the 2.5 s and 0.2 s of the phase 1 reports (re-measured here, same machine).
 
-Scoring 100 000 sites, 48 threads, third round (rounds 0 to 2: 22.2k, 24.0k, 24.1k sites/s for `top_k = 5`):
+Scoring 100 000 sites, 48 threads. Rounds 0 to 2 are reported (the first is the slowest; the range is the
+honest figure, not only the last round):
 
-| Run | Time | Sites/s | Links kept |
-|---|---:|---:|---:|
-| `top_k = 5` (`links::score`) | 4.14 s | 24 100 | 499 070 |
-| every link kept (`score_stream`, counting sink) | 5.02 s | 19 900 | 26 294 779 |
+| Run | Before (commit `1a87b2a`, remeasured) | After | Speed-up | Links kept |
+|---|---|---|---:|---:|
+| `top_k = 5` (`links::score`) | 4.67, 4.21, 4.20 s = 21 400, 23 800, 23 800 sites/s | 0.947, 0.886, 0.855 s = 105 600, 112 800, 117 000 sites/s | 4.9 x (rounds 2) | 499 070 |
+| every link kept (`score_stream`, counting sink) | 5.14, 5.03, 5.08 s = 19 400, 19 900, 19 700 sites/s | 1.85, 1.74, 1.77 s = 54 100, 57 500, 56 400 sites/s | 2.9 x (rounds 2) | 26 294 779 |
 
-Stage times of the `top_k = 5` run (summed over chunks): encode 0.012 s, score 0.036 s, percentile and rank 3.95 s,
-select 0.10 s.
+(The earlier task 3.5 run gave 24 100 and 19 900 sites/s, within the range of the "before" rounds.)
 
-## Threads scaling (real library, `top_k = 5`, 10 000 sites; 3 000 for one thread)
+Stage times of the `top_k = 5` run, round 2 (summed over chunks), before to after: encode 0.011 to 0.011 s, score
+0.035 to 0.037 s, percentile and rank 4.009 to 0.720 s, select 0.098 to 0.034 s.
 
-| Threads | Sites/s | Speed-up over 1 thread |
-|---:|---:|---:|
-| 1 | 5 220 | 1.0 |
-| 4 | 13 500 | 2.6 |
-| 16 | 21 700 | 4.2 |
-| 48 | 21 800 | 4.2 |
+## Threads scaling (real library, `top_k = 5`, 10 000 sites; 3 000 for one thread), round 2
 
-At 10 000 sites the work is three chunks of 4 096 sites, which caps the parallelism; the 100 000-site run above
-(24 100 sites/s at 48 threads) is the better figure for the full machine. Even so the scaling flattens after about
-16 threads. This is a finding, not yet a cause: it points at the percentile and rank stage (memory bound lookups
-into the per-kinase reference arrays, or the rank sort) and is left for a later optimisation.
+| Threads | Before, sites/s | Before, speed-up | After, sites/s | After, speed-up over 1 thread |
+|---:|---:|---:|---:|---:|
+| 1 | 5 220 | 1.0 | 6 020 | 1.0 |
+| 4 | 13 500 | 2.6 | 25 200 | 4.2 |
+| 16 | 21 700 | 4.2 | 75 800 | 12.6 |
+| 48 | 21 800 | 4.2 | 111 400 | 18.5 |
+
+At 10 000 sites the work is three chunks of 4 096 sites; the 100 000-site run above (117 000 sites/s at 48 threads)
+is the better figure for the full machine. The earlier flattening after about 16 threads was the serial rank stage
+(and the cache-hostile lookup order), not memory bandwidth alone; after the change the stage scales to 48 threads
+(48 hardware threads are 24 cores with hyper-threading, so 18.5 x is not 48 x).
 
 ## Comparison with `kinase-library` 1.8.0 (time only, not gated)
 
@@ -109,8 +140,9 @@ reference data are loaded: 78.6 s and 78.0 s in two passes, **0.39 s per window*
 | | Per window | Ratio to the package, serial |
 |---|---:|---:|
 | `kinase-library`, 1 process | 0.39 s | 1 |
-| ptmlink, 1 thread | 192 us | about 2 000 |
-| ptmlink, 48 threads (100 000 sites) | 41.5 us | about 9 400 |
+| ptmlink, 1 thread (after the speed-up, `top_k = 5`) | 166 us | about 2 400 |
+| ptmlink, 48 threads (100 000 sites, after, round 2) | 8.6 us | about 46 000 |
+| (before the speed-up: 1 thread / 48 threads) | 192 us / 41.5 us | about 2 000 / 9 400 |
 
 Caveats: the package does more per window than ptmlink's `top_k = 5` run (it builds a `Substrate` object and ranks
 all matrices, canonical and not), and the package's batch path (`PhosphoProteomics`) is faster per site than its
@@ -121,6 +153,9 @@ single-site path but does not give the same numbers (see `docs/method.md`); ptml
 - One machine, one run of each figure after one warm-up; not a benchmark across hardware.
 - The library of the criterion run is invented and its reference is 20 000 per kinase; use the real-library rows for
   claims about real data.
-- Wall time depends on core count; the percentile and rank stage did not scale past about 16 threads.
+- Wall time depends on core count; after the speed-up the pipeline scales to 48 hardware threads (18.5 x over one
+  thread at 10 000 sites).
+- 10^6 sites and `gather_sum` were not re-run after the speed-up; their rows are the "before" figures.
 - No memory measurement was made. `links_all` at 10^6 sites streams; `links::score` with no `top_k` would hold about
-  2.5 x 10^8 links and is not expected to be used at that size.
+  2.5 x 10^8 links (36 bytes each, about 9 GB), so it stops with `ScoreError::TooManyLinks` above 50 000 000 links
+  unless `ScoreControl::max_collected_links` is raised; use `score_stream` or `top_k`.

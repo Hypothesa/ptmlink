@@ -37,7 +37,7 @@
 
 use crate::data::Kind;
 use crate::data::cache::{Cache, KindCache};
-use crate::percentile::{percentiles, rank_percentile, rank_score, round_scores};
+use crate::percentile::{rank_percentile, rank_score, rounded_and_percentiles};
 use crate::score::{Options, ScoreError, score_windows};
 use crate::sites::SiteTable;
 use crate::window::{Acceptor, Window, encode};
@@ -386,8 +386,7 @@ fn process_chunk(
         let raw = score_windows(plan.cache, &windows, options)?;
         stats.t_score += t.elapsed();
         let t = Instant::now();
-        let scores = round_scores(&raw, options).select_columns(&plan.cols);
-        let pct = percentiles(plan.cache, &raw, options)?.select_columns(&plan.cols);
+        let (scores, pct) = rounded_and_percentiles(plan.cache, &raw, options, &plan.cols)?;
         let rank_p = rank_percentile(&pct);
         let rank_s = rank_score(&scores);
         stats.t_percentile_rank += t.elapsed();
