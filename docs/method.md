@@ -24,6 +24,21 @@ reference phosphoproteome (these lie on stored reference values, which exercises
 and, by design, ptmlink rejects 6 that the package pads or trims (odd length other than 15); 3 965 windows compared
 (3 235 Ser/Thr and 730 Tyr); 311 Ser/Thr and 93 Tyr matrices; **7 495 925 comparisons, 0 mismatches**.
 
+**What the gate does not confirm: summation order.** The order in which the matrix terms of one site are added is
+fixed (favorability first, then ascending position) so that results are identical for any thread count. Measured on
+2026-12-21, adding the positions in reverse order leaves the gate at 0 mismatches (7 495 925 comparisons of the scorer
+and 9 250 225 through `links::score`), so the 4-decimal rounding hides the order on these 3 965 windows. The gate
+therefore cannot show that ptmlink's order equals the package's to the last bit, and this page does not claim it; the
+order is pinned by the unit test `summation_order_is_pinned_to_ascending_positions` in `src/score.rs`. Likewise the
+rounding rule (half to even on the scaled value rather than half away from zero) is not seen by the gate on these
+cells; it is held by the unit test `half_to_even_on_the_scaled_value` in `src/percentile.rs`.
+
+**Through the pipeline.** A second test in `tests/parity.rs`, `parity_through_links_score`, runs the 3 265 unprimed
+windows through `links::score` and `links::score_stream` (canonical and all matrices, `min_percentile`, `top_k`, both,
+and chunked streaming) and asserts that every kept link carries the reference score, percentile and ranks of its own
+(window, matrix) and that the selected set and order equal the selection made directly on the reference values:
+9 250 225 comparisons, 0 mismatches.
+
 CI runs the same comparison in the `parity` job on every pull request that changes code, and fails on any mismatch.
 The failure output lists the count per quantity and the first 20 offending cells. A mismatch is a finding to be
 fixed in the scorer; the test never takes a tolerance.

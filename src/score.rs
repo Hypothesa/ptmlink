@@ -18,8 +18,14 @@
 //! Floating-point addition is not associative, so the order is part of the definition: [`SUMMATION_ORDER`]. The
 //! accumulator starts at the favorability term (or 0.0) and positions are added in ascending order of their
 //! Kinase Library position number. Each site is summed by one thread in that fixed order, so the result is
-//! bit-identical for any number of threads and any chunking. Whether this order matches the package's to the
-//! last bit is not assumed; the parity gate (task 3.4) compares rounded scores and decides.
+//! bit-identical for any number of threads and any chunking.
+//!
+//! The order is fixed for determinism, **not for parity**. Measured on 2026-12-21: with the positions added in
+//! reverse order the parity gate still reports 0 mismatches (7 495 925 comparisons of the scorer, 9 250 225 through
+//! `links::score`), because the sums of terms of about three decimals, rounded to four, never fall within rounding
+//! error of a rounding boundary in the cells compared. The gate therefore does not confirm that the order equals
+//! the package's to the last bit, and this crate does not claim it. A unit test
+//! (`summation_order_is_pinned_to_ascending_positions`) holds the documented order.
 
 use crate::data::Kind;
 use crate::data::cache::KindCache;
@@ -315,6 +321,28 @@ mod tests {
         w[FLANK + 1] = OTHER;
         let s = score_windows(&c, &[w], &Options::default()).unwrap();
         assert_eq!(s.row(0).unwrap(), &[2.0 + 0.25, -1.0 + 0.5]);
+    }
+
+    #[test]
+    fn summation_order_is_pinned_to_ascending_positions() {
+        // 2^53 + 1 is not representable: adding in the documented ascending order gives (2^53 + 1) - 2^53 = 0 after
+        // rounding, the reverse order gives 1. A different order therefore changes the last bit and this test.
+        // The parity gate cannot see such a change after 4-decimal rounding (docs/method.md), so this test holds it.
+        let big = 9_007_199_254_740_992.0_f64; // 2^53
+        let mut m = vec![0.0; 9 * 23];
+        m[0] = big; // position -5, residue code 0
+        m[23] = 1.0; // position -4
+        m[2 * 23] = -big; // position -3
+        let c = make(Kind::Tyrosine, 1, m, Vec::new());
+        let mut w: Window = [PAD; 15];
+        w[FLANK] = 22;
+        for p in [-5, -4, -3] {
+            w[slot_of_position(p).unwrap()] = 0;
+        }
+        let s = score_windows(&c, &[w], &Options::default()).unwrap();
+        assert_eq!(s.data(), &[0.0], "{SUMMATION_ORDER}");
+        let reversed = ((0.0 + -big) + 1.0) + big;
+        assert_eq!(reversed, 1.0, "the test values do make the order matter");
     }
 
     #[test]
