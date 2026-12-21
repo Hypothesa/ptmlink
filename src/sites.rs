@@ -550,12 +550,14 @@ fn identity_from_id(text: &str, rec: &mut SiteRecord) -> Result<SiteId, Refusal>
     Ok(id)
 }
 
-/// Window cell checks: upper-case, then the alphabet and length of [`crate::window::encode`], the single source of
+/// Window cell checks: trim, then the alphabet and length of [`crate::window::encode`], the single source of
 /// truth (`Used` here means "will encode"): `_ X - *` are accepted and score 0, `U B Z J O` and other symbols are
 /// `window_invalid_char`. The centre class is left to the caller (`window_centre_pad`, `window_site_mismatch`,
-/// `residue_not_STY`), so it is probed as `S` here.
+/// `residue_not_STY`), so it is probed as `S` here. The text is **not** case-folded: the batch route's alphabet is
+/// case-sensitive (lower-case `s t y x` only; any other lower-case letter is `window_invalid_char`) and lower-case
+/// `s t y` carry the priming meaning, so the window is kept as written and `window::encode` decides.
 fn check_window(raw: &str) -> Result<String, Refusal> {
-    let window = raw.trim().to_ascii_uppercase();
+    let window = raw.trim().to_string();
     let mut probe: Vec<char> = window.chars().collect();
     if probe.len() == WINDOW_LEN {
         probe[FLANK] = 'S';
@@ -631,7 +633,8 @@ fn fill(
     // The window given by the table.
     let given = if shape == Shape::Window {
         let window = check_window(cell(cells, cols.window).unwrap_or(""))?;
-        let centre = window.as_bytes()[FLANK] as char;
+        // A lower-case centre is the acceptor (batch route); compare and report it upper-case.
+        let centre = (window.as_bytes()[FLANK] as char).to_ascii_uppercase();
         match &id {
             Some(id) if id.residue() != centre => {
                 return Err((
@@ -718,8 +721,9 @@ fn fill(
         ));
     }
     let window = window_from_sequence(sequence, position, FLANK);
-    if let Some(given) = given {
-        if given != window {
+    if let Some(given) = &given {
+        // Case-insensitive: lower-case `s t y x` flanks are priming / any-residue marks of the same sequence.
+        if !given.eq_ignore_ascii_case(&window) {
             return Err((
                 "window_sequence_mismatch",
                 format!(
@@ -728,7 +732,8 @@ fn fill(
             ));
         }
     }
-    rec.window = Some(window);
+    // Keep the window as written (priming reads its lower-case flanks); without a given window, the cut one.
+    rec.window = Some(given.unwrap_or(window));
     Ok(())
 }
 
@@ -1016,6 +1021,24 @@ mod tests {
     }
 
     #[test]
+    fn table_windows_are_not_case_folded() {
+        // Batch-route alphabet: lower-case `s t y x` are allowed, any other lower-case letter is invalid, a
+        // lower-case centre is the acceptor; the window stays as written so priming can read it (review I1).
+        let (_d, p) = write_temp(
+            "w.csv",
+            "window\naaaaaaasaaaaaaa\nAAAAaAASAAAAAAA\nAAAAAAAsAAAAsAA\nAAAAAAASAAAAxAA\n",
+        );
+        let t = read(&p, None, &SiteOptions::default()).unwrap();
+        assert_eq!(reason(&t, 1), Some("window_invalid_char"));
+        assert_eq!(reason(&t, 2), Some("window_invalid_char"));
+        assert_eq!(reason(&t, 3), None);
+        assert_eq!(t.records[2].window.as_deref(), Some("AAAAAAAsAAAAsAA"));
+        assert_eq!(t.records[2].residue, Some('S'));
+        assert_eq!(reason(&t, 4), None);
+        assert_accounted(&t);
+    }
+
+    #[test]
     fn window_rows_need_no_sequences() {
         let t = read_fixture("sites/shape3.csv", false);
         assert_eq!(reason(&t, 3), None);
@@ -1162,7 +1185,8 @@ mod tests {
             None,
             Some("window_invalid_char"),
             None,
-            None,
+            // Lower-case `a` is outside the batch route's alphabet (it was upper-cased before review I1).
+            Some("window_invalid_char"),
             Some("window_invalid_char"),
         ];
         for (i, w) in want.iter().enumerate() {

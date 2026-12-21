@@ -152,10 +152,9 @@ length. ptmlink takes the same decisions, with a stable reason code per refusal 
 `window_not_acceptor`, `window_invalid_char`, `window_length`), and counts each refused site in the manifest. Windows
 of odd length other than 15 are the deliberate difference: the package pads or trims them around the middle, ptmlink
 refuses them as `window_length` (cut the window with the site-and-sequence input instead, which pads with `_` the same
-way). The gate counts them as "rejected by design" and compares nothing for them. **One more difference by design:**
-the table reader (`sites`) upper-cases a window given in a table before it encodes it, so a lower-case window in a
-table is scored, not dropped as the batch route would; it also means that priming through a table does not read
-lower-case `s t y` (use the sequence input).
+way). The gate counts them as "rejected by design" and compares nothing for them. A window given in a table is **not** case-folded: it is passed to the same encoder as the package's batch route, so a
+lower-case letter other than `s t y x` makes the row unused as `window_invalid_char` (counted in the manifest), a
+lower-case centre is the acceptor, and lower-case `s t y` flanks keep their priming meaning when priming is on.
 
 **Non-canonical tyrosine matrices.** The package ships 93 tyrosine matrices and scores 78 of them by default; the 15
 others are marked by `_TYR` in the matrix name (`TYRO3` is canonical) and need `non_canonical=True`. ptmlink follows:

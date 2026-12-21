@@ -43,6 +43,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- `ptmlink::sites` (phase 4+5 review I1): a table `window` is no longer upper-cased; `window::encode` decides, as in the batch route (lower-case `s t y x` allowed, any other lower-case letter is `window_invalid_char`, a lower-case centre is the acceptor), and lower-case `s t y` flanks keep their priming meaning. A window given next to a sequence is compared case-insensitively and kept as written.
 - MSRV: `links.rs` used `if let ... &&` chains (Rust 1.88); rewritten so the crate builds on 1.85 (`cargo +1.85 check --all-targets --all-features` passes).
 - Docs (phase 2 review I7, M1, M2, M5): the task 2.1 entry no longer cites a nonexistent `tests/test_ids.py`; `ids.rs` records the deliberate differences from ptmweave (stricter: accession validated, positions 1..=4294967295, ASCII digits only); `window.rs` says the `_`/invalid-residue point is provisionally settled by probes until task 3.4 confirms it, and drops the unchecked claim about ptmweave priming; `window_from_sequence` asserts ASCII input in debug builds.
 - Tests (phase 2 review I5) kill four surviving mutants: position at the last residue and one and two past it (`position_beyond_sequence`, no out-of-bounds index), `id_columns_disagree` for a `site_id` column and for an entities `id`, a byte-order mark before the first FASTA header and before a mapping table header, and the `""` escape of a quoted CSV field. Each was re-applied to the tree and fails a test.
