@@ -32,6 +32,20 @@ pub const EDGE_COLUMNS: [&str; 10] = [
     "licence",
 ];
 
+/// Columns of `sites.csv`, in file order (every input row, used or not).
+pub(crate) const SITES_COLUMNS: [&str; 10] = [
+    "input_row",
+    "site_id",
+    "uniprot",
+    "residue",
+    "position",
+    "ptm",
+    "status",
+    "reason",
+    "detail",
+    "links",
+];
+
 pub(crate) fn links_schema() -> Arc<Schema> {
     let f = |n: &str, t: DataType, nullable: bool| Field::new(n, t, nullable);
     Arc::new(Schema::new(vec![

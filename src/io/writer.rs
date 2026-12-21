@@ -1,6 +1,6 @@
 //! The streaming bundle writer (see the [module docs](super)).
 
-use super::tables::{edges_schema, links_schema};
+use super::tables::{SITES_COLUMNS, edges_schema, links_schema};
 use super::{EDGE_SOURCE_DB, KL_LICENCE, csvw, manifest};
 use crate::data::cache::{Cache, hex};
 use crate::links::{Links, LinksChunk, ScoreStats};
@@ -547,22 +547,7 @@ impl<'a> BundleWriter<'a> {
         let sp = dir.join("sites.csv");
         {
             let mut w = BufWriter::new(File::create(&sp).map_err(io_err(&sp))?);
-            csvw::row(
-                &mut w,
-                &[
-                    "input_row",
-                    "site_id",
-                    "uniprot",
-                    "residue",
-                    "position",
-                    "ptm",
-                    "status",
-                    "reason",
-                    "detail",
-                    "links",
-                ],
-            )
-            .map_err(io_err(&sp))?;
+            csvw::row(&mut w, &SITES_COLUMNS).map_err(io_err(&sp))?;
             for (rec, n) in self.spec.sites.records.iter().zip(&self.per_site) {
                 let (status, reason, detail) = match &rec.status {
                     SiteStatus::Used => ("used", "", ""),

@@ -1,0 +1,1094 @@
+//! Validate a result bundle (`ptmlink check`, spec sections 6 and 7; task 4.2).
+//!
+//! [`check_bundle`] reads a folder written by [`BundleWriter`](super::BundleWriter) and returns every problem it finds
+//! as a [`Finding`]. It does not stop at the first problem, it never panics on a malformed bundle (a truncated parquet
+//! file, invalid JSON, a missing file are findings), and it changes nothing. `ok` is true when there is no
+//! [`Severity::Error`].
+//!
+//! What is checked, in order:
+//!
+//! * `manifest.json` exists, parses and has the shape of `schema/manifest.schema.json` (types, required and extra
+//!   keys, enumerations, patterns, the `format` string): see [`manifest_errors`]. Each difference is reported with
+//!   its JSON path.
+//! * every entry of `outputs` names a file of the bundle that exists, with the recorded size and sha256; every
+//!   bundle file present is listed in `outputs`, and `links.parquet`, `edges.parquet` and `sites.csv` always are.
+//! * `links.parquet` and `edges.parquet` have the column names, order, Arrow types and nullability of
+//!   `schema/links.schema.json` and `schema/edges.schema.json` (`x-arrow-type`, `required`, `type`), and every row
+//!   decodes.
+//! * counts: the rows of each table equal the manifest's (`counts.links.written`, `counts.edges.written`,
+//!   `counts.sites.read`, the declared `outputs` rows); `sites.csv` has the columns of the writer, its used and unused
+//!   rows and the reasons of the unused ones agree with the counts, and its `links` column sums to the links written;
+//!   the number of nulls in `percentile` is `counts.links.missing_percentile`.
+//! * the sum identities of the manifest (see [`manifest`](super::manifest)), and `links.written = links.kept`,
+//!   `edges.written + sum(edges.not_written) = links.written`, `inputs.sites.rows = counts.sites.read`.
+//! * licence: when the bundle holds scores (links rows > 0), the licence summary lists CC BY-NC-SA 3.0, a note
+//!   mentions it, and `non_commercial` is true.
+//! * a file in the folder that is not one of the five bundle files is a warning.
+//!
+//! The checks that need the manifest's values are skipped, with the schema error as the reason, when those values
+//! are missing or of the wrong type.
+
+use super::tables::SITES_COLUMNS;
+use super::{KL_LICENCE, MANIFEST_FORMAT};
+use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+use std::fs::File;
+use std::io::Read;
+use std::panic::AssertUnwindSafe;
+use std::path::Path;
+
+/// The links table's schema, as shipped in `schema/`.
+const LINKS_SCHEMA: &str = include_str!("../../schema/links.schema.json");
+/// The edges table's schema, as shipped in `schema/`.
+const EDGES_SCHEMA: &str = include_str!("../../schema/edges.schema.json");
+/// The five files of a bundle (the writer's `FILES`).
+const BUNDLE_FILES: [&str; 5] = [
+    "links.parquet",
+    "links.csv",
+    "edges.parquet",
+    "sites.csv",
+    "manifest.json",
+];
+/// Files that `outputs` may list.
+const OUTPUT_FILES: [&str; 4] = ["links.parquet", "links.csv", "edges.parquet", "sites.csv"];
+/// Files that every bundle has.
+const REQUIRED_OUTPUTS: [&str; 3] = ["links.parquet", "edges.parquet", "sites.csv"];
+
+/// How serious a finding is. A bundle with an [`Severity::Error`] is not ok.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Severity {
+    /// The bundle is wrong or incomplete.
+    Error,
+    /// Something to look at that does not make the bundle wrong.
+    Warning,
+}
+
+/// One problem found in a bundle.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Finding {
+    /// How serious it is.
+    pub severity: Severity,
+    /// A stable code (for example `file.sha256`, `counts.identity`), listed in the rustdoc of [`check_bundle`].
+    pub code: &'static str,
+    /// What was found, in a sentence.
+    pub message: String,
+}
+
+/// The result of [`check_bundle`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CheckReport {
+    /// True when no finding is an error.
+    pub ok: bool,
+    /// Every finding, errors and warnings, in the order they were found.
+    pub findings: Vec<Finding>,
+}
+
+/// Validate the bundle in `dir`. See the [module documentation](self) for what is checked.
+///
+/// Codes: `bundle.missing`, `bundle.unreadable`, `bundle.extra_file` (warning), `manifest.missing`,
+/// `manifest.unreadable`, `manifest.schema`, `file.missing`, `file.unreadable`, `file.bytes`, `file.sha256`,
+/// `outputs.incomplete`, `parquet.unreadable`, `parquet.columns`, `sites.unreadable`, `sites.columns`, `counts.rows`,
+/// `counts.identity`, `licence.kinase_library`.
+pub fn check_bundle(dir: &Path) -> CheckReport {
+    let mut c = Checks::default();
+    c.run(dir);
+    let ok = !c.findings.iter().any(|f| f.severity == Severity::Error);
+    CheckReport {
+        ok,
+        findings: c.findings,
+    }
+}
+
+#[derive(Default)]
+struct Checks {
+    findings: Vec<Finding>,
+}
+
+impl Checks {
+    fn error(&mut self, code: &'static str, message: impl Into<String>) {
+        self.findings.push(Finding {
+            severity: Severity::Error,
+            code,
+            message: message.into(),
+        });
+    }
+
+    fn warn(&mut self, code: &'static str, message: impl Into<String>) {
+        self.findings.push(Finding {
+            severity: Severity::Warning,
+            code,
+            message: message.into(),
+        });
+    }
+
+    fn run(&mut self, dir: &Path) {
+        if !dir.is_dir() {
+            self.error(
+                "bundle.missing",
+                format!("{} is not a folder", dir.display()),
+            );
+            return;
+        }
+        let names = match list_names(dir) {
+            Ok(n) => n,
+            Err(e) => {
+                self.error("bundle.unreadable", format!("{}: {e}", dir.display()));
+                return;
+            }
+        };
+        for n in &names {
+            if !BUNDLE_FILES.contains(&n.as_str()) {
+                self.warn("bundle.extra_file", format!("{n} is not a bundle file"));
+            }
+        }
+
+        let manifest = match self.read_manifest(dir) {
+            Some(m) => m,
+            None => return,
+        };
+        let declared = self.check_outputs(dir, &manifest, &names);
+        let links = self.check_table(dir, "links.parquet", LINKS_SCHEMA, &declared);
+        let edges = self.check_table(dir, "edges.parquet", EDGES_SCHEMA, &declared);
+        let sites = self.check_sites(dir, &declared);
+        self.check_identities(&manifest);
+        if let Some(rows) = links.as_ref().map(|t| t.rows) {
+            if let Some(w) = count(&manifest, "counts.links.written") {
+                if rows != w {
+                    self.error(
+                        "counts.rows",
+                        format!("links.parquet has {rows} rows, the manifest says {w} written"),
+                    );
+                }
+            }
+            if let Some(m) = count(&manifest, "counts.links.missing_percentile") {
+                let nulls = links
+                    .as_ref()
+                    .and_then(|t| t.nulls.get("percentile").copied())
+                    .unwrap_or(0);
+                if nulls != m {
+                    self.error(
+                        "counts.rows",
+                        format!("{nulls} null percentiles in links.parquet, the manifest says {m}"),
+                    );
+                }
+            }
+        }
+        if let Some(t) = &edges {
+            if let Some(w) = count(&manifest, "counts.edges.written") {
+                if t.rows != w {
+                    self.error(
+                        "counts.rows",
+                        format!(
+                            "edges.parquet has {} rows, the manifest says {w} written",
+                            t.rows
+                        ),
+                    );
+                }
+            }
+        }
+        if let Some(s) = &sites {
+            self.check_site_rows(s, &manifest);
+        }
+        self.check_licence(&manifest, links.as_ref().map(|t| t.rows));
+    }
+
+    /// Read and validate `manifest.json`. `None` when it cannot be read or parsed (nothing else can be checked).
+    fn read_manifest(&mut self, dir: &Path) -> Option<Value> {
+        let p = dir.join("manifest.json");
+        if !p.is_file() {
+            self.error("manifest.missing", "manifest.json is not in the folder");
+            return None;
+        }
+        let text = match std::fs::read_to_string(&p) {
+            Ok(t) => t,
+            Err(e) => {
+                self.error("manifest.unreadable", format!("manifest.json: {e}"));
+                return None;
+            }
+        };
+        let m: Value = match serde_json::from_str(&text) {
+            Ok(v) => v,
+            Err(e) => {
+                self.error(
+                    "manifest.unreadable",
+                    format!("manifest.json is not JSON: {e}"),
+                );
+                return None;
+            }
+        };
+        for e in manifest_errors(&m) {
+            self.error("manifest.schema", e);
+        }
+        Some(m)
+    }
+
+    /// Check each listed output's presence, size and sha256. Returns the declared rows by file name.
+    fn check_outputs(&mut self, dir: &Path, m: &Value, names: &[String]) -> BTreeMap<String, u64> {
+        let mut declared = BTreeMap::new();
+        let Some(outputs) = m.get("outputs").and_then(Value::as_array) else {
+            // The schema reports the missing or wrong `outputs`.
+            return declared;
+        };
+        for o in outputs {
+            let Some(file) = o.get("file").and_then(Value::as_str) else {
+                continue;
+            };
+            if !OUTPUT_FILES.contains(&file) {
+                continue;
+            }
+            if let Some(rows) = o.get("rows").and_then(Value::as_u64) {
+                declared.insert(file.to_string(), rows);
+            }
+            let p = dir.join(file);
+            if !p.is_file() {
+                self.error(
+                    "file.missing",
+                    format!("{file} is listed in the manifest but missing"),
+                );
+                continue;
+            }
+            match digest(&p) {
+                Ok((bytes, sha)) => {
+                    if let Some(want) = o.get("bytes").and_then(Value::as_u64) {
+                        if want != bytes {
+                            self.error(
+                                "file.bytes",
+                                format!("{file} is {bytes} bytes, the manifest says {want}"),
+                            );
+                        }
+                    }
+                    if o.get("sha256").and_then(Value::as_str) != Some(sha.as_str()) {
+                        self.error(
+                            "file.sha256",
+                            format!("{file} sha256 is {sha}, not the manifest's"),
+                        );
+                    }
+                }
+                Err(e) => self.error("file.unreadable", format!("{file}: {e}")),
+            }
+        }
+        for f in OUTPUT_FILES {
+            let on_disk = names.iter().any(|n| n == f);
+            let listed = declared.contains_key(f);
+            if (REQUIRED_OUTPUTS.contains(&f) || on_disk) && !listed {
+                self.error(
+                    "outputs.incomplete",
+                    format!("{f} is not listed in the manifest's outputs"),
+                );
+            }
+        }
+        declared
+    }
+
+    /// Check one parquet table against its schema and decode it. `None` when it cannot be read (the reason is a
+    /// finding).
+    fn check_table(
+        &mut self,
+        dir: &Path,
+        file: &str,
+        schema_text: &str,
+        declared: &BTreeMap<String, u64>,
+    ) -> Option<Table> {
+        let p = dir.join(file);
+        if !p.is_file() {
+            // Reported by check_outputs when listed; a bundle without it is reported there too.
+            return None;
+        }
+        let schema: Value = serde_json::from_str(schema_text).unwrap_or(Value::Null);
+        let read = guarded(|| read_parquet(&p));
+        let table = match read {
+            Ok(Ok(t)) => t,
+            Ok(Err(e)) | Err(e) => {
+                self.error("parquet.unreadable", format!("{file}: {e}"));
+                return None;
+            }
+        };
+        for problem in column_problems(&table.columns, &schema) {
+            self.error("parquet.columns", format!("{file}: {problem}"));
+        }
+        if let Some(d) = declared.get(file) {
+            if *d != table.rows {
+                self.error(
+                    "counts.rows",
+                    format!(
+                        "{file} has {} rows, the manifest's outputs say {d}",
+                        table.rows
+                    ),
+                );
+            }
+        }
+        Some(table)
+    }
+
+    /// Read `sites.csv`. `None` when it cannot be read or its header is wrong.
+    fn check_sites(&mut self, dir: &Path, declared: &BTreeMap<String, u64>) -> Option<Sites> {
+        let p = dir.join("sites.csv");
+        if !p.is_file() {
+            return None;
+        }
+        let text = match std::fs::read(&p) {
+            Ok(b) => match String::from_utf8(b) {
+                Ok(t) => t,
+                Err(_) => {
+                    self.error("sites.unreadable", "sites.csv is not UTF-8");
+                    return None;
+                }
+            },
+            Err(e) => {
+                self.error("sites.unreadable", format!("sites.csv: {e}"));
+                return None;
+            }
+        };
+        let records = match parse_csv(&text) {
+            Ok(r) => r,
+            Err(e) => {
+                self.error("sites.unreadable", format!("sites.csv: {e}"));
+                return None;
+            }
+        };
+        let Some((header, rows)) = records.split_first() else {
+            self.error("sites.columns", "sites.csv is empty");
+            return None;
+        };
+        let want: Vec<&str> = SITES_COLUMNS.to_vec();
+        let got: Vec<&str> = header.iter().map(String::as_str).collect();
+        if got != want {
+            self.error(
+                "sites.columns",
+                format!("sites.csv header is {got:?}, expected {want:?}"),
+            );
+            return None;
+        }
+        if let Some((i, bad)) = rows.iter().enumerate().find(|(_, r)| r.len() != want.len()) {
+            self.error(
+                "sites.columns",
+                format!(
+                    "sites.csv row {} has {} fields, expected {}",
+                    i + 1,
+                    bad.len(),
+                    want.len()
+                ),
+            );
+            return None;
+        }
+        if let Some(d) = declared.get("sites.csv") {
+            if *d != rows.len() as u64 {
+                self.error(
+                    "counts.rows",
+                    format!(
+                        "sites.csv has {} rows, the manifest's outputs say {d}",
+                        rows.len()
+                    ),
+                );
+            }
+        }
+        Some(Sites {
+            rows: rows.to_vec(),
+        })
+    }
+
+    /// Sum identities of the manifest's counts, and the input count.
+    fn check_identities(&mut self, m: &Value) {
+        let get = |k: &str| count(m, k);
+        let mut identity = |ok: Option<bool>, what: &str| {
+            if ok == Some(false) {
+                self.findings.push(Finding {
+                    severity: Severity::Error,
+                    code: "counts.identity",
+                    message: format!("{what} does not hold"),
+                });
+            }
+        };
+        identity(
+            match (
+                get("counts.sites.read"),
+                get("counts.sites.used"),
+                get("counts.sites.unused"),
+            ) {
+                (Some(r), Some(u), Some(x)) => Some(r == u + x),
+                _ => None,
+            },
+            "sites.read = sites.used + sites.unused",
+        );
+        identity(
+            sum_map(m, "counts.sites.unused_by_reason")
+                .zip(get("counts.sites.unused"))
+                .map(|(s, x)| s == x),
+            "sites.unused = sum(unused_by_reason)",
+        );
+        identity(
+            match (
+                get("counts.sites.used"),
+                get("counts.sites.scored_serthr"),
+                get("counts.sites.scored_tyr"),
+                get("counts.sites.encode_failed"),
+            ) {
+                (Some(u), Some(a), Some(b), Some(e)) => Some(u == a + b + e),
+                _ => None,
+            },
+            "sites.used = scored_serthr + scored_tyr + encode_failed",
+        );
+        identity(
+            match (
+                get("counts.links.evaluated"),
+                get("counts.links.kept"),
+                get("counts.links.dropped.total"),
+            ) {
+                (Some(e), Some(k), Some(d)) => Some(e == k + d),
+                _ => None,
+            },
+            "links.evaluated = links.kept + links.dropped.total",
+        );
+        identity(
+            match (get("counts.links.kept"), get("counts.links.written")) {
+                (Some(k), Some(w)) => Some(k == w),
+                _ => None,
+            },
+            "links.kept = links.written",
+        );
+        identity(
+            match (
+                get("counts.links.dropped.total"),
+                get("counts.links.dropped.min_percentile"),
+                get("counts.links.dropped.no_percentile"),
+                get("counts.links.dropped.top_k"),
+            ) {
+                (Some(t), Some(a), Some(b), Some(c)) => Some(t == a + b + c),
+                _ => None,
+            },
+            "links.dropped.total = min_percentile + no_percentile + top_k",
+        );
+        identity(
+            match (
+                get("counts.edges.written"),
+                sum_map(m, "counts.edges.not_written"),
+                get("counts.links.written"),
+            ) {
+                (Some(e), Some(n), Some(l)) => Some(e + n == l),
+                _ => None,
+            },
+            "edges.written + sum(edges.not_written) = links.written",
+        );
+        identity(
+            match (get("inputs.sites.rows"), get("counts.sites.read")) {
+                (Some(a), Some(b)) => Some(a == b),
+                _ => None,
+            },
+            "inputs.sites.rows = counts.sites.read",
+        );
+    }
+
+    /// Compare `sites.csv` with the counts: every input row, used and unused by reason, links kept.
+    fn check_site_rows(&mut self, s: &Sites, m: &Value) {
+        let col = |name: &str| SITES_COLUMNS.iter().position(|c| *c == name).unwrap_or(0);
+        let (status, reason, links) = (col("status"), col("reason"), col("links"));
+        let mut used = 0u64;
+        let mut unused: BTreeMap<String, u64> = BTreeMap::new();
+        let mut links_sum = 0u64;
+        let mut bad_links = 0usize;
+        for r in &s.rows {
+            match r[status].as_str() {
+                "used" => used += 1,
+                "unused" => *unused.entry(r[reason].clone()).or_insert(0) += 1,
+                _ => {
+                    self.error(
+                        "sites.columns",
+                        format!(
+                            "sites.csv status {:?} is neither used nor unused",
+                            r[status]
+                        ),
+                    );
+                    return;
+                }
+            }
+            match r[links].parse::<u64>() {
+                Ok(n) => links_sum += n,
+                Err(_) => bad_links += 1,
+            }
+        }
+        if bad_links > 0 {
+            self.error(
+                "sites.columns",
+                format!("{bad_links} sites.csv rows have a links count that is not a number"),
+            );
+        }
+        if let Some(read) = count(m, "counts.sites.read") {
+            if read != s.rows.len() as u64 {
+                self.error(
+                    "counts.rows",
+                    format!(
+                        "sites.csv has {} rows, counts.sites.read is {read}",
+                        s.rows.len()
+                    ),
+                );
+            }
+        }
+        if let Some(u) = count(m, "counts.sites.used") {
+            if u != used {
+                self.error(
+                    "counts.rows",
+                    format!("sites.csv has {used} used rows, counts.sites.used is {u}"),
+                );
+            }
+        }
+        let reasons: BTreeMap<String, u64> = m
+            .pointer("/counts/sites/unused_by_reason")
+            .and_then(Value::as_object)
+            .map(|o| {
+                o.iter()
+                    .filter_map(|(k, v)| v.as_u64().map(|n| (k.clone(), n)))
+                    .collect()
+            })
+            .unwrap_or_default();
+        if m.pointer("/counts/sites/unused_by_reason").is_some() && reasons != unused {
+            self.error(
+                "counts.rows",
+                format!(
+                    "sites.csv unused reasons {unused:?} differ from unused_by_reason {reasons:?}"
+                ),
+            );
+        }
+        if let Some(w) = count(m, "counts.links.written") {
+            if links_sum != w {
+                self.error(
+                    "counts.rows",
+                    format!("sites.csv links sum to {links_sum}, counts.links.written is {w}"),
+                );
+            }
+        }
+    }
+
+    /// The licence summary, when the bundle holds scores.
+    fn check_licence(&mut self, m: &Value, links_rows: Option<u64>) {
+        let has_scores = links_rows.is_some_and(|n| n > 0)
+            || count(m, "counts.links.written").is_some_and(|n| n > 0);
+        if !has_scores {
+            return;
+        }
+        let listed = m
+            .pointer("/licences/licences")
+            .and_then(Value::as_array)
+            .is_some_and(|a| a.iter().any(|v| v.as_str() == Some(KL_LICENCE)));
+        let noted = m
+            .pointer("/licences/notes")
+            .and_then(Value::as_array)
+            .is_some_and(|a| {
+                a.iter()
+                    .any(|v| v.as_str().is_some_and(|s| s.contains(KL_LICENCE)))
+            });
+        let non_commercial = m
+            .pointer("/licences/non_commercial")
+            .and_then(Value::as_bool)
+            == Some(true);
+        if !listed || !noted || !non_commercial {
+            self.error(
+                "licence.kinase_library",
+                format!(
+                    "the bundle holds Kinase Library scores ({KL_LICENCE}): the licence list {}, a note {}, non_commercial {}",
+                    if listed { "has it" } else { "lacks it" },
+                    if noted { "mentions it" } else { "does not mention it" },
+                    if non_commercial { "is true" } else { "is not true" },
+                ),
+            );
+        }
+    }
+}
+
+/// What was read from a parquet table.
+struct Table {
+    /// Rows decoded.
+    rows: u64,
+    /// Nulls by column.
+    nulls: BTreeMap<String, u64>,
+    /// Column name, Arrow type text, nullable; in file order.
+    columns: Vec<(String, String, bool)>,
+}
+
+/// The rows of `sites.csv` (without the header).
+struct Sites {
+    rows: Vec<Vec<String>>,
+}
+
+fn read_parquet(path: &Path) -> Result<Table, String> {
+    let f = File::open(path).map_err(|e| e.to_string())?;
+    let b = ParquetRecordBatchReaderBuilder::try_new(f).map_err(|e| e.to_string())?;
+    let columns: Vec<(String, String, bool)> = b
+        .schema()
+        .fields()
+        .iter()
+        .map(|f| (f.name().clone(), f.data_type().to_string(), f.is_nullable()))
+        .collect();
+    let footer = b.metadata().file_metadata().num_rows();
+    let reader = b.build().map_err(|e| e.to_string())?;
+    let mut rows = 0u64;
+    let mut nulls: BTreeMap<String, u64> = BTreeMap::new();
+    for batch in reader {
+        let batch = batch.map_err(|e| e.to_string())?;
+        rows += batch.num_rows() as u64;
+        for (f, c) in batch.schema().fields().iter().zip(batch.columns()) {
+            *nulls.entry(f.name().clone()).or_insert(0) += c.null_count() as u64;
+        }
+    }
+    if i64::try_from(rows).ok() != Some(footer) {
+        return Err(format!("{rows} rows decoded, the footer says {footer}"));
+    }
+    Ok(Table {
+        rows,
+        nulls,
+        columns,
+    })
+}
+
+/// Run `f`, turning a panic of a third-party decoder on damaged input into an error.
+fn guarded<T>(f: impl FnOnce() -> T) -> Result<T, String> {
+    std::panic::catch_unwind(AssertUnwindSafe(f))
+        .map_err(|_| "the parquet reader failed on this file".to_string())
+}
+
+/// Differences between the table's columns and a schema's `required` list, types and nullability.
+fn column_problems(found: &[(String, String, bool)], schema: &Value) -> Vec<String> {
+    let mut out = Vec::new();
+    let want: Vec<&str> = schema
+        .get("required")
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    let names: Vec<&str> = found.iter().map(|c| c.0.as_str()).collect();
+    if names != want {
+        out.push(format!("columns are {names:?}, expected {want:?}"));
+        return out;
+    }
+    for (name, ty, nullable) in found {
+        let p = &schema["properties"][name.as_str()];
+        let want_ty = p.get("x-arrow-type").and_then(Value::as_str).unwrap_or("");
+        if ty != want_ty {
+            out.push(format!("{name} is {ty}, expected {want_ty}"));
+        }
+        let may_be_null = p
+            .get("type")
+            .and_then(Value::as_array)
+            .is_some_and(|a| a.iter().any(|v| v.as_str() == Some("null")));
+        if *nullable != may_be_null {
+            out.push(format!(
+                "{name} is {}, expected {}",
+                if *nullable {
+                    "nullable"
+                } else {
+                    "not nullable"
+                },
+                if may_be_null {
+                    "nullable"
+                } else {
+                    "not nullable"
+                }
+            ));
+        }
+    }
+    out
+}
+
+/// A non-negative integer at a dotted path of the manifest (`counts.links.kept`), `None` when absent or not one.
+fn count(m: &Value, path: &str) -> Option<u64> {
+    let mut v = m;
+    for k in path.split('.') {
+        v = v.get(k)?;
+    }
+    v.as_u64()
+}
+
+/// The sum of the values of an object of counts at a dotted path, `None` when absent or not counts.
+fn sum_map(m: &Value, path: &str) -> Option<u64> {
+    let mut v = m;
+    for k in path.split('.') {
+        v = v.get(k)?;
+    }
+    v.as_object()?
+        .values()
+        .map(Value::as_u64)
+        .try_fold(0u64, |acc, n| n.map(|n| acc + n))
+}
+
+/// Names of the entries of a folder.
+fn list_names(dir: &Path) -> std::io::Result<Vec<String>> {
+    let mut out = Vec::new();
+    for e in std::fs::read_dir(dir)? {
+        let e = e?;
+        out.push(e.file_name().to_string_lossy().into_owned());
+    }
+    out.sort();
+    Ok(out)
+}
+
+/// Size and sha256 of a file, streamed.
+fn digest(path: &Path) -> std::io::Result<(u64, String)> {
+    let mut f = File::open(path)?;
+    let mut h = Sha256::new();
+    let mut buf = vec![0u8; 1 << 20];
+    let mut total = 0u64;
+    loop {
+        let n = f.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        h.update(&buf[..n]);
+        total += n as u64;
+    }
+    let sha: String = h.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    Ok((total, sha))
+}
+
+/// Parse RFC 4180 text into records of fields. A quoted field may hold commas, newlines and doubled quotes. A line
+/// ending may be LF or CRLF; a final line without one is a record. An unterminated quote is an error.
+fn parse_csv(text: &str) -> Result<Vec<Vec<String>>, String> {
+    let mut records = Vec::new();
+    let mut fields: Vec<String> = Vec::new();
+    let mut field = String::new();
+    let mut quoted = false;
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if quoted {
+            if c == '"' {
+                if chars.peek() == Some(&'"') {
+                    chars.next();
+                    field.push('"');
+                } else {
+                    quoted = false;
+                }
+            } else {
+                field.push(c);
+            }
+        } else {
+            match c {
+                '"' if field.is_empty() => quoted = true,
+                ',' => fields.push(std::mem::take(&mut field)),
+                '\n' => {
+                    fields.push(std::mem::take(&mut field));
+                    records.push(std::mem::take(&mut fields));
+                }
+                '\r' => {}
+                _ => field.push(c),
+            }
+        }
+    }
+    if quoted {
+        return Err("a quoted field is not closed".into());
+    }
+    if !field.is_empty() || !fields.is_empty() {
+        fields.push(field);
+        records.push(fields);
+    }
+    Ok(records)
+}
+
+/// A shape, written out from `schema/manifest.schema.json`: the types, required and extra keys, enumerations and
+/// patterns of the schema. Written in Rust because the JSON Schema validator is a dev-dependency only (see
+/// `Cargo.toml`). Not mirrored: the numeric bounds, except the non-negative integers and the timings, and the
+/// `minItems` of `citations`. The tests compare this shape with the schema on a set of changed manifests.
+enum T {
+    /// An integer >= 0.
+    Int,
+    /// A number >= 0.
+    Pos,
+    /// Any number.
+    Num,
+    Str,
+    Bool,
+    /// `YYYY-MM-DDTHH:MM:SSZ`.
+    Ts,
+    /// Lower-case hex of 64 digits.
+    Sha,
+    /// Lower-case hex of this many digits.
+    Hex(usize),
+    /// This string.
+    Const(&'static str),
+    /// One of these strings.
+    Enum(&'static [&'static str]),
+    /// `null`, or the shape.
+    Opt(&'static T),
+    /// An object with exactly these keys, all required.
+    Obj(&'static [(&'static str, &'static T)]),
+    /// An object whose values have the shape.
+    Map(&'static T),
+    /// An array of the shape.
+    Arr(&'static T),
+}
+
+static SITES_COUNTS: T = T::Obj(&[
+    ("read", &T::Int),
+    ("used", &T::Int),
+    ("unused", &T::Int),
+    ("unused_by_reason", &T::Map(&T::Int)),
+    ("scored_serthr", &T::Int),
+    ("scored_tyr", &T::Int),
+    ("encode_failed", &T::Int),
+    ("zero_links", &T::Int),
+]);
+static LINKS_COUNTS: T = T::Obj(&[
+    ("evaluated", &T::Int),
+    ("kept", &T::Int),
+    (
+        "dropped",
+        &T::Obj(&[
+            ("min_percentile", &T::Int),
+            ("no_percentile", &T::Int),
+            ("top_k", &T::Int),
+            ("total", &T::Int),
+        ]),
+    ),
+    ("written", &T::Int),
+    ("missing_percentile", &T::Int),
+]);
+static EDGES_COUNTS: T = T::Obj(&[("written", &T::Int), ("not_written", &T::Map(&T::Int))]);
+static MATRIX: T = T::Obj(&[
+    ("total", &T::Int),
+    ("canonical", &T::Int),
+    ("non_canonical", &T::Int),
+    ("scored", &T::Int),
+]);
+static COUNTS: T = T::Obj(&[
+    ("sites", &SITES_COUNTS),
+    ("links", &LINKS_COUNTS),
+    ("edges", &EDGES_COUNTS),
+    ("matrices", &T::Map(&MATRIX)),
+]);
+static SITES_INPUT: T = T::Obj(&[
+    ("file", &T::Opt(&T::Str)),
+    ("sha256", &T::Sha),
+    ("rows", &T::Int),
+    (
+        "shape",
+        &T::Enum(&["columns", "site_id", "window", "entities"]),
+    ),
+    ("ptm_assumed", &T::Bool),
+]);
+static SEQUENCES_INPUT: T = T::Obj(&[
+    ("file", &T::Opt(&T::Str)),
+    ("sha256", &T::Sha),
+    ("records_read", &T::Int),
+    ("records_kept", &T::Int),
+    ("skipped", &T::Map(&T::Int)),
+    ("nonstandard", &T::Int),
+]);
+static LIBRARY_INPUT: T = T::Obj(&[
+    ("package", &T::Str),
+    ("source", &T::Opt(&T::Str)),
+    ("version", &T::Opt(&T::Str)),
+    ("url", &T::Opt(&T::Str)),
+    ("sdist_sha256", &T::Opt(&T::Sha)),
+    ("path", &T::Opt(&T::Str)),
+    ("retrieved", &T::Opt(&T::Str)),
+    ("licence", &T::Const(KL_LICENCE)),
+    ("cache_key", &T::Sha),
+    (
+        "warnings",
+        &T::Arr(&T::Obj(&[
+            ("kind", &T::Opt(&T::Enum(&["ser_thr", "tyrosine"]))),
+            ("subject", &T::Str),
+            ("reason", &T::Str),
+        ])),
+    ),
+]);
+static OPTIONS: T = T::Obj(&[
+    ("parity", &T::Bool),
+    ("score_decimals", &T::Int),
+    ("percentile_decimals", &T::Int),
+    ("min_percentile", &T::Opt(&T::Num)),
+    ("top_k", &T::Opt(&T::Int)),
+    ("include_noncanonical", &T::Bool),
+    ("scoring_mode", &T::Str),
+]);
+static LICENCES: T = T::Obj(&[
+    ("licences", &T::Arr(&T::Str)),
+    ("non_commercial", &T::Bool),
+    ("no_redistribution", &T::Bool),
+    ("notes", &T::Arr(&T::Str)),
+    (
+        "inputs",
+        &T::Arr(&T::Obj(&[
+            ("name", &T::Str),
+            ("licence", &T::Str),
+            ("note", &T::Opt(&T::Str)),
+        ])),
+    ),
+]);
+static CITATION: T = T::Obj(&[
+    ("authors", &T::Str),
+    ("title", &T::Str),
+    ("journal", &T::Str),
+    ("year", &T::Int),
+    ("volume", &T::Int),
+    ("pages", &T::Str),
+    ("doi", &T::Str),
+]);
+static MANIFEST: T = T::Obj(&[
+    ("format", &T::Const(MANIFEST_FORMAT)),
+    (
+        "ptmlink",
+        &T::Obj(&[("version", &T::Str), ("git_commit", &T::Opt(&T::Hex(40)))]),
+    ),
+    ("created", &T::Ts),
+    ("timings_recorded", &T::Bool),
+    ("timings", &T::Map(&T::Pos)),
+    (
+        "inputs",
+        &T::Obj(&[
+            ("sites", &SITES_INPUT),
+            ("sequences", &T::Opt(&SEQUENCES_INPUT)),
+            ("library", &LIBRARY_INPUT),
+        ]),
+    ),
+    ("options", &OPTIONS),
+    ("counts", &COUNTS),
+    (
+        "outputs",
+        &T::Arr(&T::Obj(&[
+            (
+                "file",
+                &T::Enum(&["links.parquet", "links.csv", "edges.parquet", "sites.csv"]),
+            ),
+            ("rows", &T::Int),
+            ("bytes", &T::Int),
+            ("sha256", &T::Sha),
+        ])),
+    ),
+    ("licences", &LICENCES),
+    ("citations", &T::Arr(&CITATION)),
+]);
+
+/// Differences between a manifest and the shape of `schema/manifest.schema.json`, as sentences with JSON paths.
+/// Empty when the manifest has the shape.
+pub fn manifest_errors(m: &Value) -> Vec<String> {
+    let mut errs = Vec::new();
+    walk(&MANIFEST, m, "", &mut errs);
+    errs
+}
+
+fn is_hex(s: &str, n: usize) -> bool {
+    s.len() == n
+        && s.bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+fn is_timestamp(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() == 20
+        && b.iter().enumerate().all(|(i, c)| match i {
+            4 | 7 => *c == b'-',
+            10 => *c == b'T',
+            13 | 16 => *c == b':',
+            19 => *c == b'Z',
+            _ => c.is_ascii_digit(),
+        })
+}
+
+fn walk(t: &T, v: &Value, path: &str, errs: &mut Vec<String>) {
+    let at = if path.is_empty() { "/" } else { path };
+    let fail = |errs: &mut Vec<String>, what: &str| errs.push(format!("{at}: expected {what}"));
+    match t {
+        T::Int => {
+            if v.as_u64().is_none() {
+                fail(errs, "an integer >= 0");
+            }
+        }
+        T::Pos => {
+            if !v.as_f64().is_some_and(|x| x >= 0.0) {
+                fail(errs, "a number >= 0");
+            }
+        }
+        T::Num => {
+            if !v.is_number() {
+                fail(errs, "a number");
+            }
+        }
+        T::Str => {
+            if !v.is_string() {
+                fail(errs, "a string");
+            }
+        }
+        T::Bool => {
+            if !v.is_boolean() {
+                fail(errs, "a boolean");
+            }
+        }
+        T::Ts => {
+            if !v.as_str().is_some_and(is_timestamp) {
+                fail(errs, "a UTC time YYYY-MM-DDTHH:MM:SSZ");
+            }
+        }
+        T::Sha => {
+            if !v.as_str().is_some_and(|s| is_hex(s, 64)) {
+                fail(errs, "a sha256 (64 lower-case hex digits)");
+            }
+        }
+        T::Hex(n) => {
+            if !v.as_str().is_some_and(|s| is_hex(s, *n)) {
+                fail(errs, &format!("{n} lower-case hex digits"));
+            }
+        }
+        T::Const(c) => {
+            if v.as_str() != Some(c) {
+                fail(errs, &format!("\"{c}\""));
+            }
+        }
+        T::Enum(opts) => {
+            if !v.as_str().is_some_and(|s| opts.contains(&s)) {
+                fail(errs, &format!("one of {opts:?}"));
+            }
+        }
+        T::Opt(inner) => {
+            if !v.is_null() {
+                walk(inner, v, path, errs);
+            }
+        }
+        T::Obj(fields) => match v.as_object() {
+            None => fail(errs, "an object"),
+            Some(o) => {
+                for (k, sub) in fields.iter() {
+                    match o.get(*k) {
+                        None => errs.push(format!("{path}/{k}: missing")),
+                        Some(x) => walk(sub, x, &format!("{path}/{k}"), errs),
+                    }
+                }
+                for k in o.keys() {
+                    if !fields.iter().any(|(f, _)| f == k) {
+                        errs.push(format!("{path}/{k}: not a key of the schema"));
+                    }
+                }
+            }
+        },
+        T::Map(inner) => match v.as_object() {
+            None => fail(errs, "an object"),
+            Some(o) => {
+                for (k, x) in o {
+                    walk(inner, x, &format!("{path}/{k}"), errs);
+                }
+            }
+        },
+        T::Arr(inner) => match v.as_array() {
+            None => fail(errs, "an array"),
+            Some(a) => {
+                for (i, x) in a.iter().enumerate() {
+                    walk(inner, x, &format!("{path}/{i}"), errs);
+                }
+            }
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_csv;
+
+    #[test]
+    fn csv_records_with_quotes_and_line_endings() {
+        let r = parse_csv("a,\"b,c\",\"d\"\"e\"\r\n1,,\"x\ny\"\n").unwrap();
+        assert_eq!(r[0], vec!["a", "b,c", "d\"e"]);
+        assert_eq!(r[1], vec!["1", "", "x\ny"]);
+        assert_eq!(r.len(), 2);
+        assert_eq!(parse_csv("a,b").unwrap(), vec![vec!["a", "b"]]);
+        assert!(parse_csv("a,\"b").is_err());
+    }
+}

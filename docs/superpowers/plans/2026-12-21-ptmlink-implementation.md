@@ -98,7 +98,7 @@ rebased onto `main`). The owner reviews, merges and tags; the agent never pushes
 - [x] **4.1 Bundle writer**: `links.parquet`/`.csv`, `edges.parquet` (ptmweave format v1 edge columns), `sites.csv`,
   `manifest.json` (spec 6). JSON schemas in `schema/` (and a packaged copy, checked identical by
   `check_release.py`). Schema tests.
-- [ ] **4.2 `check`**: validate a bundle (schema, sha256s, counts consistent).
+- [x] **4.2 `check`**: validate a bundle (schema, sha256s, counts consistent).
 - [ ] **4.3 Progress**: `Progress` trait, terminal bars/spinners, `--progress json`, `--quiet`; timings per stage in
   the manifest. Port the design of ptmcurve `src/progress.rs`.
 

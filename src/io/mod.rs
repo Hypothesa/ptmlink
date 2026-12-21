@@ -42,11 +42,13 @@
 //! The schemas of the tables are `schema/links.schema.json` and `schema/edges.schema.json` (a copy ships in the
 //! Python package); tests compare the written parquet files with them.
 
+pub mod check;
 mod csvw;
 pub mod manifest;
 mod tables;
 mod writer;
 
+pub use check::{CheckReport, Finding, Severity, check_bundle};
 pub use tables::{EDGE_COLUMNS, LINKS_COLUMNS};
 pub use writer::{
     BundleError, BundleSpec, BundleSummary, BundleWriter, InputFile, InputLicence, LibraryInfo,
