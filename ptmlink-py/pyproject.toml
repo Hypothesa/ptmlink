@@ -20,6 +20,8 @@ dynamic = ["version"]
 
 [project.optional-dependencies]
 pandas = ["pandas>=2"]
+# The test suite (ptmlink-py/tests): pytest, the DataFrame and table inputs, numpy for the seeded windows.
+test = ["pytest>=8", "pandas>=2", "pyarrow>=14", "numpy>=2"]
 
 [tool.maturin]
 module-name = "ptmlink._ptmlink"

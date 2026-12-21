@@ -6,6 +6,22 @@ from typing import Any, Protocol
 
 import pyarrow as pa
 
+__all__ = [
+    "BundleError",
+    "CheckReport",
+    "DataError",
+    "FetchError",
+    "Finding",
+    "InputError",
+    "LinksBundle",
+    "PtmlinkError",
+    "PtmlinkWarning",
+    "__version__",
+    "check",
+    "fetch",
+    "read",
+    "score",
+]
 __version__: str
 DEFAULT_LIBRARY_VERSION: str
 MANIFEST_METADATA_KEY: bytes
@@ -23,35 +39,35 @@ class _DataFrame(Protocol):
     columns: Any
     def __len__(self) -> int: ...
 
-PathLike = str | os.PathLike[str]
-Sites = PathLike | pa.Table | pa.RecordBatch | _DataFrame
-Sequences = PathLike | Mapping[str, str] | pa.Table | _DataFrame | Any
-Progress = Callable[[dict[str, Any]], None]
+_PathLike = str | os.PathLike[str]
+_Sites = _PathLike | pa.Table | pa.RecordBatch | _DataFrame
+_Sequences = _PathLike | Mapping[str, str] | pa.Table | _DataFrame | Any
+_Progress = Callable[[dict[str, Any]], None]
 
 def score(
-    sites: Sites,
-    sequences: Sequences | None = None,
-    library: PathLike | None = None,
+    sites: _Sites,
+    sequences: _Sequences | None = None,
+    library: _PathLike | None = None,
     *,
     min_percentile: float | None = None,
     top_k: int | None = None,
     include_noncanonical: bool = False,
     parity: bool = True,
-    out: PathLike | None = None,
+    out: _PathLike | None = None,
     csv: bool = False,
     overwrite: bool = False,
-    progress: Progress | None = None,
+    progress: _Progress | None = None,
     threads: int | None = None,
     verify: bool = False,
-    cache: PathLike | None = None,
+    cache: _PathLike | None = None,
     library_version: str = ...,
 ) -> pa.Table: ...
 def fetch(
     version: str = ...,
-    cache: PathLike | None = None,
-    from_installed: PathLike | None = None,
+    cache: _PathLike | None = None,
+    from_installed: _PathLike | None = None,
     force: bool = False,
-    progress: Progress | None = None,
+    progress: _Progress | None = None,
 ) -> dict[str, Any]: ...
 
 @dataclass(frozen=True)
@@ -62,7 +78,7 @@ class LinksBundle:
     manifest: dict[str, Any]
     path: Path
 
-def read(dir: PathLike) -> LinksBundle: ...
+def read(dir: _PathLike) -> LinksBundle: ...
 
 @dataclass(frozen=True)
 class Finding:
@@ -76,4 +92,4 @@ class CheckReport:
     findings: tuple[Finding, ...]
     def __bool__(self) -> bool: ...
 
-def check(dir: PathLike) -> CheckReport: ...
+def check(dir: _PathLike) -> CheckReport: ...

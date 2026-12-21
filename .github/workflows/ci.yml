@@ -172,20 +172,16 @@ jobs:
         with:
           key: python-${{ matrix.python }}
       - name: maturin develop and pytest
+        # The test extra (pyproject.toml: pytest, pandas, pyarrow, numpy) is installed with the package.
+        # Pytest runs from the repository root; an empty or missing test directory fails the job.
         working-directory: ptmlink-py
         run: |
           python -m venv "$RUNNER_TEMP/venv"
           . "$RUNNER_TEMP/venv/bin/activate"
-          pip install "maturin>=1.7,<2" pytest
-          maturin develop
-          # pytest exits 5 when no tests are collected. Tolerated only until
-          # the Python tests land (task 6.2); remove this tolerance then, so
-          # an empty test directory fails the job.
-          set +e
-          pytest -q
-          status=$?
-          set -e
-          if [ "$status" -ne 0 ] && [ "$status" -ne 5 ]; then exit "$status"; fi
+          pip install "maturin>=1.7,<2"
+          maturin develop --extras test
+          cd ..
+          pytest -q ptmlink-py/tests
 
   public-safe:
     # tools/check_public_safe.py (task 0.3): no Kinase Library data in git, in

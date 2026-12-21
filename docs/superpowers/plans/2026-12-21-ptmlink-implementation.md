@@ -112,7 +112,7 @@ rebased onto `main`). The owner reviews, merges and tags; the agent never pushes
 
 - [x] **6.1** `ptmlink-py` with maturin: `score`, `fetch`, `read`, `check`; inputs as pandas/pyarrow or paths;
   output a pyarrow Table (pandas via `.to_pandas()`); GIL released during scoring; progress callback.
-- [ ] **6.2** pytest suite on the fake library (Python 3.11 and 3.14); type stubs (`.pyi`) and docstrings.
+- [x] **6.2** pytest suite on the fake library (Python 3.11 and 3.14); type stubs (`.pyi`) and docstrings.
 - [ ] **6.3** Wheels workflow (maturin-action; Linux x86_64/aarch64 manylinux, macOS x86_64/arm64, Windows x86_64),
   built in CI on every PR touching `ptmlink-py/` or `src/`, published only by the release workflow.
 
