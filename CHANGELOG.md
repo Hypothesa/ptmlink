@@ -8,6 +8,20 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Calibration core (task 9.2), library only (`ptmlink::calibrate`; the CLI and `calibration.json` are task 9.3):
+  L2-regularised logistic regression by Newton / IRLS with the exact gradient and Hessian (penalty on the coefficients,
+  not the intercept; step halving; a convergence report with iterations, gradient norm and a `converged` flag that is
+  false for an unpenalised fit on separable data), deterministic grouped k-fold by kinase or by substrate protein
+  (seeded balanced greedy, the assignment is returned for storage), nested selection of lambda from a caller-given grid
+  (`LambdaGrid::log_spaced`; no default grid) by inner grouped folds on the training groups only, an isotonic step
+  (pool-adjacent-violators, linear interpolation, clamped outside the training range) used only when the inner folds
+  show a lower held-out Brier score, and the metrics AUROC (tie-aware, exact), AUPRC (average precision), Brier,
+  log-loss, reliability curve and a per-group breakdown. A missing context is imputed 0 **plus** a per-network missing
+  indicator, a null gate is 0 plus an indicator; standardisation comes from training rows only. Tested against closed
+  forms (intercept only, two-group logit), stationarity at 1e-9, an independent gradient-descent solution, brute-force
+  isotonic and Mann-Whitney counts, and a leakage test (changing held-out labels leaves the fitted model unchanged).
+  Not run: any fit on real Kinase Library scores or curated pairs.
+
 - API stability test (`ptmlink-py/tests/test_ptmweave_contract.py`) pins the Python API that ptmweave 0.2.0 uses (built
   against 604dc15); it passes on 604dc15 and on feat/v0.2. "API stability" sections in `docs/python.md` and `RELEASING.md`:
   for 0.1.x the signatures are frozen, later versions only add. I-2 written in `docs/INTEGRATION.md` (task 11.2 stays open).

@@ -148,7 +148,7 @@ rebased onto `main`). The owner reviews, merges and tags; the agent never pushes
 ## Phase 9: gate and calibration
 
 - [x] **9.1** Expression table reader; gate flag on links.
-- [ ] **9.2** Logistic regression (IRLS with L2), tests against a closed form / reference values computed in the test
+- [x] **9.2** Logistic regression (IRLS with L2), tests against a closed form / reference values computed in the test
   from first principles; grouped k-fold by kinase and by substrate protein; optional isotonic step chosen on folds.
 - [ ] **9.3** `calibration.json` (coefficients, features, folds, metrics, matrix and network versions, input
   sha256s, licence block); `ptmlink calibrate` and `score --calibration`, which refuses mismatched versions or

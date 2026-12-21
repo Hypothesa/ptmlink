@@ -1,0 +1,96 @@
+//! Isotonic (monotone non-decreasing) regression by pool-adjacent-violators, with monotone interpolation.
+//!
+//! [`Isotonic::fit`] minimises `sum_i (y_i - f(x_i))^2` over non-decreasing `f` (the L2 projection onto the monotone
+//! cone). Equal `x` are pooled first (their mean), then PAV merges neighbouring blocks while the left block mean
+//! exceeds the right. The fitted function is stored as one `(x_lo, x_hi, value)` triple per block.
+//!
+//! Prediction: inside a block the value is constant; between two neighbouring blocks it is interpolated linearly from
+//! the left block's value at its `x_hi` to the right block's value at its `x_lo` (so it is continuous and
+//! non-decreasing); **outside the training range it is clamped** to the first or last block value, never extrapolated.
+
+use super::CalibrateError;
+
+/// A fitted isotonic function.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Isotonic {
+    /// `(x_lo, x_hi, value)` per block, ascending in x and in value.
+    blocks: Vec<(f64, f64, f64)>,
+}
+
+impl Isotonic {
+    /// Fit by PAV. `x` are the scores (the out-of-fold predictions), `y` the 0/1 labels.
+    ///
+    /// # Errors
+    /// Empty or mismatched input, or a non-finite value.
+    pub fn fit(x: &[f64], y: &[bool]) -> Result<Isotonic, CalibrateError> {
+        if x.is_empty() {
+            return Err(CalibrateError::Empty);
+        }
+        if x.len() != y.len() {
+            return Err(CalibrateError::Shape(format!(
+                "x {} vs y {}",
+                x.len(),
+                y.len()
+            )));
+        }
+        if x.iter().any(|v| !v.is_finite()) {
+            return Err(CalibrateError::NonFinite("isotonic x".into()));
+        }
+        let mut idx: Vec<usize> = (0..x.len()).collect();
+        idx.sort_by(|a, b| x[*a].total_cmp(&x[*b]));
+        // blocks: (x_lo, x_hi, weight sum, mean)
+        let mut st: Vec<(f64, f64, f64, f64)> = Vec::new();
+        let mut i = 0;
+        while i < idx.len() {
+            let xv = x[idx[i]];
+            let (mut s, mut c) = (0.0, 0.0);
+            while i < idx.len() && x[idx[i]] == xv {
+                s += if y[idx[i]] { 1.0 } else { 0.0 };
+                c += 1.0;
+                i += 1;
+            }
+            st.push((xv, xv, c, s / c));
+            while st.len() >= 2 && st[st.len() - 2].3 > st[st.len() - 1].3 {
+                let b = st.pop().unwrap_or((0.0, 0.0, 0.0, 0.0));
+                let a = st.pop().unwrap_or((0.0, 0.0, 0.0, 0.0));
+                let w = a.2 + b.2;
+                st.push((a.0, b.1, w, (a.2 * a.3 + b.2 * b.3) / w));
+            }
+        }
+        Ok(Isotonic {
+            blocks: st.into_iter().map(|(lo, hi, _, m)| (lo, hi, m)).collect(),
+        })
+    }
+
+    /// The blocks `(x_lo, x_hi, value)`.
+    pub fn blocks(&self) -> &[(f64, f64, f64)] {
+        &self.blocks
+    }
+
+    /// Fitted values at the training points are `predict(x_i)`; see the module documentation for interpolation and
+    /// clamping.
+    pub fn predict(&self, x: f64) -> f64 {
+        let b = &self.blocks;
+        if x <= b[0].0 {
+            return b[0].2;
+        }
+        let last = b[b.len() - 1];
+        if x >= last.1 {
+            return last.2;
+        }
+        // first block whose x_hi >= x
+        let i = b.partition_point(|blk| blk.1 < x);
+        let blk = b[i];
+        if x >= blk.0 {
+            return blk.2;
+        }
+        let prev = b[i - 1];
+        let t = (x - prev.1) / (blk.0 - prev.1);
+        prev.2 + t * (blk.2 - prev.2)
+    }
+
+    /// `predict` for many values.
+    pub fn predict_many(&self, x: &[f64]) -> Vec<f64> {
+        x.iter().map(|v| self.predict(*v)).collect()
+    }
+}
