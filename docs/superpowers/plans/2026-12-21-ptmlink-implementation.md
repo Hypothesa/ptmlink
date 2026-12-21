@@ -104,7 +104,7 @@ rebased onto `main`). The owner reviews, merges and tags; the agent never pushes
 
 ## Phase 5: CLI
 
-- [ ] **5.1** `ptmlink fetch | inspect | score | check` with clap, `--help` text with examples, exit codes, errors
+- [x] **5.1** `ptmlink fetch | inspect | score | check` with clap, `--help` text with examples, exit codes, errors
   that say what to do. `inspect` prints what the input contains and what would be dropped and why.
 - [ ] **5.2** CLI integration tests (assert_cmd) on the fake library; snapshot of `--help`.
 

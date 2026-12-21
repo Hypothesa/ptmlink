@@ -19,7 +19,7 @@ default-members = [".", "ptmlink-py"]
 [features]
 default = ["parquet"]
 # Command-line binary `ptmlink`.
-cli = ["fetch", "dep:indicatif"]
+cli = ["fetch", "parquet", "dep:indicatif", "dep:clap", "dep:tracing", "dep:tracing-subscriber"]
 # Download the Kinase Library sdist from PyPI (blocking HTTPS client, rustls). The only code that uses the network is
 # `src/fetch.rs`. Off in a bare library build (`default-features = false`); the CLI and the Python bindings enable it.
 fetch = ["dep:ureq", "dep:rustls", "dep:flate2", "dep:tar", "dep:serde_json"]
@@ -63,6 +63,10 @@ serde_json = { version = "1.0.157", optional = true }
 # Progress bars for the `cli` renderers (`ptmlink::render`); default features off (no unicode-width, no wasm).
 indicatif = { version = "0.18.6", default-features = false, optional = true }
 rayon = "1.12.0"
+# Command line (`cli` feature only).
+clap = { version = "4.6.10", features = ["derive", "wrap_help"], optional = true }
+tracing = { version = "0.1.45", optional = true }
+tracing-subscriber = { version = "0.3.24", default-features = false, features = ["env-filter", "fmt", "ansi"], optional = true }
 
 [dev-dependencies]
 tempfile = "3.27.0"
