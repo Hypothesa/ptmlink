@@ -118,7 +118,7 @@ rebased onto `main`). The owner reviews, merges and tags; the agent never pushes
 
 ## Phase 7: docs, release preparation v0.1.0
 
-- [ ] **7.1** Docs pages written: quick start (CLI and Python), method (the score, percentile, parity results),
+- [x] **7.1** Docs pages written: quick start (CLI and Python), method (the score, percentile, parity results),
   data and licences (what is fetched, CC BY-NC-SA consequences), formats (links, edges, manifest, sites), limitations
   (sequence only, no cell context in v0.1), changelog. README: what, status, install, 10-line example, ecosystem
   table, licence, citation. Every number in docs comes from a report in `benchmarks/reports/`.
