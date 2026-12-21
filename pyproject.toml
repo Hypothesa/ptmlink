@@ -1,0 +1,15 @@
+# Tooling only: the documentation site's dependency group. Not a package; the Python package is ptmlink-py/.
+[project]
+name = "ptmlink-docs"
+version = "0.0.0"
+description = "Documentation tooling for ptmlink (not published)."
+requires-python = ">=3.11"
+dependencies = []
+
+[tool.uv]
+package = false
+
+[dependency-groups]
+docs = [
+    "zensical==0.1.6",
+]
