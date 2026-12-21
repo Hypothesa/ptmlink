@@ -261,7 +261,8 @@ fn edges_are_the_links_as_ptmweave_v1_edges() {
             "source_db",
             "db_version",
             "reference",
-            "licence"
+            "licence",
+            "score_kind"
         ]
     );
     let src: Vec<_> = b.iter().flat_map(|x| strs(x, "source_id")).collect();
@@ -284,12 +285,14 @@ fn edges_are_the_links_as_ptmweave_v1_edges() {
         "db_version",
         "reference",
         "licence",
+        "score_kind",
     ] {
         let v: Vec<_> = b.iter().flat_map(|x| strs(x, col)).collect();
         let want = match col {
             "edge_type" => "enzyme->site",
             "evidence_class" => "predicted",
-            "source_db" => "ptmlink:kinase_library",
+            "source_db" => "kinase_library",
+            "score_kind" => "percentile",
             "db_version" => "0.0.0-invented",
             "reference" => "doi:10.1038/s41586-022-05575-3;doi:10.1038/s41586-024-07407-y",
             _ => "CC BY-NC-SA 3.0",
@@ -370,7 +373,16 @@ fn manifest_counts_obey_the_sum_identities() {
     assert_eq!(n(&l["written"]), r.links.len() as u64);
     let e = &c["edges"];
     let nw: u64 = e["not_written"].as_object().unwrap().values().map(n).sum();
-    assert_eq!(n(&e["written"]) + nw, n(&l["written"]));
+    assert_eq!(n(&e["written"]) + n(&e["collapsed"]) + nw, n(&l["written"]));
+    assert_eq!(
+        n(&e["links_with_ids"]),
+        n(&e["written"]) + n(&e["collapsed"])
+    );
+    assert_eq!(
+        n(&e["collapsed"]),
+        0,
+        "the fixture has one matrix per accession"
+    );
     assert_eq!(c["matrices"]["ser_thr"]["total"], 3);
     assert_eq!(c["matrices"]["tyrosine"]["total"], 2);
     assert_eq!(c["matrices"]["tyrosine"]["scored"], 2);
@@ -795,12 +807,18 @@ fn schemas_reject_what_they_should() {
     }
     let e = jsonschema::validator_for(&schema("edges.schema.json")).unwrap();
     let row = json!({"source_id":"Q0FAK1","target_id":"Q0SEQ1-S-13-phospho","edge_type":"enzyme->site","sign":1,"score":1.5,
-        "evidence_class":"predicted","source_db":"ptmlink:kinase_library","db_version":null,"reference":null,"licence":"x"});
+        "evidence_class":"predicted","source_db":"kinase_library","db_version":null,"reference":null,"licence":"x","score_kind":"percentile"});
     assert!(e.is_valid(&row));
     assert!(!e.is_valid(&json!({"source_id":"a"})), "missing columns");
     let mut r2 = row.clone();
     r2["sign"] = json!(2);
     assert!(!e.is_valid(&r2));
+    let mut r3 = row.clone();
+    r3["score_kind"] = json!("rank");
+    assert!(!e.is_valid(&r3), "score_kind is percentile or probability");
+    let mut r4 = row.clone();
+    r4["score_kind"] = json!("probability");
+    assert!(e.is_valid(&r4));
 }
 
 #[test]
@@ -857,4 +875,183 @@ fn the_citations_equal_citation_cff() {
         );
         assert_eq!(value(e, "doi"), c.doi);
     }
+}
+
+// ---- Owner v0.1 changes: score_kind, one edge per (enzyme, site), source_db, generator. ---------------------------
+
+/// Two matrices of one accession (FAKA/FAKB share `Q0FAK1`, FAKY1/FAKY2 share `Q0FAK4`): INVENTED, set in memory.
+fn run_with_shared_accessions() -> Run {
+    let mut r = run();
+    let mut kinases = (*r.links.kinases).clone();
+    for k in &mut kinases {
+        match k.matrix.as_str() {
+            "FAKB" => k.enzyme_id = "Q0FAK1".into(),
+            "FAKY2" => k.enzyme_id = "Q0FAK4".into(),
+            _ => {}
+        }
+    }
+    r.links.kinases = std::sync::Arc::new(kinases);
+    r
+}
+
+/// The winner of each (enzyme, site) by the documented rule, computed independently of the writer: highest
+/// percentile (null lowest), then higher log2_score (null lowest), then the smaller matrix name.
+fn expected_winners(r: &Run) -> Vec<(String, String, Option<f64>, String)> {
+    use std::collections::BTreeMap;
+    type Cand = (Option<f64>, Option<f64>, String);
+    let mut best: BTreeMap<(String, String), Cand> = BTreeMap::new();
+    for i in 0..r.links.len() {
+        let (Some(e), Some(s)) = (r.links.enzyme_id(i), r.links.site_id(&r.sites, i)) else {
+            continue;
+        };
+        let nan = |x: f64| Some(x).filter(|v| !v.is_nan());
+        let cand = (
+            nan(r.links.percentile[i]),
+            nan(r.links.log2_score[i]),
+            r.links.matrix(i).to_string(),
+        );
+        let slot = best
+            .entry((e.to_string(), s))
+            .or_insert_with(|| cand.clone());
+        // null is lowest; then higher value; then smaller matrix name.
+        let cmp = |x: Option<f64>, y: Option<f64>| match (x, y) {
+            (None, None) => std::cmp::Ordering::Equal,
+            (None, Some(_)) => std::cmp::Ordering::Less,
+            (Some(_), None) => std::cmp::Ordering::Greater,
+            (Some(a), Some(b)) => a.total_cmp(&b),
+        };
+        let better = cmp(cand.0, slot.0)
+            .then(cmp(cand.1, slot.1))
+            .then(slot.2.cmp(&cand.2))
+            == std::cmp::Ordering::Greater;
+        if better {
+            *slot = cand;
+        }
+    }
+    best.into_iter()
+        .map(|((e, s), (p, _, m))| (e, s, p, m))
+        .collect()
+}
+
+#[test]
+fn edges_hold_one_row_per_enzyme_and_site_with_the_best_percentile() {
+    let r = run_with_shared_accessions();
+    let d = tempfile::tempdir().unwrap();
+    write(&r, d.path(), true);
+    let src = all(d.path(), "edges.parquet", |b| strs(b, "source_id"));
+    let tgt = all(d.path(), "edges.parquet", |b| strs(b, "target_id"));
+    let sc = all(d.path(), "edges.parquet", |b| f64s(b, "score"));
+    let mut got: Vec<(String, String, Option<f64>)> = (0..src.len())
+        .map(|i| (src[i].clone().unwrap(), tgt[i].clone().unwrap(), sc[i]))
+        .collect();
+    let keys: std::collections::BTreeSet<_> =
+        got.iter().map(|(e, s, _)| (e.clone(), s.clone())).collect();
+    assert_eq!(keys.len(), got.len(), "no (enzyme, site) twice");
+    got.sort_by(|a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));
+    let want: Vec<_> = expected_winners(&r)
+        .into_iter()
+        .map(|(e, s, p, _)| (e, s, p))
+        .collect();
+    assert_eq!(got, want);
+    // links.parquet keeps one row per matrix.
+    assert_eq!(
+        all(d.path(), "links.parquet", |b| strs(b, "matrix")).len(),
+        r.links.len()
+    );
+    let m = manifest(d.path());
+    let e = &m["counts"]["edges"];
+    let collapsed = e["collapsed"].as_u64().unwrap();
+    assert!(collapsed > 0, "the shared accessions must collapse links");
+    assert_eq!(e["written"].as_u64().unwrap(), got.len() as u64);
+    assert_eq!(e["links_with_ids"].as_u64().unwrap(), r.links.len() as u64);
+    assert_eq!(
+        e["written"].as_u64().unwrap() + collapsed,
+        r.links.len() as u64
+    );
+    assert!(ptmlink::io::check_bundle(d.path()).ok);
+}
+
+#[test]
+fn edge_rows_follow_the_winning_links_position() {
+    // Edges are in links order of the winning link: input-site order, then the scorer's rank order.
+    let r = run_with_shared_accessions();
+    let d = tempfile::tempdir().unwrap();
+    write(&r, d.path(), false);
+    let tgt: Vec<String> = all(d.path(), "edges.parquet", |b| strs(b, "target_id"))
+        .into_iter()
+        .flatten()
+        .collect();
+    let mut seen: Vec<String> = Vec::new();
+    for t in &tgt {
+        if seen.last() != Some(t) {
+            assert!(!seen.contains(t), "the edges of a site are contiguous");
+            seen.push(t.clone());
+        }
+    }
+    let link_sites: Vec<_> = (0..r.links.len())
+        .filter_map(|i| r.links.site_id(&r.sites, i))
+        .collect();
+    let mut order: Vec<String> = Vec::new();
+    for s in link_sites {
+        if order.last() != Some(&s) {
+            order.push(s);
+        }
+    }
+    let seen_in_links: Vec<_> = order.into_iter().filter(|s| seen.contains(s)).collect();
+    assert_eq!(seen, seen_in_links);
+}
+
+#[test]
+fn a_tie_on_percentile_goes_to_log2_score_then_to_the_smaller_matrix_name() {
+    let mut r = run_with_shared_accessions();
+    // Site of the first FAKA link: give FAKA and FAKB the same percentile.
+    let ia = (0..r.links.len())
+        .find(|&i| r.links.matrix(i) == "FAKA")
+        .unwrap();
+    let site = r.links.site[ia];
+    let ib = (0..r.links.len())
+        .find(|&i| r.links.matrix(i) == "FAKB" && r.links.site[i] == site)
+        .unwrap();
+    r.links.percentile[ia] = 50.0;
+    r.links.percentile[ib] = 50.0;
+    r.links.log2_score[ia] = 1.0;
+    r.links.log2_score[ib] = 2.0;
+    let sid = r.links.site_id(&r.sites, ia).unwrap();
+    let score_of = |r: &Run| {
+        let d = tempfile::tempdir().unwrap();
+        write(r, d.path(), false);
+        let tgt = all(d.path(), "edges.parquet", |b| strs(b, "target_id"));
+        let src = all(d.path(), "edges.parquet", |b| strs(b, "source_id"));
+        let sc = all(d.path(), "edges.parquet", |b| f64s(b, "score"));
+        let i = (0..tgt.len())
+            .find(|&i| tgt[i].as_deref() == Some(&sid) && src[i].as_deref() == Some("Q0FAK1"))
+            .unwrap();
+        sc[i]
+    };
+    assert_eq!(score_of(&r), Some(50.0));
+    // Equal everything: the winner is FAKA (smaller name); the pair still gives one edge.
+    r.links.log2_score[ib] = 1.0;
+    assert_eq!(score_of(&r), Some(50.0));
+    let expected = expected_winners(&r);
+    let w = expected
+        .iter()
+        .find(|(e, s, _, _)| e == "Q0FAK1" && *s == sid)
+        .unwrap();
+    assert_eq!(w.3, "FAKA");
+}
+
+#[test]
+fn the_manifest_records_the_edge_rules_and_the_generator() {
+    let r = run();
+    let d = tempfile::tempdir().unwrap();
+    write(&r, d.path(), false);
+    let m = manifest(d.path());
+    assert_eq!(m["edges"]["score_kind"], "percentile");
+    assert_eq!(m["edges"]["source_db"], "kinase_library");
+    let rule = m["edges"]["dedup_rule"].as_str().unwrap();
+    assert!(rule.contains("one row per (enzyme_id, site_id)") && rule.contains("matrix name"));
+    assert_eq!(m["generator"]["name"], "ptmlink");
+    assert_eq!(m["generator"]["version"], ptmlink::VERSION);
+    assert!(m["generator"].get("git_commit").is_some());
+    assert!(m.get("ptmlink").is_none(), "replaced by `generator`");
 }

@@ -44,6 +44,18 @@ release. The data are not shipped: the user installs `kinase-library==1.8.0` or 
 
 ### Added
 
+- `edges.parquet` has an eleventh column, `score_kind` (`percentile` in v0.1, `probability` in v0.2), recorded in the
+  manifest as `edges.score_kind` and verified by `ptmlink check`. ptmweave's `check` reads it as an extra column and drops
+  it silently (see `docs/INTEGRATION.md`).
+- `edges.parquet` has **one row per (`enzyme_id`, `site_id`)**: the link with the highest percentile wins (ties: higher
+  log2 score, then the smaller matrix name). The rule is the manifest's `edges.dedup_rule`; `counts.edges` has
+  `links_with_ids`, `written` and `collapsed`; `check` verifies `edges == dedupe(links)` exactly. `links.parquet` keeps
+  one row per matrix. The score summary and the Python result dict report the collapsed links.
+- Edge `source_db` is `kinase_library` (the data source, the key ptmweave uses for `sources=` and `min_score=`); the
+  manifest key `ptmlink` is now `generator` (`name`, `version`, `git_commit`).
+- Docs: the half-way-cell classification of the parity gate is stated as a property of the package, not a tolerance of
+  ptmlink (owner-accepted 2026-12-21); `docs/INTEGRATION.md` reports the `predict` and `get_kinase_list` checks and the
+  proposals for ptmweave, KinOpt and phoskintime.
 - The `score` summary line says what each filter removed ("removed: by min-percentile N, by no percentile N, by top-k N").
 - CI: an always-on `checks.yml` (public-safe, release check, tools tests, strict docs build); releases wait for `ci.yml` and `checks.yml` on the tag.
 - Crate, wheel and Zenodo metadata describe v0.1 (motif scores, percentiles, ranks); `ptmlink-py/LICENSE` ships in the wheel.
@@ -68,8 +80,9 @@ release. The data are not shipped: the user installs `kinase-library==1.8.0` or 
   CRC-32 trailer, keyed by a digest of the source files. A version that cannot be read is null and claims no parity.
 - **Result bundle** (`--out DIR`): `links.parquet` (and `links.csv` with `--csv`), `edges.parquet` in the columns,
   order and enumerations of ptmweave network format v1 (`enzyme->site`, sign +1, `score` = percentile, `predicted`,
-  `ptmlink:kinase_library`, the two Nature DOIs, `CC BY-NC-SA 3.0`), `sites.csv`, and `manifest.json` (format
-  `ptmlink-links/1`: versions, git commit, input and output sha256, library provenance, options, counts with sum
+  `kinase_library`, the two Nature DOIs, `CC BY-NC-SA 3.0`) plus a `score_kind` column (`percentile`), one edge per
+  (kinase accession, site), `sites.csv`, and `manifest.json` (format
+  `ptmlink-links/1`: `generator` (name, version, git commit), input and output sha256, library provenance, options, counts with sum
   identities, timings, licence block, citations). JSON Schemas `schema/{links,edges,manifest}.schema.json` (the packaged
   copies are byte-identical). Missing values are null, never zero. `links.parquet` carries one column beyond spec 6,
   `input_row`, which joins to `sites.csv`.

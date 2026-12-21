@@ -35,7 +35,7 @@
 //! ## Cost
 //!
 //! The walks of all kinases that are nodes of the network are computed once, before the links are written, in
-//! parallel ([`rwr_many`](super::rwr_many); deterministic for any number of threads). The table holds
+//! parallel ([`rwr_many`]; deterministic for any number of threads). The table holds
 //! `8 * kinases * nodes` bytes per network; a link is then two table lookups, so a run streams its links through
 //! [`BundleWriter`](crate::io::BundleWriter) as before.
 //!

@@ -2,18 +2,28 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://bibymaths.github.io/ptmlink/schema/manifest.schema.json",
   "title": "ptmlink manifest.json, format ptmlink-links/1",
-  "description": "The manifest of a ptmlink result directory. Counts obey sum identities that a schema cannot state and `ptmlink check` verifies: sites.read = sites.used + sites.unused = sum(sites.unused_by_reason); sites.used = scored_serthr + scored_tyr + encode_failed; links.evaluated = links.kept + links.dropped.total; links.kept = links.written; edges.written + sum(edges.not_written) = links.written. The licence block mirrors the shape of ptmweave's (`licences`, `non_commercial`, `no_redistribution`, `notes`; ptmweave `schema/network-v1.schema.json`, read 2026-12-21). Adding optional keys keeps the format at 1: `context` (v0.2) is the first, present only when the run had network context.",
+  "description": "The manifest of a ptmlink result directory. Counts obey sum identities that a schema cannot state and `ptmlink check` verifies: sites.read = sites.used + sites.unused = sum(sites.unused_by_reason); sites.used = scored_serthr + scored_tyr + encode_failed; links.evaluated = links.kept + links.dropped.total; links.kept = links.written; edges.links_with_ids = edges.written + edges.collapsed; edges.links_with_ids + sum(edges.not_written) = links.written. The licence block mirrors the shape of ptmweave's (`licences`, `non_commercial`, `no_redistribution`, `notes`; ptmweave `schema/network-v1.schema.json`, read 2026-12-21). Adding optional keys keeps the format at 1: `context` (v0.2) is the first, present only when the run had network context.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["format", "ptmlink", "created", "timings_recorded", "timings", "inputs", "options", "counts", "outputs",
-               "licences", "citations"],
+  "required": ["format", "generator", "edges", "created", "timings_recorded", "timings", "inputs", "options", "counts",
+               "outputs", "licences", "citations"],
   "properties": {
     "format": { "const": "ptmlink-links/1" },
-    "ptmlink": {
-      "type": "object", "additionalProperties": false, "required": ["version", "git_commit"],
+    "generator": {
+      "type": "object", "additionalProperties": false, "required": ["name", "version", "git_commit"],
       "properties": {
+        "name": { "const": "ptmlink" },
         "version": { "type": "string" },
         "git_commit": { "oneOf": [{ "type": "string", "pattern": "^[0-9a-f]{40}$" }, { "type": "null" }], "description": "commit the binary was built from; null when built outside a git checkout" }
+      }
+    },
+    "edges": {
+      "type": "object", "additionalProperties": false, "required": ["source_db", "score_kind", "dedup_rule"],
+      "description": "what the rows of edges.parquet are; `ptmlink check` verifies edges.parquet against these and against links.parquet",
+      "properties": {
+        "source_db": { "type": "string", "description": "`source_db` of every edge: the data source (kinase_library)" },
+        "score_kind": { "enum": ["percentile", "probability"], "description": "what `score` of every edge is (percentile in v0.1, probability in v0.2)" },
+        "dedup_rule": { "type": "string", "description": "how the links of one (enzyme_id, site_id) pair become one edge" }
       }
     },
     "created": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$", "description": "UTC time of the run" },
@@ -127,9 +137,11 @@
           }
         },
         "edges": {
-          "type": "object", "additionalProperties": false, "required": ["written", "not_written"],
+          "type": "object", "additionalProperties": false, "required": ["links_with_ids", "written", "collapsed", "not_written"],
           "properties": {
-            "written": { "type": "integer", "minimum": 0, "description": "rows of edges.parquet" },
+            "links_with_ids": { "type": "integer", "minimum": 0, "description": "links that have both an enzyme accession and a site id" },
+            "written": { "type": "integer", "minimum": 0, "description": "rows of edges.parquet: one per (enzyme_id, site_id)" },
+            "collapsed": { "type": "integer", "minimum": 0, "description": "links with ids that lost to a better link of the same (enzyme_id, site_id) and so have no edge of their own" },
             "not_written": { "$ref": "#/$defs/reasons", "description": "links that have no edge, by reason (no_enzyme_id, no_site_id)" }
           }
         },
@@ -169,11 +181,11 @@
           "oneOf": [
             { "type": "null" },
             {
-              "type": "object", "additionalProperties": false, "required": ["manifest_sha256", "created", "ptmlink", "outputs"],
+              "type": "object", "additionalProperties": false, "required": ["manifest_sha256", "created", "generator", "outputs"],
               "properties": {
                 "manifest_sha256": { "$ref": "#/$defs/sha256" },
                 "created": { "type": ["string", "null"] },
-                "ptmlink": { "type": ["object", "null"] },
+                "generator": { "type": ["object", "null"], "description": "the parent manifest's `generator` block" },
                 "outputs": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["file", "rows", "bytes", "sha256"], "properties": { "file": { "type": "string" }, "rows": { "type": "integer", "minimum": 0 }, "bytes": { "type": "integer", "minimum": 0 }, "sha256": { "$ref": "#/$defs/sha256" } } } }
               }
             }

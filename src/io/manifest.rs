@@ -2,8 +2,10 @@
 //!
 //! Keys, as written (all objects have sorted keys, so the file is the same bytes for the same inputs):
 //!
-//! * `format`, `ptmlink` (`version`, `git_commit`: null outside a git build), `created` (UTC), `timings_recorded`,
-//!   `timings` (seconds per stage);
+//! * `format`, `generator` (`name` `ptmlink`, `version`, `git_commit`: null outside a git build), `created` (UTC),
+//!   `timings_recorded`, `timings` (seconds per stage);
+//! * `edges`: what the rows of `edges.parquet` are: `source_db` (`kinase_library`, the data source), `score_kind`
+//!   (`percentile` in v0.1; v0.2 writes `probability`) and `dedup_rule` (the text of `DEDUP_RULE` in `src/io/dedup.rs`);
 //! * `inputs`: `sites` (file, sha256, rows, shape, whether phospho was assumed), `sequences` (file, sha256, records
 //!   read and kept, skipped by reason, non-standard count) or null, `library` (package, source, version, URL, sdist
 //!   sha256, path, retrieval date, licence, the key of the compact cache, and the warnings of the cache build);
@@ -12,8 +14,8 @@
 //!   when parity is on and the library version is known and equals the parity target, 1.8.0) and `known_limits` (the
 //!   route and the half-way caveat of `docs/method.md`);
 //! * `counts`: `sites` (read, used, unused with reasons, scored by family, encode failures, scored sites with no
-//!   link), `links` (evaluated, kept, dropped by reason, written, kept with no percentile), `edges` (written, not
-//!   written by reason), `matrices` (per family: total, canonical, non-canonical, scored);
+//!   link), `links` (evaluated, kept, dropped by reason, written, kept with no percentile), `edges` (links with both
+//!   ids, written, collapsed into a better link of the same pair, not written by reason), `matrices` (per family: total, canonical, non-canonical, scored);
 //! * `outputs`: file, rows, bytes and sha256 of every file written (what `ptmlink check` verifies);
 //! * `licences`: the Kinase Library licence (CC BY-NC-SA 3.0) and the licences of other inputs passed in, in the
 //!   shape of ptmweave's `licences` block (`licences`, `non_commercial`, `no_redistribution`, `notes`);
@@ -29,10 +31,12 @@
 //!
 //! Sum identities (checked by the writer and by `ptmlink check`): `sites.read = used + unused`,
 //! `used = scored_serthr + scored_tyr + encode_failed`, `links.evaluated = kept + dropped.total`,
-//! `links.kept = links.written`, `edges.written + sum(edges.not_written) = links.written`.
+//! `links.kept = links.written`, `edges.links_with_ids = edges.written + edges.collapsed`,
+//! `edges.links_with_ids + sum(edges.not_written) = links.written`.
 
+use super::dedup::DEDUP_RULE;
 use super::writer::{BundleSpec, Counters};
-use super::{GIT_COMMIT, KL_LICENCE, MANIFEST_FORMAT};
+use super::{EDGE_SCORE_KIND, EDGE_SOURCE_DB, GIT_COMMIT, KL_LICENCE, MANIFEST_FORMAT};
 use crate::context::{ContextCounts, ContextTable};
 use crate::data::Kind;
 use crate::links::ScoreStats;
@@ -205,7 +209,12 @@ pub(crate) fn build(
     });
     let mut manifest = json!({
         "format": MANIFEST_FORMAT,
-        "ptmlink": {"version": crate::VERSION, "git_commit": GIT_COMMIT},
+        "generator": {"name": "ptmlink", "version": crate::VERSION, "git_commit": GIT_COMMIT},
+        "edges": {
+            "source_db": EDGE_SOURCE_DB,
+            "score_kind": EDGE_SCORE_KIND,
+            "dedup_rule": DEDUP_RULE,
+        },
         "created": spec.created,
         "timings_recorded": !spec.deterministic,
         "timings": timings,
@@ -266,7 +275,9 @@ pub(crate) fn build(
                 "missing_percentile": counters.missing_percentile,
             },
             "edges": {
+                "links_with_ids": counters.links_with_ids,
                 "written": counters.edges,
+                "collapsed": counters.edges_collapsed,
                 "not_written": reasons(&[
                     ("no_enzyme_id".to_string(), counters.edges_no_enzyme as usize),
                     ("no_site_id".to_string(), counters.edges_no_site as usize),

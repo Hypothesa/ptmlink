@@ -3,9 +3,9 @@
 //! The parent bundle is read, never changed. The new folder holds
 //!
 //! * `links.parquet` (and `links.csv` when the parent had it): the parent's rows in the same order with the four
-//!   context columns of [`CONTEXT_COLUMNS`](crate::context::CONTEXT_COLUMNS) added;
+//!   context columns of [`crate::context::CONTEXT_COLUMNS`] added;
 //! * `edges.parquet` and `sites.csv`: byte copies (the context does not change them in this version);
-//! * `manifest.json`: the parent's manifest with the new `created`, `ptmlink`, `timings`, `outputs` (rehashed),
+//! * `manifest.json`: the parent's manifest with the new `created`, `generator`, `timings`, `outputs` (rehashed),
 //!   `licences` (the networks' licences added) and the `context` block, whose `parent` records the parent's
 //!   `manifest.json` sha256, its `created`, the version of ptmlink that wrote it and its `outputs` (with their sha256).
 //!
@@ -14,7 +14,7 @@
 //! same networks and parameters (a test compares them), because a walk depends only on the network, the kinase and the
 //! parameters.
 //!
-//! A parent that fails [`check_bundle`](super::check_bundle), or that already has context columns, is refused.
+//! A parent that fails [`check_bundle`], or that already has context columns, is refused.
 
 use super::tables::links_schema;
 use super::writer::{Pq, digest_file};
@@ -360,7 +360,8 @@ pub fn derive_context_bundle(
 
     let mut m = parent_manifest.clone();
     m["created"] = json!(utc_now());
-    m["ptmlink"] = json!({"version": crate::VERSION, "git_commit": GIT_COMMIT});
+    m["generator"] =
+        json!({"name": "ptmlink", "version": crate::VERSION, "git_commit": GIT_COMMIT});
     m["timings_recorded"] = json!(true);
     let mut timings = serde_json::Map::new();
     timings.insert("read_bundle_and_networks".into(), json!(t_context));
@@ -401,7 +402,7 @@ pub fn derive_context_bundle(
     let parent_record = json!({
         "manifest_sha256": manifest_sha,
         "created": parent_manifest.get("created"),
-        "ptmlink": parent_manifest.get("ptmlink"),
+        "generator": parent_manifest.get("generator"),
         "outputs": parent_outputs,
     });
     m["context"] = table.manifest_block(&counts, Some(parent_record));

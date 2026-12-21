@@ -87,8 +87,8 @@ output or the library, 2 a wrong command line.
 ptmlink check links/        # manifest against its schema, sizes, sha256, counts, tables; exit 1 on errors
 ```
 
-The bundle holds `links.parquet` (one row per site and kinase kept), `edges.parquet` (the same links as ptmweave
-network format v1 edges), `sites.csv` (every input row, used or not, and why) and `manifest.json`; see
+The bundle holds `links.parquet` (one row per site and kinase kept), `edges.parquet` (ptmweave
+network format v1 edges, one per kinase accession and site, with a `score_kind` column), `sites.csv` (every input row, used or not, and why) and `manifest.json`; see
 [Formats](formats.md).
 
 ## 6. Add network context (v0.2)
