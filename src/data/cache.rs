@@ -188,6 +188,16 @@ pub struct KinaseMeta {
     pub display_name: String,
 }
 
+impl KinaseMeta {
+    /// True unless the matrix is one of the package's non-canonical tyrosine matrices: `kinase-library==1.8.0`
+    /// treats a matrix as non-canonical when its name contains `_TYR` (`modules/data.py`, `get_kinase_list`, read
+    /// 2026-12-21; `TYRO3` is canonical). The package leaves them out of its default kinase list, and so does
+    /// ptmlink's default.
+    pub fn is_canonical(&self) -> bool {
+        !self.matrix_name.contains("_TYR")
+    }
+}
+
 /// The converted data of one kinase family. See the module docs for the layout.
 #[derive(Debug, Clone, PartialEq)]
 pub struct KindCache {
@@ -1062,6 +1072,27 @@ mod tests {
             n_ref: 0,
             reference: Vec::new(),
         }
+    }
+
+    #[test]
+    fn canonical_follows_the_package_name_rule() {
+        let meta = |name: &str| KinaseMeta {
+            matrix_name: name.to_string(),
+            kinase: String::new(),
+            gene_name: String::new(),
+            uniprot_id: String::new(),
+            family: String::new(),
+            subtype: String::new(),
+            uniprot_entry_name: String::new(),
+            pdb_id: None,
+            kl_library: String::new(),
+            dual_specificity: false,
+            display_name: String::new(),
+        };
+        assert!(meta("TYRO3").is_canonical());
+        assert!(meta("SRC").is_canonical());
+        assert!(!meta("WEE1_TYR").is_canonical());
+        assert!(!meta("PINK1_TYR").is_canonical());
     }
 
     /// Review phase 1, M4: a file that lists one family twice is refused; `Cache::kind` would silently use the

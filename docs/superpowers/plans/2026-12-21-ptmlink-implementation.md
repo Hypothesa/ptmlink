@@ -81,7 +81,7 @@ rebased onto `main`). The owner reviews, merges and tags; the agent never pushes
   read); ranks `min` method by percentile and by score.
 - [ ] **3.3 Selection**: `min_percentile`, `top_k`, streaming writer for large inputs; memory test on 10^5 invented
   sites.
-- [ ] **3.4 Parity gate.** `tools/parity/make_reference.py` (run in Python 3.13 with `kinase-library==1.8.0`):
+- [x] **3.4 Parity gate.** `tools/parity/make_reference.py` (run in Python 3.13 with `kinase-library==1.8.0`):
   scores, percentiles and ranks for (a) 2 000 invented windows (seeded) and (b) 2 000 windows sampled from the
   package's own reference phosphoproteome, written to `$PTMLINK_PARITY_DIR` (outside the repo). `tests/parity.rs`
   is `#[ignore]` unless `PTMLINK_PARITY_DIR` is set. CI job `parity`: setup-python 3.13, pip install, fetch, make

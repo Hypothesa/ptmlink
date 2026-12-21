@@ -212,21 +212,43 @@ jobs:
           uvx --python ${{ matrix.python }} --with pytest --with pyarrow --with numpy --with pandas
           pytest -q tools/tests
 
-  # parity:
-  #   Placeholder, to be completed in task 3.4 (spec section 9, the v0.1 gate).
-  #   It must install kinase-library==1.8.0 on Python 3.13, generate reference
-  #   scores into a cache outside git and compare them with ptmlink. It is kept
-  #   commented out until it can really run and really compare: a job that
-  #   passes without comparing anything would be a fake gate.
-  #
-  # parity:
-  #   runs-on: ubuntu-latest
-  #   steps:
-  #     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-  #     - uses: actions/setup-python@v6
-  #       with:
-  #         python-version: "3.13"
-  #     - uses: dtolnay/rust-toolchain@stable
-  #     - run: cargo test --release --test parity -- --include-ignored
-  #       env:
-  #         PTMLINK_PARITY_DIR: ${{ runner.temp }}/parity
+  # The v0.1 gate (spec section 9): ptmlink against kinase-library==1.8.0, exact equality of the rounded scores,
+  # percentiles and ranks for 4 000 windows and every matrix. A mismatch fails the job; nothing is widened. The
+  # reference files hold Kinase Library derived values and live only in the runner's temp directory (never
+  # uploaded as an artifact, never committed). Timings are reported in the job summary, not gated.
+  parity:
+    runs-on: ubuntu-latest
+    env:
+      PTMLINK_PARITY_DIR: ${{ runner.temp }}/parity
+      PTMLINK_PARITY_REQUIRE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install the package (CC BY-NC-SA 3.0 data, installed on the runner only)
+        run: python -m pip install "kinase-library==1.8.0"
+      - name: Reference scores from the package
+        run: |
+          python tools/parity/make_reference.py
+          echo "PTMLINK_KL_DIR=$(python -c 'import kinase_library, pathlib; print(pathlib.Path(kinase_library.__file__).parent / "databases")')" >> "$GITHUB_ENV"
+      - name: Parity test
+        shell: bash  # explicit shell: pipefail, so a failing test is not hidden by tee
+        run: cargo test --locked --release --test parity -- --include-ignored --nocapture | tee "$RUNNER_TEMP/parity.log"
+      - name: Summary (timing is reported, not gated)
+        if: always()
+        run: |
+          {
+            echo "### Parity against kinase-library 1.8.0"
+            echo
+            echo '```'
+            grep "PARITY RESULT" "$RUNNER_TEMP/parity.log" || echo "no parity result line (the test did not finish)"
+            echo '```'
+            echo
+            echo "Package timing (same windows, Substrate API; from meta.json):"
+            echo '```'
+            python -c 'import json, os; m = json.load(open(os.environ["PTMLINK_PARITY_DIR"] + "/meta.json")); print(json.dumps(m["timing_seconds"], indent=2)); print(json.dumps(m["batch_path_vs_substrate"]["by_kind"]))' || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

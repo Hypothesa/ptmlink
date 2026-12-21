@@ -1,3 +1,80 @@
 # Method
 
-This page is not written yet. The method (the Kinase Library score, percentiles and parity results) is written in task 7.1.
+The full method page (the score, percentiles, selection, outputs) is written in task 7.1. This page already holds
+the part that task 3.4 settled: **how ptmlink agrees with `kinase-library==1.8.0`**, the rules that the parity gate
+established, and the aggregate result. It contains rules and counts only, no Kinase Library value.
+
+## The parity gate
+
+`tests/parity.rs` compares ptmlink with the package (`kinase-library==1.8.0`, Python 3.13.18, numpy 1.26.4,
+pandas 2.2.3) on 4 000 windows and every matrix, with **exact equality** and no tolerance:
+
+- the log2 score, after the package's rounding (4 decimals, half to even on the scaled `f64`);
+- the percentile (2 decimals);
+- the rank by percentile and the rank by score, over the canonical kinases (the package default) and over every
+  matrix.
+
+The reference is the single-site API, `kl.Substrate(window, pp=...)`: `.score()`, `.percentile()`,
+`.rank(method="percentile")` and `.rank(method="score")`, each with the package defaults. The windows are written by
+`tools/parity/make_reference.py` (seeded, outside the repository; see `tools/parity/README.md`): 2 000 invented
+windows, with padding, `X`, lower case, phospho-priming and invalid inputs, and 2 000 sampled from the package's own
+reference phosphoproteome (these lie on stored reference values, which exercises ties in the percentile).
+
+**Result, 2026-12-21** (release build): 4 000 windows, of which the package rejects 29 (ptmlink rejects the same 29)
+and, by design, ptmlink rejects 6 that the package pads or trims (odd length other than 15); 3 965 windows compared
+(3 235 Ser/Thr and 730 Tyr); 311 Ser/Thr and 93 Tyr matrices; **7 495 925 comparisons, 0 mismatches**.
+
+CI runs the same comparison in the `parity` job on every pull request that changes code, and fails on any mismatch.
+The failure output lists the count per quantity and the first 20 offending cells. A mismatch is a finding to be
+fixed in the scorer; the test never takes a tolerance.
+
+## Rules settled by the gate
+
+These are the open points of the design (spec section 4). Each was decided from the package's source and by probes
+on invented windows, then confirmed by the gate. The source files were read on 2026-12-21; nothing was translated
+line by line.
+
+**Padding and invalid residues.** The package accepts `_` (padding, a truncated sequence end), `X` and `x` (any
+residue), `-` and `*` at any off-centre position; each contributes exactly zero to the score. It upper-cases letters,
+so lower-case windows score like their upper-case form. It refuses a window whose centre is not `S`, `T` or `Y`
+(`_` and `X` included), a symbol outside that alphabet (`U`, `B`, `Z`, `J`, `O`, digits and punctuation), and an even
+length. ptmlink takes the same decisions, with a stable reason code per refusal (`window_centre_pad`,
+`window_not_acceptor`, `window_invalid_char`, `window_length`), and counts each refused site in the manifest. Windows
+of odd length other than 15 are the one deliberate difference: the package pads or trims them around the middle,
+ptmlink refuses them as `window_length` (cut the window with the site-and-sequence input instead, which pads with `_`
+the same way). The gate counts them as "rejected by design" and compares nothing for them.
+
+**Non-canonical tyrosine matrices.** The package ships 93 tyrosine matrices and scores 78 of them by default; the
+15 others are marked by `_TYR` in the matrix name (`TYRO3` is canonical) and need `non_canonical=True`. ptmlink
+follows: the default kinase set is the canonical one, and **ranks are taken over that set**, so adding the 15 changes
+the rank of most tyrosine sites (it did for all 730 compared tyrosine windows in the gate). Scores and percentiles
+of the non-canonical matrices are compared too and equal. The Ser/Thr set has no non-canonical matrix (311 of 311).
+
+**Phospho-priming.** Lower-case `s`, `t` or `y` next to the site are read as phosphorylated residues only when
+priming is on (`pp=True` in the package; `EncodeOptions::priming` in ptmlink; off by default in both). With priming
+off they are upper-cased and score as unmodified `S`, `T`, `Y`. Both modes pass the gate: 100 invented windows with
+priming on, 40 with lower-case residues and priming off, and 600 windows of the reference phosphoproteome in its
+primed form (the form the package scored them in).
+
+**Rounding.** The log2 score is the full sum (matrix terms plus `log2` of the favorability, Ser/Thr only), rounded
+once to 4 decimals, as numpy rounds (halves to even on the scaled `f64`). The percentile is `count(reference <=
+score) / n * 100` rounded to 2 decimals, where `score` is the 4-decimal score and `reference` is the package's stored
+column for the kinase. Ranks are `method="min"` on the rounded values: rank 1 is the highest, ties share the lowest
+rank. Matrix values are `f64` (the gate cannot be passed with `f32` storage, spec 5.1).
+
+## Two public paths of the package disagree
+
+The package has a second route, `PhosphoProteomics.score` and `.percentile`, meant for a whole table. Its default
+rounds the matrix sum to 3 decimals before adding the favorability term and again after, and so differs from
+`Substrate.score` (4 decimals once) on most cells; on the 3 153 windows that both can score, the two paths gave
+different scores in 759 848 of 842 589 cells (the largest difference was 0.001) and different percentiles in 319 211.
+The numbers are in the `meta.json` that `make_reference.py` writes. ptmlink targets the single-site path, whose rules
+are in the documentation of `Substrate`; users who compare ptmlink with the batch route of the package should expect
+those rounding differences and not read them as errors in either tool.
+
+## Speed
+
+On the machine of this run (48 hardware threads), the package took 0.41 s per window for the five calls above in one
+process (100 windows timed). ptmlink scored, ranked and computed percentiles for the 3 965 windows and all matrices
+in 0.26 s in one batch, after the 2.5 s it takes to build its cache from the package's data (a one-time cost; later
+runs load the cache). The timing is reported by the CI job and is not gated.

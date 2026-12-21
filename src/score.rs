@@ -106,6 +106,21 @@ impl ScoreMatrix {
     pub fn row(&self, i: usize) -> Option<&[f64]> {
         self.data.get(i * self.n_kinases..(i + 1) * self.n_kinases)
     }
+    /// A new matrix with only the kinase columns `columns`, in that order (for example the canonical kinases, so
+    /// that ranks are taken over the same set as the package's default). Every index must be below
+    /// [`ScoreMatrix::n_kinases`]; an index past the end panics.
+    pub fn select_columns(&self, columns: &[usize]) -> ScoreMatrix {
+        let n = self.n_sites();
+        let mut data = Vec::with_capacity(n * columns.len());
+        for i in 0..n {
+            let row = &self.data[i * self.n_kinases..(i + 1) * self.n_kinases];
+            data.extend(columns.iter().map(|&c| row[c]));
+        }
+        ScoreMatrix {
+            n_kinases: columns.len(),
+            data,
+        }
+    }
 }
 
 /// Score every window against every kinase of `cache`. Output order is the order of `windows`.
@@ -237,6 +252,17 @@ mod tests {
             }
         }
         out
+    }
+
+    #[test]
+    fn select_columns_keeps_the_requested_columns_in_order() {
+        let m = ScoreMatrix::from_parts(4, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]);
+        let sub = m.select_columns(&[3, 1]);
+        assert_eq!(sub.n_kinases(), 2);
+        assert_eq!(sub.n_sites(), 2);
+        assert_eq!(sub.data(), &[4.0, 2.0, 8.0, 6.0]);
+        let none = m.select_columns(&[]);
+        assert_eq!((none.n_kinases(), none.n_sites()), (0, 0));
     }
 
     #[test]
