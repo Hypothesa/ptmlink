@@ -240,6 +240,9 @@ pub fn fetch_with(
         .build();
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .tls_config(tls)
+        // Redirects are followed by `http_get`, one at a time, so each target is checked (hard rule: https only).
+        .max_redirects(0)
+        .https_only(!opts.allow_http)
         .timeout_connect(Some(Duration::from_secs(30)))
         .timeout_global(Some(Duration::from_secs(1800)))
         .build()
@@ -250,7 +253,7 @@ pub fn fetch_with(
         done: 0,
         total: None,
     });
-    let json = http_get_bytes(&agent, &index_url, 16 << 20)?;
+    let json = http_get_bytes(&agent, &index_url, 16 << 20, opts)?;
     let (url, sha256) = parse_index(&json, &index_url)?;
     check_scheme(&url, opts)?;
 
@@ -262,7 +265,7 @@ pub fn fetch_with(
     let part = Scratch(ver_dir.join(format!(".download-{pid}.part")));
     let staging = Scratch(ver_dir.join(format!(".staging-{pid}")));
 
-    let actual = download(&agent, &url, &part.0, opts.max_bytes, progress)?;
+    let actual = download(&agent, &url, &part.0, opts, progress)?;
     progress(Progress {
         stage: Stage::Verify,
         done: 0,
@@ -437,16 +440,82 @@ fn http_error(url: &str, e: ureq::Error) -> FetchError {
     }
 }
 
+/// At most this many redirects are followed.
+const MAX_REDIRECTS: usize = 10;
+
+/// May a redirect go from `from` to `to`? Only to `https`, or to `http` when plain http was allowed and the
+/// request was not already on https: a redirect never leaves https (review phase 1, I5).
+fn check_redirect(from: &str, to: &str, opts: &FetchOptions) -> Result<(), FetchError> {
+    if to.starts_with("https://")
+        || (to.starts_with("http://") && opts.allow_http && !from.starts_with("https://"))
+    {
+        Ok(())
+    } else {
+        Err(FetchError::InsecureUrl { url: to.to_owned() })
+    }
+}
+
+/// The absolute URL a `Location` header names, relative to `base` (absolute URL or absolute path only).
+fn resolve_location(base: &str, location: &str) -> Option<String> {
+    if location.contains("://") {
+        return Some(location.to_owned());
+    }
+    if location.starts_with('/') && !location.starts_with("//") {
+        let after_scheme = base.find("://")? + 3;
+        let end = base[after_scheme..]
+            .find('/')
+            .map_or(base.len(), |i| after_scheme + i);
+        return Some(format!("{}{location}", &base[..end]));
+    }
+    None
+}
+
+/// GET `url`, following redirects by hand so that every target passes [`check_redirect`].
 fn http_get(
     agent: &ureq::Agent,
     url: &str,
+    opts: &FetchOptions,
 ) -> Result<ureq::http::Response<ureq::Body>, FetchError> {
-    agent.get(url).call().map_err(|e| http_error(url, e))
+    let mut current = url.to_owned();
+    for _ in 0..=MAX_REDIRECTS {
+        let resp = agent
+            .get(&current)
+            .call()
+            .map_err(|e| http_error(&current, e))?;
+        let status = resp.status().as_u16();
+        if !(300..400).contains(&status) {
+            return Ok(resp);
+        }
+        let http = |reason: String| FetchError::Http {
+            url: current.clone(),
+            reason,
+        };
+        if !matches!(status, 301 | 302 | 303 | 307 | 308) {
+            return Err(http(format!("unexpected status {status}")));
+        }
+        let location = resp
+            .headers()
+            .get("location")
+            .and_then(|v| v.to_str().ok())
+            .ok_or_else(|| http(format!("status {status} without a usable Location")))?;
+        let next = resolve_location(&current, location).unwrap_or_else(|| location.to_owned());
+        check_redirect(&current, &next, opts)?;
+        current = next;
+    }
+    Err(FetchError::Http {
+        url: url.to_owned(),
+        reason: format!("more than {MAX_REDIRECTS} redirects"),
+    })
 }
 
-fn http_get_bytes(agent: &ureq::Agent, url: &str, limit: u64) -> Result<Vec<u8>, FetchError> {
+fn http_get_bytes(
+    agent: &ureq::Agent,
+    url: &str,
+    limit: u64,
+    opts: &FetchOptions,
+) -> Result<Vec<u8>, FetchError> {
     use std::io::Read;
-    let mut resp = http_get(agent, url)?;
+    let mut resp = http_get(agent, url, opts)?;
     let mut buf = Vec::new();
     resp.body_mut()
         .as_reader()
@@ -502,15 +571,16 @@ fn download(
     agent: &ureq::Agent,
     url: &str,
     dest: &Path,
-    max: u64,
+    opts: &FetchOptions,
     progress: &mut dyn FnMut(Progress),
 ) -> Result<String, FetchError> {
+    let max = opts.max_bytes;
     use std::io::{Read, Write};
     let io = |source| FetchError::Io {
         path: dest.to_path_buf(),
         source,
     };
-    let mut resp = http_get(agent, url)?;
+    let mut resp = http_get(agent, url, opts)?;
     let total = resp.body().content_length();
     let mut reader = resp.body_mut().as_reader();
     let mut out = std::fs::File::create(dest).map_err(io)?;
@@ -765,8 +835,17 @@ mod tests {
                         .get(&path)
                         .cloned()
                         .unwrap_or((404, b"not found".to_vec()));
+                    // For a 3xx the "body" given to `route` is the Location and is not sent as a body.
+                    let (extra, body) = if (300..400).contains(&code) {
+                        (
+                            format!("Location: {}\r\n", String::from_utf8_lossy(&body)),
+                            Vec::new(),
+                        )
+                    } else {
+                        (String::new(), body)
+                    };
                     let head = format!(
-                        "HTTP/1.1 {code} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        "HTTP/1.1 {code} X\r\n{extra}Content-Length: {}\r\nConnection: close\r\n\r\n",
                         body.len()
                     );
                     let _ = s.write_all(head.as_bytes());
@@ -1101,6 +1180,135 @@ mod tests {
         let err = run(&stub, tmp.path(), &o).unwrap_err();
         assert!(matches!(err, FetchError::InsecureUrl { .. }), "{err}");
         assert_eq!(stub.hits.load(Ordering::SeqCst), 0);
+    }
+
+    fn opts_http() -> FetchOptions {
+        FetchOptions {
+            allow_http: true,
+            ..FetchOptions::default()
+        }
+    }
+
+    /// Review phase 1, I5: a redirect may never leave https, and never leave http/https.
+    #[test]
+    fn redirect_rules() {
+        let strict = FetchOptions::default();
+        let lax = opts_http();
+        let ok = |o: &FetchOptions, from: &str, to: &str| check_redirect(from, to, o).is_ok();
+        assert!(ok(&strict, "https://a/x", "https://b/y"));
+        // https -> http is refused even when plain http is allowed (a stub test option must not weaken this).
+        assert!(!ok(&strict, "https://a/x", "http://b/y"));
+        assert!(!ok(&lax, "https://a/x", "http://b/y"));
+        // http -> http only where http was allowed; http -> https is an upgrade.
+        assert!(ok(&lax, "http://a/x", "http://b/y"));
+        assert!(!ok(&strict, "http://a/x", "http://b/y"));
+        assert!(ok(&lax, "http://a/x", "https://b/y"));
+        // Anything else is refused.
+        for to in [
+            "ftp://b/y",
+            "file:///etc/passwd",
+            "//b/y",
+            "javascript:x",
+            "",
+        ] {
+            let e = check_redirect("https://a/x", to, &lax).unwrap_err();
+            assert!(matches!(e, FetchError::InsecureUrl { .. }), "{to}: {e}");
+        }
+    }
+
+    #[test]
+    fn locations_are_resolved_against_the_current_url() {
+        assert_eq!(
+            resolve_location("https://a.example/p/q?x=1", "/z").as_deref(),
+            Some("https://a.example/z")
+        );
+        assert_eq!(
+            resolve_location("http://127.0.0.1:80/p", "https://b/c").as_deref(),
+            Some("https://b/c")
+        );
+        assert_eq!(resolve_location("https://a/p", "relative/path"), None);
+    }
+
+    #[test]
+    fn redirects_within_the_rules_are_followed() {
+        let archive = build(&good_entries());
+        let stub = Stub::start();
+        stub.serve(&archive, &sha_of(&archive));
+        // The index moved: 302 to the real route.
+        let json = stub.routes.lock().unwrap()["/pypi/kinase-library/9.9.9/json"]
+            .1
+            .clone();
+        stub.route("/moved/index.json", 200, json);
+        stub.route(
+            "/pypi/kinase-library/9.9.9/json",
+            302,
+            b"/moved/index.json".to_vec(),
+        );
+        let tmp = tempfile::tempdir().unwrap();
+        let got = run(&stub, tmp.path(), &stub.opts()).unwrap();
+        assert!(!got.reused);
+    }
+
+    #[test]
+    fn redirect_to_another_scheme_is_refused_before_it_is_requested() {
+        let stub = Stub::start();
+        stub.route(
+            "/pypi/kinase-library/9.9.9/json",
+            302,
+            b"ftp://x/y".to_vec(),
+        );
+        let tmp = tempfile::tempdir().unwrap();
+        let err = run(&stub, tmp.path(), &stub.opts()).unwrap_err();
+        assert!(matches!(err, FetchError::InsecureUrl { .. }), "{err}");
+        assert_eq!(stub.hits.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn redirect_loop_is_an_error() {
+        let stub = Stub::start();
+        stub.route(
+            "/pypi/kinase-library/9.9.9/json",
+            302,
+            b"/pypi/kinase-library/9.9.9/json".to_vec(),
+        );
+        let tmp = tempfile::tempdir().unwrap();
+        let err = run(&stub, tmp.path(), &stub.opts()).unwrap_err();
+        assert!(err.to_string().contains("redirect"), "{err}");
+        assert_eq!(stub.hits.load(Ordering::SeqCst), MAX_REDIRECTS + 1);
+    }
+
+    /// Review phase 1, I6: the download is cut off at `max_bytes`, whatever the server sends.
+    #[test]
+    fn download_is_bounded_by_max_bytes() {
+        let stub = Stub::start();
+        let big = vec![7u8; 5000];
+        stub.serve(&big, &sha_of(&big));
+        let tmp = tempfile::tempdir().unwrap();
+        let mut o = stub.opts();
+        o.max_bytes = 4999;
+        let err = run(&stub, tmp.path(), &o).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                FetchError::TooLarge {
+                    what: "download",
+                    limit: 4999
+                }
+            ),
+            "{err}"
+        );
+        // Exactly max_bytes is allowed to download (it then fails as not-an-archive, a different error).
+        let mut o = stub.opts();
+        o.max_bytes = 5000;
+        let err = run(&stub, tmp.path(), &o).unwrap_err();
+        assert!(!matches!(err, FetchError::TooLarge { .. }), "{err}");
+        // No partial download is left.
+        let left: Vec<_> = listing(&tmp.path().join("kinase-library"));
+        assert!(
+            left.iter()
+                .all(|(p, _)| !p.to_string_lossy().contains(".part")),
+            "{left:?}"
+        );
     }
 
     #[test]
