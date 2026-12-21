@@ -1,0 +1,15 @@
+uniprot,residue,position,ptm
+Q0SEQ1,T,3,phospho
+Q0SEQ1,Y,5,p
+Q0SEQ1,S,13,phospho
+Q0SEQ1,S,13,phospho
+Q0SEQ1,K,8,acetyl
+Q0SEQ1,K,8,phospho
+Q0SEQ1,S,14,phospho
+Q0SEQ1,S,99,phospho
+Q0ZZZ9,S,2,phospho
+Q0SEQ1-2,S,2,phospho
+Q0SEQ1,S,x,phospho
+Q0SEQ2,T,17,phospho
+Q0SEQ2,S,16,phospho
+Q0SEQ1,S,13,glyco

@@ -67,7 +67,7 @@ rebased onto `main`). The owner reviews, merges and tags; the agent never pushes
 - [x] **2.1 Identifiers**: parse and print ptmweave ids (`P04637-S-15-phospho`), accessions, isoform handling exactly
   as ptmweave `docs/identifiers.md` (canonical only; `-1` accepted). Property tests.
 - [x] **2.2 Sequences**: FASTA reader (UniProt headers) and ptmweave mapping-table reader.
-- [ ] **2.3 Sites table**: CSV/TSV/parquet with the three accepted shapes (spec 6); every unusable row gets a reason
+- [x] **2.3 Sites table**: CSV/TSV/parquet with the three accepted shapes (spec 6); every unusable row gets a reason
   (ptmweave's wording where the same case exists).
 - [ ] **2.4 Windows**: 15-mer extraction with `_` padding, validation of the acceptor, residue-index encoding (`u8`,
   23 symbols + pad + invalid). Tests against hand-worked examples.

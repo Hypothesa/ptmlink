@@ -322,7 +322,7 @@ fn parse_fasta(text: &str, builder: &mut Builder<'_>) -> Result<(), SeqError> {
 }
 
 /// Split one table line on `delim`; with `,`, double quotes group a field and `""` is a quote.
-fn split_fields(line: &str, delim: char) -> Vec<String> {
+pub(crate) fn split_fields(line: &str, delim: char) -> Vec<String> {
     if delim == '\t' {
         return line.split('\t').map(|c| c.trim().to_owned()).collect();
     }
