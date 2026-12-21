@@ -148,6 +148,15 @@ def check(root: Path, strict: bool) -> tuple[list[str], list[str], list[str]]:
         if released is not None and released != date:
             failures.append(f"CITATION.cff has date-released {released!r}, CHANGELOG.md {date!r}")
 
+    # 2b. The wheel's licence file: ptmlink-py/LICENSE (maturin puts it in the wheel and sdist) is a copy of the root one.
+    root_licence = root / "LICENSE"
+    if root_licence.is_file():
+        py_licence = root / "ptmlink-py" / "LICENSE"
+        if not py_licence.is_file():
+            failures.append("ptmlink-py/LICENSE is missing: it must be a copy of LICENSE")
+        elif py_licence.read_bytes() != root_licence.read_bytes():
+            failures.append("ptmlink-py/LICENSE differs from LICENSE")
+
     # 3. Schema copies.
     schema = root / SCHEMA_DIR
     if not schema.is_dir():

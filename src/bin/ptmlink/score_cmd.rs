@@ -34,7 +34,7 @@ pub fn summary(
     }
     let _ = writeln!(
         s,
-        "links: {} scored, {} kept, {} removed (min-percentile {}, no percentile {}, top-k {})",
+        "links: {} scored, {} kept, {} removed: by min-percentile {}, by no percentile {}, by top-k {}",
         stats.links_evaluated,
         links,
         stats.dropped_min_percentile + stats.dropped_no_percentile + stats.dropped_top_k,

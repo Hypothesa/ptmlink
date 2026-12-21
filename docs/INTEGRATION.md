@@ -74,7 +74,9 @@ ptmweave's `pyproject.toml` declares `requires-python = ">=3.11"`. Those two fac
   process, including loading its reference; ptmlink took 0.08 s for the same windows after a one-time cache build of
   2.47 s. That is about two orders of magnitude, not three. The per-site route took 0.39 s per window serially; ptmlink
   took 166 µs per window on one thread, which is about three orders of magnitude, but the connector does not use the
-  per-site route. The timings are informational and not gated.
+  per-site route. The batch figure compares 4 000 windows in one process with ptmlink's cache already built, and the
+  package does more per window (it ranks every matrix, canonical or not) than ptmlink's `top_k` run; see
+  `benchmarks/reports/SPEED.md`. The timings are informational and not gated.
 
 ### Code sketch (not applied; names are those of `docs/python.md` and the `ptmlink` stub)
 

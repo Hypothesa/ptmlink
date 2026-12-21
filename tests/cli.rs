@@ -85,9 +85,13 @@ fn filtered_runs_are_deterministic_and_respect_the_options() {
     let (a, b) = (dir.path().join("a"), dir.path().join("b"));
     for out in [&a, &b] {
         let mut c = score_into(&cache, out);
+        // The summary names what each filter removed; it must not read as the option values.
         c.args(["--top-k", "2", "--min-percentile", "50", "--csv"])
             .assert()
-            .success();
+            .success()
+            .stdout(predicate::str::contains(" removed: by min-percentile "))
+            .stdout(predicate::str::contains(", by top-k "))
+            .stdout(predicate::str::contains("(min-percentile 50").not());
     }
     for name in ["links.parquet", "links.csv", "edges.parquet", "sites.csv"] {
         assert_eq!(

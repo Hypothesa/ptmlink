@@ -242,3 +242,14 @@ def test_malformed_toml_is_a_clean_failure(tmp_path):
         assert proc.returncode == 1, rel
         assert "release check: FAIL" in proc.stdout and rel in proc.stdout
         assert "Traceback" not in proc.stderr
+
+
+def test_py_licence_copy_must_match_root(tmp_path):
+    ok = tree(tmp_path / "ok", **{"LICENSE": "BSD invented\n", "ptmlink-py/LICENSE": "BSD invented\n"})
+    assert run_check(ok, "--strict-release").returncode == 0
+    differs = tree(tmp_path / "d", **{"LICENSE": "BSD invented\n", "ptmlink-py/LICENSE": "other\n"})
+    proc = run_check(differs)
+    assert proc.returncode == 1 and "ptmlink-py/LICENSE differs from LICENSE" in proc.stdout + proc.stderr
+    missing = tree(tmp_path / "m", **{"LICENSE": "BSD invented\n"})
+    proc = run_check(missing)
+    assert proc.returncode == 1 and "ptmlink-py/LICENSE is missing" in proc.stdout + proc.stderr

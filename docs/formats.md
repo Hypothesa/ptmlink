@@ -34,7 +34,8 @@ A `.csv`, `.tsv` or `.parquet` table in one of three shapes (the columns are fou
 Without a `ptm` column every row is taken as phosphorylation and `inputs.sites.ptm_assumed` says so; an empty cell in a
 `ptm` column is a refusal (`ptm_missing`), not an assumption. Sequences come as a UniProt FASTA (`sp|ACC|NAME`
 headers) or as a table with `uniprot` and `sequence` columns (ptmweave's mapping table, or a UniProt download with
-`Entry` and `Sequence`).
+`Entry` and `Sequence`). Blank and whitespace-only lines in a FASTA file or a mapping table hold no data and are skipped
+without being counted; every record or row that has content and cannot be used is counted with its reason.
 
 ## `sites.csv`: every input row
 
