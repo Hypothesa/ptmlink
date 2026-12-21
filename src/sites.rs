@@ -528,6 +528,7 @@ fn fill(
     cells: &[String],
     sequences: Option<&SequenceStore>,
     rec: &mut SiteRecord,
+    assumed: &mut bool,
 ) -> Result<(), Refusal> {
     if shape == Shape::Entities {
         let kind = cell(cells, cols.kind).unwrap_or("");
@@ -591,6 +592,7 @@ fn fill(
                 }
                 rec.residue = Some(centre);
                 rec.ptm = Some(PtmKind::Phospho);
+                *assumed = true;
             }
             _ => {}
         }
@@ -700,6 +702,7 @@ pub fn read(
         });
     }
     let mut records = Vec::with_capacity(table.rows.len());
+    let mut row_assumed = false;
     for (index, row) in table.rows.iter().enumerate() {
         let mut rec = blank_record(index + 1);
         let refusal = match row {
@@ -710,7 +713,7 @@ pub fn read(
                     table.header.len()
                 ),
             )),
-            Some(cells) => fill(shape, &cols, cells, sequences, &mut rec).err(),
+            Some(cells) => fill(shape, &cols, cells, sequences, &mut rec, &mut row_assumed).err(),
         };
         if let Some((reason, detail)) = refusal {
             rec.window = None;
@@ -753,8 +756,9 @@ pub fn read(
         used,
         unused,
         shape,
-        ptm_assumed: cols.ptm.is_none() && shape != Shape::Entities
-            || shape == Shape::Window && cols.site_id.is_none(),
+        // Assumed when the table says nothing about the PTM: no `ptm` column next to identity columns, or a window
+        // row without any id. A `site_id` or an entities `ptm` carries the PTM itself.
+        ptm_assumed: row_assumed || (shape == Shape::Columns && cols.ptm.is_none()),
     };
     Ok(SiteTable {
         records,
@@ -1002,6 +1006,40 @@ mod tests {
         assert!(t.report.ptm_assumed);
         assert_eq!(t.records[0].ptm, Some(PtmKind::Phospho));
         assert_eq!(t.report.used, 1);
+    }
+
+    #[test]
+    fn ptm_assumed_only_when_the_ptm_came_from_nowhere() {
+        let s = store();
+        let run = |name: &str, text: &str| {
+            let (_d, p) = write_temp(name, text);
+            read(&p, Some(&s), &SiteOptions::default()).unwrap().report
+        };
+        // The id carries its PTM: nothing is assumed.
+        let r = run("a.csv", "site_id\nQ0SEQ1-S-13-phospho\n");
+        assert_eq!(r.shape, Shape::SiteId);
+        assert!(!r.ptm_assumed);
+        // window + site_id: the id carries it.
+        let r = run(
+            "b.csv",
+            "site_id,window\nQ0SEQ1-S-13-phospho,IAKQRQISFVKSHFS\n",
+        );
+        assert!(!r.ptm_assumed);
+        // window alone: assumed.
+        let r = run("c.csv", "window\nIAKQRQISFVKSHFS\n");
+        assert!(r.ptm_assumed);
+        // window with a site_id column but one row without an id: that row's PTM is assumed.
+        let r = run(
+            "d.csv",
+            "site_id,window\nQ0SEQ1-S-13-phospho,IAKQRQISFVKSHFS\n,IAKQRQISFVKSHFS\n",
+        );
+        assert!(r.ptm_assumed);
+        // entities table: the ptm column is there.
+        let r = run(
+            "e.csv",
+            "id,kind,uniprot,residue,position,ptm\nQ0SEQ1-S-13-phospho,site,Q0SEQ1,S,13,phospho\n",
+        );
+        assert!(!r.ptm_assumed);
     }
 
     #[test]
