@@ -1,0 +1,682 @@
+//! Compact cache: the Kinase Library files converted once into flat arrays for fast scoring.
+//!
+//! The cache is derived data. It lives in the user's cache folder (see [`default_cache_dir`]), never in git,
+//! packages or binaries, and is keyed by a digest of the source files it was built from.
+//!
+//! # Layout in memory (per [`Kind`])
+//!
+//! * Residues use the fixed internal order [`RESIDUES`] (`ACDEFGHIKLMNPQRSTVWYsty`, 23 symbols). The files list
+//!   their columns in another order; the cache maps them by header, so the internal index of a residue is its
+//!   place in [`RESIDUES`] whatever the file order was.
+//! * Positions are those of the files, in the order of the first matrix (by name); every matrix of a kind must
+//!   have the same position set, otherwise the build fails (it never pads or drops).
+//! * `matrix` is `f32`, position-major, then residue, then kinase-contiguous:
+//!   `matrix[(pos_idx * 23 + res_idx) * n_kinases + k]`. Scoring a site is a gather-sum over positions with the
+//!   inner loop over kinases ([`KindCache::row`]). Kinases are in matrix-name order.
+//! * `reference` holds, per kinase, its reference scores sorted ascending (`f64`, [`f64::total_cmp`]), kinase
+//!   after kinase; all kinases of a kind have the same count.
+//!
+//! # Precision (checked 2026-12-21)
+//!
+//! The log2 matrix files carry at most 4 decimals and are small in magnitude, so `f32` (about 7 significant
+//! digits) holds them to better than 1e-6 absolute; this is the spec's choice and it is kept. Accumulate in
+//! `f64` when summing if parity needs it. The reference scores are `f64` in the source (rounded to 4 decimals
+//! there) and are stored as `f64`, because a scaled integer is lossless only if every value is exactly a
+//! 4-decimal number, which is not guaranteed for a float column; nothing is downcast.
+//!
+//! # File format (little endian)
+//!
+//! ```text
+//! magic "PTMLCACH" | u32 format version | str ptmlink version | [u8;32] source sha256 | u8 kind count
+//! per kind: u8 tag (0 ser_thr, 1 tyrosine) | u32 n_pos | u32 n_res (23) | u32 n_kin | u64 n_ref
+//!           i32 * n_pos positions | 23 bytes residues | per kinase: 5 str (matrix name, kinase, gene, uniprot,
+//!           family) | u8 has_favorability | f64 * 2 * n_kin (s, t) if set
+//!           f32 * (n_pos * n_res * n_kin) matrix | f64 * (n_kin * n_ref) reference
+//! trailer: [u8;32] sha256 of every byte before it
+//! ```
+//! `str` is `u32` length then UTF-8 bytes. Loading checks magic, version, size claims, checksum and the
+//! source digest; every failure is a [`CacheError`], never a panic.
+//!
+//! # Source digest
+//!
+//! SHA-256 over the sorted list of `(path relative to databases/, sha256 of the file)` of every source file the
+//! build reads (per-kinase log2 matrices, `st_favorability.tsv`, `kinome_information.tsv` and, with feature
+//! `parquet`, the scored reference parquet files), each entry as `u32 path length, path (with `/`), file digest`,
+//! followed by one byte telling whether reference scores were included.
+
+use super::{DataError, KinaseLibrary, Kind, RESIDUES};
+use sha2::{Digest, Sha256};
+use std::ffi::OsString;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+/// Version of the cache file layout. Bump on any change; older files then load as [`CacheError::FormatVersion`].
+pub const FORMAT_VERSION: u32 = 1;
+
+/// Environment variable that overrides the cache folder.
+pub const CACHE_ENV: &str = "PTMLINK_CACHE";
+
+const MAGIC: &[u8; 8] = b"PTMLCACH";
+const N_RES: usize = 23;
+
+/// Why a cache could not be built, saved or loaded.
+///
+/// Everything except [`CacheError::Data`] and [`CacheError::Io`] on build means "the file cannot be trusted,
+/// rebuild it"; [`load_or_build`] does that and reports the reason.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum CacheError {
+    /// A source file could not be read.
+    #[error(transparent)]
+    Data(#[from] DataError),
+    /// The cache file or folder could not be read or written.
+    #[error("{}: {source}", path.display())]
+    Io {
+        /// The path.
+        path: PathBuf,
+        /// The underlying error.
+        #[source]
+        source: std::io::Error,
+    },
+    /// The source files are inconsistent (for example differing positions, or a matrix with no kinome row).
+    #[error("source data: {0}")]
+    Source(String),
+    /// The file does not start with the cache magic.
+    #[error("not a ptmlink cache file")]
+    BadMagic,
+    /// The file was written with another layout version.
+    #[error("cache format version {found}, this build reads {FORMAT_VERSION}")]
+    FormatVersion {
+        /// Version found in the file.
+        found: u32,
+    },
+    /// The file ends before the layout says it should, or a size claim does not fit the file.
+    #[error("cache file truncated or size fields inconsistent")]
+    Truncated,
+    /// The trailing checksum does not match the content.
+    #[error("cache checksum mismatch (file corrupted)")]
+    Checksum,
+    /// The cache was built from other source files than the ones now on disk.
+    #[error("cache was built from different source files")]
+    SourceMismatch,
+    /// The content passes the checksum but is not valid (bad UTF-8, impossible shape).
+    #[error("cache content invalid: {0}")]
+    Malformed(String),
+}
+
+/// One kinase of a [`KindCache`]: matrix name plus metadata from the kinome table.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KinaseMeta {
+    /// `MATRIX_NAME`.
+    pub matrix_name: String,
+    /// `KINASE`.
+    pub kinase: String,
+    /// `GENE_NAME`.
+    pub gene_name: String,
+    /// `UNIPROT_ID`.
+    pub uniprot_id: String,
+    /// `FAMILY`.
+    pub family: String,
+}
+
+/// The converted data of one kinase family. See the module docs for the layout.
+#[derive(Debug, Clone, PartialEq)]
+pub struct KindCache {
+    kind: Kind,
+    positions: Vec<i32>,
+    kinases: Vec<KinaseMeta>,
+    matrix: Vec<f32>,
+    /// `(s, t)` per kinase for Ser/Thr, empty for Tyr.
+    favorability: Vec<(f64, f64)>,
+    n_ref: usize,
+    reference: Vec<f64>,
+}
+
+impl KindCache {
+    /// The family.
+    pub fn kind(&self) -> Kind {
+        self.kind
+    }
+    /// Positions relative to the phosphosite, in array order.
+    pub fn positions(&self) -> &[i32] {
+        &self.positions
+    }
+    /// The internal residue order, the same for every cache: [`RESIDUES`].
+    pub fn residues(&self) -> &'static str {
+        RESIDUES
+    }
+    /// Kinases in array order (matrix-name order).
+    pub fn kinases(&self) -> &[KinaseMeta] {
+        &self.kinases
+    }
+    /// The whole `f32` array, `(pos_idx * 23 + res_idx) * n_kinases + k`.
+    pub fn matrix(&self) -> &[f32] {
+        &self.matrix
+    }
+    /// The values of all kinases for one position index and one residue index (index in [`RESIDUES`]), or
+    /// `None` when either is out of range.
+    pub fn row(&self, pos_idx: usize, res_idx: usize) -> Option<&[f32]> {
+        if pos_idx >= self.positions.len() || res_idx >= N_RES {
+            return None;
+        }
+        let n = self.kinases.len();
+        let start = (pos_idx * N_RES + res_idx) * n;
+        self.matrix.get(start..start + n)
+    }
+    /// `(s, t)` favorability per kinase; empty for tyrosine kinases.
+    pub fn favorability(&self) -> &[(f64, f64)] {
+        &self.favorability
+    }
+    /// Reference scores of kinase index `k`, sorted ascending; empty when built without feature `parquet`.
+    pub fn reference(&self, k: usize) -> Option<&[f64]> {
+        if k >= self.kinases.len() {
+            return None;
+        }
+        self.reference.get(k * self.n_ref..(k + 1) * self.n_ref)
+    }
+    /// Number of reference scores per kinase.
+    pub fn reference_len(&self) -> usize {
+        self.n_ref
+    }
+}
+
+/// The compiled library: Ser/Thr and Tyr.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Cache {
+    source_sha256: [u8; 32],
+    kinds: Vec<KindCache>,
+}
+
+impl Cache {
+    /// The digest of the source files this cache was built from.
+    pub fn source_sha256(&self) -> &[u8; 32] {
+        &self.source_sha256
+    }
+    /// The converted data of `kind`.
+    pub fn kind(&self, kind: Kind) -> Option<&KindCache> {
+        self.kinds.iter().find(|k| k.kind == kind)
+    }
+
+    /// Convert the files of `lib`. Reference scores are included with feature `parquet`. Nothing is dropped:
+    /// a matrix without a kinome row, a Ser/Thr kinase without favorability or a reference column, or
+    /// differing positions is an error naming it.
+    pub fn compile(lib: &KinaseLibrary) -> Result<Self, CacheError> {
+        let source_sha256 = source_sha256(lib)?;
+        let kinome = lib.read_kinome()?;
+        let fav = lib.read_favorability()?;
+        let mut kinds = Vec::new();
+        for kind in [Kind::SerThr, Kind::Tyrosine] {
+            kinds.push(compile_kind(lib, kind, &kinome, &fav)?);
+        }
+        Ok(Self {
+            source_sha256,
+            kinds,
+        })
+    }
+
+    /// Write to `path` atomically (temp file in the same folder, then rename).
+    pub fn save(&self, path: &Path) -> Result<(), CacheError> {
+        let io = |source| CacheError::Io {
+            path: path.to_path_buf(),
+            source,
+        };
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(io)?;
+        }
+        let mut tmp = path.as_os_str().to_owned();
+        tmp.push(format!(".tmp{}", std::process::id()));
+        let tmp = PathBuf::from(tmp);
+        std::fs::write(&tmp, self.to_bytes()).map_err(io)?;
+        std::fs::rename(&tmp, path).map_err(|e| {
+            let _ = std::fs::remove_file(&tmp);
+            io(e)
+        })
+    }
+
+    /// Load `path` and require it to have been built from the source digest `expected`.
+    pub fn load(path: &Path, expected: &[u8; 32]) -> Result<Self, CacheError> {
+        let bytes = std::fs::read(path).map_err(|source| CacheError::Io {
+            path: path.to_path_buf(),
+            source,
+        })?;
+        let c = Self::from_bytes(&bytes)?;
+        if &c.source_sha256 != expected {
+            return Err(CacheError::SourceMismatch);
+        }
+        Ok(c)
+    }
+
+    /// Serialise to the documented layout.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut w = Vec::new();
+        w.extend_from_slice(MAGIC);
+        w.extend_from_slice(&FORMAT_VERSION.to_le_bytes());
+        put_str(&mut w, crate::VERSION);
+        w.extend_from_slice(&self.source_sha256);
+        w.push(self.kinds.len() as u8);
+        for k in &self.kinds {
+            w.push(match k.kind {
+                Kind::SerThr => 0,
+                Kind::Tyrosine => 1,
+            });
+            w.extend_from_slice(&(k.positions.len() as u32).to_le_bytes());
+            w.extend_from_slice(&(N_RES as u32).to_le_bytes());
+            w.extend_from_slice(&(k.kinases.len() as u32).to_le_bytes());
+            w.extend_from_slice(&(k.n_ref as u64).to_le_bytes());
+            for p in &k.positions {
+                w.extend_from_slice(&p.to_le_bytes());
+            }
+            w.extend_from_slice(RESIDUES.as_bytes());
+            for m in &k.kinases {
+                for s in [
+                    &m.matrix_name,
+                    &m.kinase,
+                    &m.gene_name,
+                    &m.uniprot_id,
+                    &m.family,
+                ] {
+                    put_str(&mut w, s);
+                }
+            }
+            w.push(u8::from(!k.favorability.is_empty()));
+            for (s, t) in &k.favorability {
+                w.extend_from_slice(&s.to_le_bytes());
+                w.extend_from_slice(&t.to_le_bytes());
+            }
+            for v in &k.matrix {
+                w.extend_from_slice(&v.to_le_bytes());
+            }
+            for v in &k.reference {
+                w.extend_from_slice(&v.to_le_bytes());
+            }
+        }
+        let sum = Sha256::digest(&w);
+        w.extend_from_slice(&sum);
+        w
+    }
+
+    /// Parse and verify bytes written by [`Cache::to_bytes`]. The source digest is returned, not checked.
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, CacheError> {
+        if bytes.len() < MAGIC.len() || &bytes[..MAGIC.len()] != MAGIC {
+            return Err(CacheError::BadMagic);
+        }
+        let mut r = Reader { b: bytes, at: 8 };
+        let version = r.u32()?;
+        if version != FORMAT_VERSION {
+            return Err(CacheError::FormatVersion { found: version });
+        }
+        if bytes.len() < 8 + 4 + 32 {
+            return Err(CacheError::Truncated);
+        }
+        let (body, sum) = bytes.split_at(bytes.len() - 32);
+        if Sha256::digest(body).as_slice() != sum {
+            // Distinguish a short file from a damaged one only by what the parse below finds; the checksum
+            // covers both, so report it first.
+            return Err(CacheError::Checksum);
+        }
+        let mut r = Reader { b: body, at: 12 };
+        let _ptmlink_version = r.str()?;
+        let source_sha256: [u8; 32] = r.take(32)?.try_into().map_err(|_| CacheError::Truncated)?;
+        let n_kinds = r.u8()?;
+        let mut kinds = Vec::new();
+        for _ in 0..n_kinds {
+            let kind = match r.u8()? {
+                0 => Kind::SerThr,
+                1 => Kind::Tyrosine,
+                t => return Err(CacheError::Malformed(format!("unknown kind tag {t}"))),
+            };
+            let n_pos = r.u32()? as usize;
+            let n_res = r.u32()? as usize;
+            let n_kin = r.u32()? as usize;
+            let n_ref = usize::try_from(r.u64()?).map_err(|_| CacheError::Truncated)?;
+            if n_res != N_RES {
+                return Err(CacheError::Malformed(format!(
+                    "{n_res} residues, need {N_RES}"
+                )));
+            }
+            // Size claims must fit in what is left before anything is allocated.
+            let cells = n_pos
+                .checked_mul(N_RES)
+                .and_then(|x| x.checked_mul(n_kin))
+                .ok_or(CacheError::Truncated)?;
+            let refs = n_kin.checked_mul(n_ref).ok_or(CacheError::Truncated)?;
+            let need = n_pos
+                .checked_mul(4)
+                .and_then(|x| x.checked_add(cells.checked_mul(4)?))
+                .and_then(|x| x.checked_add(refs.checked_mul(8)?))
+                .ok_or(CacheError::Truncated)?;
+            if need > r.left() {
+                return Err(CacheError::Truncated);
+            }
+            let mut positions = Vec::with_capacity(n_pos);
+            for _ in 0..n_pos {
+                positions.push(r.i32()?);
+            }
+            if r.take(N_RES)? != RESIDUES.as_bytes() {
+                return Err(CacheError::Malformed("residue order differs".into()));
+            }
+            let mut kinases = Vec::new();
+            for _ in 0..n_kin {
+                kinases.push(KinaseMeta {
+                    matrix_name: r.str()?,
+                    kinase: r.str()?,
+                    gene_name: r.str()?,
+                    uniprot_id: r.str()?,
+                    family: r.str()?,
+                });
+            }
+            let favorability = if r.u8()? == 1 {
+                let mut f = Vec::with_capacity(n_kin.min(r.left() / 16));
+                for _ in 0..n_kin {
+                    f.push((r.f64()?, r.f64()?));
+                }
+                f
+            } else {
+                Vec::new()
+            };
+            let mut matrix = Vec::with_capacity(cells);
+            for _ in 0..cells {
+                matrix.push(r.f32()?);
+            }
+            let mut reference = Vec::with_capacity(refs);
+            for _ in 0..refs {
+                reference.push(r.f64()?);
+            }
+            kinds.push(KindCache {
+                kind,
+                positions,
+                kinases,
+                matrix,
+                favorability,
+                n_ref,
+                reference,
+            });
+        }
+        if r.left() != 0 {
+            return Err(CacheError::Malformed("trailing bytes".into()));
+        }
+        Ok(Self {
+            source_sha256,
+            kinds,
+        })
+    }
+}
+
+fn put_str(w: &mut Vec<u8>, s: &str) {
+    w.extend_from_slice(&(s.len() as u32).to_le_bytes());
+    w.extend_from_slice(s.as_bytes());
+}
+
+struct Reader<'a> {
+    b: &'a [u8],
+    at: usize,
+}
+
+impl<'a> Reader<'a> {
+    fn left(&self) -> usize {
+        self.b.len() - self.at
+    }
+    fn take(&mut self, n: usize) -> Result<&'a [u8], CacheError> {
+        let end = self.at.checked_add(n).ok_or(CacheError::Truncated)?;
+        let s = self.b.get(self.at..end).ok_or(CacheError::Truncated)?;
+        self.at = end;
+        Ok(s)
+    }
+    fn arr<const N: usize>(&mut self) -> Result<[u8; N], CacheError> {
+        self.take(N)?.try_into().map_err(|_| CacheError::Truncated)
+    }
+    fn u8(&mut self) -> Result<u8, CacheError> {
+        Ok(self.arr::<1>()?[0])
+    }
+    fn u32(&mut self) -> Result<u32, CacheError> {
+        Ok(u32::from_le_bytes(self.arr()?))
+    }
+    fn u64(&mut self) -> Result<u64, CacheError> {
+        Ok(u64::from_le_bytes(self.arr()?))
+    }
+    fn i32(&mut self) -> Result<i32, CacheError> {
+        Ok(i32::from_le_bytes(self.arr()?))
+    }
+    fn f32(&mut self) -> Result<f32, CacheError> {
+        Ok(f32::from_le_bytes(self.arr()?))
+    }
+    fn f64(&mut self) -> Result<f64, CacheError> {
+        Ok(f64::from_le_bytes(self.arr()?))
+    }
+    fn str(&mut self) -> Result<String, CacheError> {
+        let n = self.u32()? as usize;
+        String::from_utf8(self.take(n)?.to_vec())
+            .map_err(|_| CacheError::Malformed("invalid UTF-8".into()))
+    }
+}
+
+fn file_sha256(path: &Path) -> Result<[u8; 32], CacheError> {
+    let io = |source| CacheError::Io {
+        path: path.to_path_buf(),
+        source,
+    };
+    let mut f = std::fs::File::open(path).map_err(io)?;
+    let mut h = Sha256::new();
+    let mut buf = vec![0u8; 1 << 16];
+    loop {
+        let n = f.read(&mut buf).map_err(io)?;
+        if n == 0 {
+            break;
+        }
+        h.update(&buf[..n]);
+    }
+    Ok(h.finalize().into())
+}
+
+/// The source digest of `lib` (see the module docs): what keys the cache file.
+pub fn source_sha256(lib: &KinaseLibrary) -> Result<[u8; 32], CacheError> {
+    let mut rel: Vec<String> = Vec::new();
+    for kind in [Kind::SerThr, Kind::Tyrosine] {
+        for n in lib.matrix_names(kind)? {
+            rel.push(format!("matrices/{}/log2/{n}.tsv", kind.dir_name()));
+        }
+        #[cfg(feature = "parquet")]
+        rel.push(format!(
+            "substrates/ochoa/scored_phosprots/{}_phosphoproteome_scored.parquet",
+            kind.dir_name()
+        ));
+    }
+    rel.push("matrices/ser_thr/st_favorability.tsv".into());
+    rel.push("kinase_data/kinome_information.tsv".into());
+    rel.sort();
+    let mut h = Sha256::new();
+    for r in &rel {
+        h.update((r.len() as u32).to_le_bytes());
+        h.update(r.as_bytes());
+        let p = r
+            .split('/')
+            .fold(lib.root().to_path_buf(), |a, s| a.join(s));
+        h.update(file_sha256(&p)?);
+    }
+    h.update([u8::from(cfg!(feature = "parquet"))]);
+    Ok(h.finalize().into())
+}
+
+fn compile_kind(
+    lib: &KinaseLibrary,
+    kind: Kind,
+    kinome: &[super::KinomeEntry],
+    fav: &[super::Favorability],
+) -> Result<KindCache, CacheError> {
+    let mats = lib.read_matrices(kind)?;
+    let first = mats
+        .first()
+        .ok_or_else(|| CacheError::Source(format!("no {} matrices", kind.dir_name())))?;
+    let positions = first.positions().to_vec();
+    let n_kin = mats.len();
+    let mut matrix = vec![0f32; positions.len() * N_RES * n_kin];
+    let mut kinases = Vec::with_capacity(n_kin);
+    let mut favorability = Vec::new();
+    for (k, m) in mats.iter().enumerate() {
+        let mut sorted = m.positions().to_vec();
+        let mut want = positions.clone();
+        sorted.sort_unstable();
+        want.sort_unstable();
+        if sorted != want {
+            return Err(CacheError::Source(format!(
+                "matrix {} has positions {:?}, {} has {:?}",
+                m.name(),
+                m.positions(),
+                first.name(),
+                positions
+            )));
+        }
+        for (pi, &p) in positions.iter().enumerate() {
+            for (ri, c) in RESIDUES.chars().enumerate() {
+                let v = m.get(p, c).ok_or_else(|| {
+                    CacheError::Source(format!("matrix {}: no value at {p} {c}", m.name()))
+                })?;
+                matrix[(pi * N_RES + ri) * n_kin + k] = v as f32;
+            }
+        }
+        let e = kinome
+            .iter()
+            .find(|e| e.matrix_name == m.name() && e.kind == kind)
+            .ok_or_else(|| {
+                CacheError::Source(format!(
+                    "matrix {} has no {} row in the kinome table",
+                    m.name(),
+                    kind.dir_name()
+                ))
+            })?;
+        kinases.push(KinaseMeta {
+            matrix_name: m.name().to_owned(),
+            kinase: e.kinase.clone(),
+            gene_name: e.gene_name.clone(),
+            uniprot_id: e.uniprot_id.clone(),
+            family: e.family.clone(),
+        });
+        if kind == Kind::SerThr {
+            let f = fav.iter().find(|f| f.name == m.name()).ok_or_else(|| {
+                CacheError::Source(format!(
+                    "Ser/Thr matrix {} has no favorability row",
+                    m.name()
+                ))
+            })?;
+            favorability.push((f.s, f.t));
+        }
+    }
+    #[cfg(feature = "parquet")]
+    let (n_ref, reference) = {
+        let refs = lib.read_reference_scores(kind, None)?;
+        let mut reference = Vec::new();
+        let mut n_ref = None;
+        for m in &kinases {
+            let col = refs.column(&m.matrix_name).ok_or_else(|| {
+                CacheError::Source(format!("no reference column for {}", m.matrix_name))
+            })?;
+            if *n_ref.get_or_insert(col.len()) != col.len() {
+                return Err(CacheError::Source(
+                    "reference columns differ in length".into(),
+                ));
+            }
+            let start = reference.len();
+            reference.extend_from_slice(col);
+            reference[start..].sort_by(f64::total_cmp);
+        }
+        (n_ref.unwrap_or(0), reference)
+    };
+    #[cfg(not(feature = "parquet"))]
+    let (n_ref, reference) = (0usize, Vec::new());
+    Ok(KindCache {
+        kind,
+        positions,
+        kinases,
+        matrix,
+        favorability,
+        n_ref,
+        reference,
+    })
+}
+
+/// The platform cache folder for `ptmlink`, from the environment values given (so it can be tested without
+/// touching the process environment): Linux and other Unix `$XDG_CACHE_HOME` (absolute) or `$HOME/.cache`,
+/// macOS `$HOME/Library/Caches`, Windows `%LOCALAPPDATA%`; always followed by `ptmlink`. `None` when the
+/// variable it needs is unset or empty. (Written by hand rather than with the `directories` crate, whose
+/// dependency `option-ext` is MPL-2.0, which `deny.toml` does not allow.)
+pub fn platform_cache_dir(
+    os: &str,
+    xdg_cache_home: Option<OsString>,
+    home: Option<OsString>,
+    local_app_data: Option<OsString>,
+) -> Option<PathBuf> {
+    let nonempty = |v: Option<OsString>| v.filter(|v| !v.is_empty()).map(PathBuf::from);
+    let base = match os {
+        "windows" => nonempty(local_app_data)?,
+        "macos" => nonempty(home)?.join("Library").join("Caches"),
+        _ => match nonempty(xdg_cache_home) {
+            Some(x) if x.is_absolute() => x,
+            _ => nonempty(home)?.join(".cache"),
+        },
+    };
+    Some(base.join("ptmlink"))
+}
+
+/// The default cache folder for this process (see [`platform_cache_dir`]).
+pub fn default_cache_dir() -> Option<PathBuf> {
+    platform_cache_dir(
+        std::env::consts::OS,
+        std::env::var_os("XDG_CACHE_HOME"),
+        std::env::var_os("HOME"),
+        std::env::var_os("LOCALAPPDATA"),
+    )
+}
+
+/// Resolve the cache folder from the value of [`CACHE_ENV`] (`None` when unset): a non-empty value wins,
+/// otherwise [`default_cache_dir`]. Takes the value as a parameter so it can be tested without touching the
+/// process environment; [`cache_dir`] reads the variable.
+pub fn resolve_cache_dir(env: Option<OsString>) -> Option<PathBuf> {
+    match env {
+        Some(v) if !v.is_empty() => Some(PathBuf::from(v)),
+        _ => default_cache_dir(),
+    }
+}
+
+/// The cache folder for this process: `PTMLINK_CACHE` if set and non-empty, else the platform default.
+pub fn cache_dir() -> Option<PathBuf> {
+    resolve_cache_dir(std::env::var_os(CACHE_ENV))
+}
+
+/// The cache file for a source digest inside `dir`: `ptmlink-<hex>.cache`.
+pub fn cache_path(dir: &Path, source: &[u8; 32]) -> PathBuf {
+    dir.join(format!("ptmlink-{}.cache", hex(source)))
+}
+
+/// Lower-case hex of a digest.
+pub fn hex(d: &[u8]) -> String {
+    d.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Where [`load_or_build`] got the cache from.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum Origin {
+    /// Loaded from an existing, valid file.
+    Loaded,
+    /// Built from the sources and saved; `reason` says why no existing file was used (`None`: there was none).
+    Rebuilt {
+        /// Why an existing file was rejected.
+        reason: Option<CacheError>,
+    },
+}
+
+/// Load the cache for `lib` from `dir`, or build and save it. A missing file is a plain build; a file that is
+/// stale, truncated, corrupted or of another format version is rebuilt and the reason is returned, so the
+/// caller can put it in the manifest. Failure to read the sources or to write the new file is an error.
+pub fn load_or_build(lib: &KinaseLibrary, dir: &Path) -> Result<(Cache, Origin), CacheError> {
+    let sha = source_sha256(lib)?;
+    let path = cache_path(dir, &sha);
+    let reason = match Cache::load(&path, &sha) {
+        Ok(c) => return Ok((c, Origin::Loaded)),
+        Err(CacheError::Io { source, .. }) if source.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => Some(e),
+    };
+    let c = Cache::compile(lib)?;
+    c.save(&path)?;
+    Ok((c, Origin::Rebuilt { reason }))
+}

@@ -18,6 +18,7 @@
 //! Positions and residues come from the headers, never from fixed order. Nothing here touches the network and
 //! nothing panics on file content: every failure is a [`DataError`] naming file, line and column.
 
+pub mod cache;
 mod error;
 mod matrix;
 #[cfg(feature = "parquet")]

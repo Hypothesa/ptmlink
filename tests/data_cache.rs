@@ -1,0 +1,277 @@
+//! Compact cache tests on the invented fake library. Every number is an invented fixture value.
+
+use ptmlink::data::cache::{
+    Cache, CacheError, FORMAT_VERSION, Origin, cache_path, load_or_build, platform_cache_dir,
+    resolve_cache_dir, source_sha256,
+};
+use ptmlink::data::{KinaseLibrary, Kind, RESIDUES};
+use std::path::{Path, PathBuf};
+
+fn fake() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake_kl")
+}
+
+fn copy_fake() -> (tempfile::TempDir, PathBuf) {
+    fn cp(from: &Path, to: &Path) {
+        std::fs::create_dir_all(to).unwrap();
+        for e in std::fs::read_dir(from).unwrap() {
+            let e = e.unwrap();
+            let t = to.join(e.file_name());
+            if e.file_type().unwrap().is_dir() {
+                cp(&e.path(), &t);
+            } else {
+                std::fs::copy(e.path(), t).unwrap();
+            }
+        }
+    }
+    let d = tempfile::tempdir().unwrap();
+    let root = d.path().join("databases");
+    cp(&fake(), &root);
+    (d, root)
+}
+
+fn compiled() -> (KinaseLibrary, Cache) {
+    let lib = KinaseLibrary::open(fake()).unwrap();
+    let c = Cache::compile(&lib).unwrap();
+    (lib, c)
+}
+
+#[test]
+fn matrix_matches_reader_in_internal_residue_order() {
+    let (lib, c) = compiled();
+    for kind in [Kind::SerThr, Kind::Tyrosine] {
+        let kc = c.kind(kind).unwrap();
+        let mats = lib.read_matrices(kind).unwrap();
+        assert_eq!(kc.kinases().len(), mats.len());
+        assert_eq!(kc.residues(), RESIDUES);
+        for (k, m) in mats.iter().enumerate() {
+            assert_eq!(kc.kinases()[k].matrix_name, m.name());
+            for (pi, &p) in kc.positions().iter().enumerate() {
+                for (ri, ch) in RESIDUES.chars().enumerate() {
+                    let got = kc.row(pi, ri).unwrap()[k];
+                    assert_eq!(got, m.get(p, ch).unwrap() as f32);
+                }
+            }
+        }
+    }
+    assert!(c.kind(Kind::SerThr).unwrap().row(99, 0).is_none());
+    assert!(c.kind(Kind::SerThr).unwrap().row(0, 23).is_none());
+}
+
+#[cfg(feature = "parquet")]
+#[test]
+fn metadata_favorability_and_sorted_reference() {
+    let (lib, c) = compiled();
+    let st = c.kind(Kind::SerThr).unwrap();
+    assert_eq!(st.kinases()[0].matrix_name, "FAKA");
+    assert_eq!(st.kinases()[0].uniprot_id, "Q0FAK1");
+    assert_eq!(st.kinases()[0].family, "FAKFAMS");
+    let fav = lib.read_favorability().unwrap();
+    assert_eq!(st.favorability().len(), st.kinases().len());
+    assert_eq!(st.favorability()[0], (fav[0].s, fav[0].t));
+    assert!(c.kind(Kind::Tyrosine).unwrap().favorability().is_empty());
+    let refs = lib.read_reference_scores(Kind::SerThr, None).unwrap();
+    assert_eq!(st.reference_len(), 400);
+    for (k, m) in st.kinases().iter().enumerate() {
+        let got = st.reference(k).unwrap();
+        let mut want = refs.column(&m.matrix_name).unwrap().to_vec();
+        want.sort_by(f64::total_cmp);
+        assert_eq!(got, want.as_slice()); // exact f64, no rounding
+    }
+    assert!(st.reference(st.kinases().len()).is_none());
+}
+
+#[test]
+fn bytes_round_trip_and_file_round_trip() {
+    let (lib, c) = compiled();
+    assert_eq!(Cache::from_bytes(&c.to_bytes()).unwrap(), c);
+    let d = tempfile::tempdir().unwrap();
+    let sha = source_sha256(&lib).unwrap();
+    let p = cache_path(d.path(), &sha);
+    c.save(&p).unwrap();
+    assert_eq!(Cache::load(&p, &sha).unwrap(), c);
+    assert_eq!(c.source_sha256(), &sha);
+    // No temp file left behind.
+    assert_eq!(std::fs::read_dir(d.path()).unwrap().count(), 1);
+}
+
+#[test]
+fn modified_source_changes_digest_and_rejects_old_cache() {
+    let (_g, root) = copy_fake();
+    let lib = KinaseLibrary::open(&root).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let (c1, o1) = load_or_build(&lib, dir.path()).unwrap();
+    assert!(matches!(o1, Origin::Rebuilt { reason: None }));
+    let old = *c1.source_sha256();
+    let (_, o2) = load_or_build(&lib, dir.path()).unwrap();
+    assert!(matches!(o2, Origin::Loaded));
+
+    let f = root.join("matrices/ser_thr/log2/FAKA.tsv");
+    let s = std::fs::read_to_string(&f).unwrap();
+    std::fs::write(&f, format!("{s}\n")).unwrap();
+    let new = source_sha256(&lib).unwrap();
+    assert_ne!(old, new);
+    // The old file is not accepted for the new digest, even if put under its name.
+    let old_path = cache_path(dir.path(), &old);
+    assert!(matches!(
+        Cache::load(&old_path, &new),
+        Err(CacheError::SourceMismatch)
+    ));
+    let (c3, o3) = load_or_build(&lib, dir.path()).unwrap();
+    assert!(matches!(o3, Origin::Rebuilt { reason: None }));
+    assert_eq!(c3.source_sha256(), &new);
+}
+
+#[test]
+fn truncated_and_corrupt_files_are_errors_never_panics() {
+    let (_, c) = compiled();
+    let b = c.to_bytes();
+    // Every prefix, sampled densely at the start and sparsely after.
+    let cuts = (0..400)
+        .chain((400..b.len()).step_by(997))
+        .chain([b.len() - 1]);
+    for n in cuts {
+        assert!(Cache::from_bytes(&b[..n]).is_err(), "prefix {n} accepted");
+    }
+    // Flip one byte in the middle of the matrix: checksum catches it.
+    let mut bad = b.clone();
+    let mid = bad.len() / 2;
+    bad[mid] ^= 0xff;
+    assert!(matches!(Cache::from_bytes(&bad), Err(CacheError::Checksum)));
+    // Wrong magic.
+    let mut bad = b.clone();
+    bad[0] = b'X';
+    assert!(matches!(Cache::from_bytes(&bad), Err(CacheError::BadMagic)));
+    assert!(matches!(Cache::from_bytes(b""), Err(CacheError::BadMagic)));
+    // Size field claiming far more than the file holds, with a valid checksum.
+    let mut huge = b.clone();
+    let body = huge.len() - 32;
+    // kind-0 header: magic 8, version 4, str(4+len), sha 32, count 1, tag 1, then n_pos...
+    let vlen = u32::from_le_bytes(huge[12..16].try_into().unwrap()) as usize;
+    let off = 16 + vlen + 32 + 1 + 1 + 8; // n_kin offset
+    huge[off..off + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+    let sum = sha2_digest(&huge[..body]);
+    huge[body..].copy_from_slice(&sum);
+    assert!(matches!(
+        Cache::from_bytes(&huge),
+        Err(CacheError::Truncated)
+    ));
+}
+
+fn sha2_digest(b: &[u8]) -> [u8; 32] {
+    use sha2::Digest;
+    sha2::Sha256::digest(b).into()
+}
+
+#[test]
+fn other_format_version_is_rejected_and_rebuilt() {
+    let (_g, root) = copy_fake();
+    let lib = KinaseLibrary::open(&root).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let (c, _) = load_or_build(&lib, dir.path()).unwrap();
+    let p = cache_path(dir.path(), c.source_sha256());
+    let mut b = std::fs::read(&p).unwrap();
+    b[8..12].copy_from_slice(&(FORMAT_VERSION + 1).to_le_bytes());
+    assert!(matches!(
+        Cache::from_bytes(&b),
+        Err(CacheError::FormatVersion { found }) if found == FORMAT_VERSION + 1
+    ));
+    std::fs::write(&p, &b).unwrap();
+    let (c2, o) = load_or_build(&lib, dir.path()).unwrap();
+    assert!(matches!(
+        o,
+        Origin::Rebuilt {
+            reason: Some(CacheError::FormatVersion { .. })
+        }
+    ));
+    assert_eq!(c2, c);
+    // And the rebuilt file is valid again.
+    assert!(matches!(
+        load_or_build(&lib, dir.path()).unwrap().1,
+        Origin::Loaded
+    ));
+}
+
+#[test]
+fn corrupt_file_on_disk_is_rebuilt_with_reason() {
+    let (_g, root) = copy_fake();
+    let lib = KinaseLibrary::open(&root).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let (c, _) = load_or_build(&lib, dir.path()).unwrap();
+    let p = cache_path(dir.path(), c.source_sha256());
+    let b = std::fs::read(&p).unwrap();
+    std::fs::write(&p, &b[..b.len() / 3]).unwrap();
+    let (c2, o) = load_or_build(&lib, dir.path()).unwrap();
+    assert!(matches!(o, Origin::Rebuilt { reason: Some(_) }));
+    assert_eq!(c2, c);
+}
+
+#[test]
+fn inconsistent_sources_are_errors_not_drops() {
+    let (_g, root) = copy_fake();
+    let lib = KinaseLibrary::open(&root).unwrap();
+    // Remove a kinase from the kinome table: its matrix must not vanish silently.
+    let k = root.join("kinase_data/kinome_information.tsv");
+    let s = std::fs::read_to_string(&k).unwrap();
+    let kept: String = s
+        .split_inclusive('\n')
+        .filter(|l| !l.starts_with("FAKB\t"))
+        .collect();
+    std::fs::write(&k, kept).unwrap();
+    let e = Cache::compile(&lib).unwrap_err();
+    assert!(e.to_string().contains("FAKB"), "{e}");
+}
+
+#[test]
+fn cache_dir_resolution() {
+    let p = resolve_cache_dir(Some("/some/where".into())).unwrap();
+    assert_eq!(p, PathBuf::from("/some/where"));
+    // Empty value falls back to the platform default (the same as unset).
+    assert_eq!(resolve_cache_dir(Some("".into())), resolve_cache_dir(None));
+    if let Some(d) = resolve_cache_dir(None) {
+        assert!(d.to_string_lossy().contains("ptmlink"));
+    }
+}
+
+#[test]
+fn loading_the_fixture_cache_is_quick_enough_to_run() {
+    // Start-up sanity only (no timing assertion): load the saved fixture cache and touch its data.
+    let (lib, c) = compiled();
+    let d = tempfile::tempdir().unwrap();
+    let sha = source_sha256(&lib).unwrap();
+    let p = cache_path(d.path(), &sha);
+    c.save(&p).unwrap();
+    let t = std::time::Instant::now();
+    let l = Cache::load(&p, &sha).unwrap();
+    eprintln!("fixture cache load: {:?}", t.elapsed());
+    assert!(!l.kind(Kind::Tyrosine).unwrap().matrix().is_empty());
+}
+
+#[test]
+fn platform_cache_dir_per_os() {
+    let o = |s: &str| Some(std::ffi::OsString::from(s));
+    let p = |os, x, h, l| platform_cache_dir(os, x, h, l);
+    assert_eq!(
+        p("linux", o("/x"), o("/h"), None),
+        Some("/x/ptmlink".into())
+    );
+    assert_eq!(
+        p("linux", None, o("/h"), None),
+        Some("/h/.cache/ptmlink".into())
+    );
+    // A relative XDG value is ignored, as the XDG spec says.
+    assert_eq!(
+        p("linux", o("rel"), o("/h"), None),
+        Some("/h/.cache/ptmlink".into())
+    );
+    assert_eq!(p("linux", o(""), None, None), None);
+    assert_eq!(
+        p("macos", None, o("/Users/u"), None),
+        Some("/Users/u/Library/Caches/ptmlink".into())
+    );
+    assert_eq!(
+        p("windows", None, None, o("C:\\L")),
+        Some(PathBuf::from("C:\\L").join("ptmlink"))
+    );
+    assert_eq!(p("windows", None, o("/h"), None), None);
+}

@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `ptmlink::data::cache` (task 1.3): `Cache::compile` converts the Kinase Library into `f32` position-major, residue, kinase-contiguous arrays (fixed 23-residue internal order), kinase metadata, favorability and per-kinase sorted `f64` reference scores; versioned little-endian file with trailing SHA-256, keyed by a digest of the source files; `load_or_build` rebuilds (and reports why) on a changed source, other format version, truncated or corrupt file. Cache folder: `PTMLINK_CACHE` or the platform cache folder. New dependency: `sha2`.
 - `ptmlink::data` (task 1.2): `KinaseLibrary::open` (databases folder, installed package or sdist root) reads per-kinase log2 matrices (positions and residue columns from the headers, any order), `st_favorability`, `kinome_information` and, with feature `parquet`, the scored reference by column. `DataError` names file, line and column. New dependencies: `thiserror`, optional `parquet` (snap only) and `arrow-*`; MSRV still 1.85.
 
 ### Fixed
