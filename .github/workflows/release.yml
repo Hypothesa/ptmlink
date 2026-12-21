@@ -8,9 +8,9 @@
 #
 # OWNER SETUP, once, before the first release (not done by this workflow): on PyPI, add a trusted publisher to the
 # project `ptmlink` with owner bibymaths, repository ptmlink, workflow file release.yml and environment `pypi`. The
-# GitHub environment `pypi` should require a reviewer. RELEASING.md (task 7.x) repeats these steps.
+# GitHub environment `pypi` should require a reviewer. RELEASING.md repeats these steps.
 #
-# This workflow does not publish to crates.io; that is .github/workflows/publish.yml (task 7.3).
+# This workflow does not publish to crates.io; that is .github/workflows/publish.yml.
 name: release
 
 on:
