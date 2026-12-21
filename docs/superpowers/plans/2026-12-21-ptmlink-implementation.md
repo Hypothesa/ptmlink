@@ -76,15 +76,16 @@ rebased onto `main`). The owner reviews, merges and tags; the agent never pushes
 
 - [ ] **3.1 Gather-sum scorer** with a naive one-hot reference implementation in tests (proptest: equal to 1e-6 on
   random windows and matrices); S/T favorability term; batch over sites with rayon; deterministic output order.
-- [ ] **3.2 Percentile and ranks**: `partition_point` on sorted reference; parity rounding mode (rounding of the log2
-  score as the package does; confirm the rule from the package source and docstrings and write down which lines were
-  read); ranks `min` method by percentile and by score.
+- [ ] **3.2 Percentile and ranks**: `partition_point` on sorted reference; parity rounding mode reproducing the
+  **batch route** (spec 4): `round(round(dot, 3) + log2(st_fav), 3)` with numpy's ties-to-even rule, percentile
+  rounded to 2; ranks `min` method by percentile and by score. Unit tests for half-way values.
 - [ ] **3.3 Selection**: `min_percentile`, `top_k`, streaming writer for large inputs; memory test on 10^5 invented
   sites.
-- [ ] **3.4 Parity gate.** `tools/parity/make_reference.py` (run in Python 3.13 with `kinase-library==1.8.0`):
-  scores, percentiles and ranks for (a) 2 000 invented windows (seeded) and (b) 2 000 windows sampled from the
-  package's own reference phosphoproteome, written to `$PTMLINK_PARITY_DIR` (outside the repo). `tests/parity.rs`
-  is `#[ignore]` unless `PTMLINK_PARITY_DIR` is set. CI job `parity`: setup-python 3.13, pip install, fetch, make
+- [ ] **3.4 Parity gate.** `tools/parity/make_reference.py` (run in Python 3.12 with `kinase-library==1.8.0`, batch
+  route as in spec 9): scores, percentiles, ranks and dropped windows for (a) 2 000 invented windows (seeded) and
+  (b) 2 000 windows sampled from the package's own reference phosphoproteome, written to `$PTMLINK_PARITY_DIR`
+  (outside the repo), plus the informational agreement with the stored reference file. `tests/parity.rs`
+  is `#[ignore]` unless `PTMLINK_PARITY_DIR` is set. CI job `parity`: setup-python 3.12, pip install, fetch, make
   reference, `cargo test --release --test parity -- --include-ignored`. Pass criteria: spec 9. Settle every open
   point of spec 4 here and record the answer in `docs/method.md`.
 - [ ] **3.5 Speed**: criterion bench `benches/score.rs` (invented library of realistic size: 311 × 9 × 23 and

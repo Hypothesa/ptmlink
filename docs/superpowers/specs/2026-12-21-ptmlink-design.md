@@ -104,21 +104,49 @@ A Ser/Thr matrix has rows `-5 -4 -3 -2 -1 1 2 3 4` (position 0, the acceptor, is
 acids plus `s t y` (phosphorylated residues, used for phospho-priming). A Tyr matrix has the same 23 columns and rows
 `-5 … -1 1 … 5` (ten positions). Read the positions from each file; never hard-code them.
 
-### The score (from the package's docstrings and `objects/core.py`; confirm by parity, section 9)
+### The score (from `objects/phosphoproteomics.py` and `objects/core.py` of 1.8.0, and a measurement; see below)
 
 For a 15-mer window centred on the acceptor (7 residues each side, `_` past the termini):
 
-- `score_log2(site, kinase) = Σ_positions log2_matrix[kinase][position, residue_at(position)]`, i.e. the dot product
-  of the window's one-hot encoding with the kinase's log2 matrix;
-- for Ser/Thr kinases, plus `log2(st_favorability[kinase][acceptor])` (the package's default `st_fav=True`);
-- the package rounds the log2 score (default 4 decimals) before ranking;
+- `dot(site, kinase) = Σ_positions log2_matrix[kinase][position, residue_at(position)]`, i.e. the dot product of the
+  window's one-hot encoding with the kinase's log2 matrix;
+- for Ser/Thr kinases, plus `log2(st_favorability[kinase][acceptor])` (default `st_fav=True`);
 - `percentile(site, kinase) = 100 · #{reference sites with score ≤ site score} / #reference sites`, against the scored
-  reference phosphoproteome of the kinase's type.
+  reference phosphoproteome of the kinase's type, rounded to 2 decimals;
+- ranks: `rank(method="min", ascending=False)` across kinases, per site.
 
-Open points to settle with the parity tests, not by assumption: treatment of `_` and invalid residues (the package
-rejects some windows as invalid substrates), whether non-canonical Tyr matrices are scored by default (ptmweave does not
-use them), phospho-priming (`pp`, lowercase `s t y` in the window; off by default in ptmweave), and the exact rounding
-of percentiles.
+**The package has two routes, and they round differently.**
+
+| | batch: `PhosphoProteomics.score / .percentile` | per site: `Substrate.score / .percentile` |
+|---|---|---|
+| log2 score | `round(round(dot, 3) + log2(st_fav), 3)` (default `round_digits=3`; the docstring says 4) | `round(dot + log2(st_fav), 4)` |
+| percentile | `searchsorted(sorted_reference, score, side="right")`, rounded to 2 | count of `reference ≤ score`, rounded to 2 |
+| speed (1 500 Ser/Thr windows × 311 kinases) | 1.2 s | 386 s |
+
+**Parity target: the batch route** (proposed 2026-12-21 from this measurement; confirmed by the owner when this change is merged). Measured on 2026-12-21 with
+`kinase-library` 1.8.0 (Python 3.12), on 1 500 Ser/Thr and 600 Tyr windows sampled from the package's own reference
+phosphoproteome (aggregate numbers only):
+
+- The stored reference scores are at **3 decimals**. The batch route reproduces them for 98.0 % (Ser/Thr) and 97.8 %
+  (Tyr) of site × kinase cells; the per-site route for 9.7 % and 10.1 %, because it keeps a 4th decimal.
+- So the per-site route compares a 4-decimal score with 3-decimal reference values. Against the batch route its
+  percentiles differ in 39 % (Ser/Thr) and 44 % (Tyr) of cells (by up to 0.13 and 0.59 points), its ranks in 3.6 %
+  and 3.4 %, and its top-1 kinase in 0.4 % and 0.3 % of sites.
+- ptmweave, ptmlink's intended caller, uses the batch route (`PhosphoProteomics(...).predict(metric="percentile")`,
+  ptmweave `src/ptmweave/connectors/kinase_library.py`).
+- `pp=True` and `pp=False` gave the same scores on these windows.
+
+Known upstream inconsistency, to report and not to absorb: the cells the batch route misses (≈ 2 %) are all half-way
+cases, where the unrounded score ends in 5 at the 4th decimal and the stored reference was rounded the other way. The
+reference was therefore not produced by exactly the 1.8.0 batch code. ptmlink matches the batch route exactly and
+reports this as a known difference between the package's live scores and its own reference file.
+
+Rounding must reproduce numpy's `np.round` (`rint(x · 10^d) / 10^d`, ties to even on the binary value), e.g.
+`(x * 1000.0).round_ties_even() / 1000.0` in Rust, applied in the same order as the batch route.
+
+Open points still to settle with the parity tests, not by assumption: treatment of `_` and invalid residues (the
+batch route drops invalid substrates when `drop_invalid_subs=True`, as ptmweave calls it), non-canonical Tyr matrices
+(not scored by default; ptmweave does not use them), and phospho-priming with lowercase residues in user windows.
 
 ### Getting the data
 
@@ -140,9 +168,10 @@ of percentiles.
   runs over kinases and vectorises.
 - Sites are scored in parallel chunks (rayon). Memory is O(sites × kinases) only if all scores are kept; streaming
   mode writes per chunk and keeps the top-k or the above-threshold links.
-- Percentiles: binary search (`partition_point`) in each kinase's sorted reference scores, after applying the package's
-  rounding in `--parity` mode (default on in v0.1). Without parity mode the unrounded score is used and the manifest
-  says so.
+- Percentiles: binary search (`partition_point`, i.e. `side="right"`) in each kinase's sorted reference scores,
+  after the batch route's rounding (section 4) in `--parity` mode (default on). Without parity mode the unrounded
+  score is used and the manifest says so; the docs explain that this compares unrounded scores with a 3-decimal
+  reference.
 - Ranks: per site, rank of each kinase by percentile and by score (the package's `rank(method="min")`).
 
 ### 5.2 Network context (v0.2)
@@ -235,11 +264,15 @@ manifest. The Python binding forwards progress to an optional callback and relea
 - **Unit and property tests** (proptest): window extraction and padding, encoding, gather-sum = naive one-hot dot
   product, percentile monotonicity, RWR rows sum to 1 and match a dense solve on small graphs, logistic fit matches a
   closed-form or reference implementation on synthetic data.
-- **Parity (v0.1 gate)**: a CI job installs `kinase-library==1.8.0` in Python 3.13, generates reference scores,
-  percentiles and ranks for a fixed set of **invented** windows plus a sample of reference phosphoproteome windows into
-  a temporary directory (never committed), and runs `cargo test --test parity` against them. Pass: log2 scores equal
-  after the package's rounding, percentiles equal, ranks equal, for every matrix. Any mismatch is a finding to report,
-  not a tolerance to widen.
+- **Parity (v0.1 gate)**: a CI job installs `kinase-library==1.8.0` in Python 3.12 (its pinned matplotlib 3.8.4 has
+  no Python 3.13 wheel and its source build needs network hosts CI may not reach), generates reference scores,
+  percentiles and ranks **with the batch route** (`PhosphoProteomics(..., pad=False, pp=False,
+  drop_invalid_subs=True).score(values_only=True)` and `.percentile(values_only=True)`, as ptmweave calls it) for a fixed
+  set of **invented** windows plus a sample of reference phosphoproteome windows into a temporary directory (never
+  committed), and runs `cargo test --test parity` against them. Pass: log2 scores, percentiles and ranks exactly equal
+  to the batch route, for every matrix, and the same set of dropped windows. A second, informational check reports how
+  often ptmlink's scores equal the stored reference file (expected ≈ 98 %, the half-way cases above). Any mismatch with
+  the batch route is a finding to report, not a tolerance to widen.
 - **Python binding tests** (pytest, Python 3.11 and 3.14) on invented data and a small fake library in the same file
   format with invented values.
 - **Benchmark gate (v0.2)**: section 5.5 runs, reports are regenerated, and numbers in README and docs come from them.
@@ -267,5 +300,6 @@ release notes per version):
 | 2026-12-21 | Name `ptmlink`; Rust core, CLI, Python bindings (owner). |
 | 2026-12-21 | Kinase Library is the motif model; NetPhorest models not ported (owner). |
 | 2026-12-21 | No Kinase Library data in the repository or packages; fetched by the user (licence). |
+| 2026-12-21 | Parity target is `kinase-library`'s batch route (`PhosphoProteomics.score/.percentile`), not the per-site `Substrate` route (proposed from the measurement in section 4; owner confirms by merging). |
 | open | Publishing a fitted calibration file with releases (owner). |
 | open | Default context network for docs examples: OmniPath interactions via ptmweave vs STRING v12 (owner). |
