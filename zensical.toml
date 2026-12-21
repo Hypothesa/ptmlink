@@ -22,6 +22,7 @@ nav = [
   { "Formats" = "formats.md" },
   { "Python" = "python.md" },
   { "Benchmarks" = "benchmarks.md" },
+  { "Integration" = "INTEGRATION.md" },
   { "Limitations" = "limitations.md" },
   { "Changelog" = "changelog.md" },
 ]

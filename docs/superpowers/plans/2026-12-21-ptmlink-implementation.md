@@ -122,7 +122,7 @@ rebased onto `main`). The owner reviews, merges and tags; the agent never pushes
   data and licences (what is fetched, CC BY-NC-SA consequences), formats (links, edges, manifest, sites), limitations
   (sequence only, no cell context in v0.1), changelog. README: what, status, install, 10-line example, ecosystem
   table, licence, citation. Every number in docs comes from a report in `benchmarks/reports/`.
-- [ ] **7.2** `docs/INTEGRATION.md`: proposal for ptmweave's `kinase_library` connector to call `ptmlink.score`
+- [x] **7.2** `docs/INTEGRATION.md`: proposal for ptmweave's `kinase_library` connector to call `ptmlink.score`
   instead of the `kinase-library` package (removing its Python ≤ 3.13 limit), with the column mapping. Proposal only.
 - [ ] **7.3** Release files: `CHANGELOG.md` 0.1.0 section, `release-notes/v0.1.0.md` (what was run, what was not),
   `CITATION.cff`/`.zenodo.json` version, `RELEASING.md` (adapted from ptmcurve: checks, parity gate mandatory),
