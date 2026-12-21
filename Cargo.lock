@@ -1273,7 +1273,9 @@ dependencies = [
 name = "ptmlink-py"
 version = "0.1.0"
 dependencies = [
+ "ptmlink",
  "pyo3",
+ "rayon",
 ]
 
 [[package]]

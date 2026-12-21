@@ -10,10 +10,14 @@ repository = "https://github.com/bibymaths/ptmlink"
 publish = false
 
 [lib]
-name = "ptmlink"
+# The compiled half of the `ptmlink` Python package is `ptmlink._ptmlink` (a mixed layout: `python/ptmlink/` holds the
+# Python half). The name also differs from the core crate's, which is `ptmlink`.
+name = "_ptmlink"
 crate-type = ["cdylib"]
-# The bindings crate shares the lib name `ptmlink` with the core crate; document only the core crate.
 doc = false
 
 [dependencies]
+# The core without the `cli` feature (no clap, indicatif or tracing): the pipeline, the bundle writer, the fetcher.
+ptmlink = { path = "..", default-features = false, features = ["parquet", "fetch"] }
+rayon = "1.12.0"
 pyo3 = { version = "0.30.1", features = ["abi3-py311"] }

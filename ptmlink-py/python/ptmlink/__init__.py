@@ -1,0 +1,454 @@
+"""ptmlink: link each PTM site to the enzymes likely to modify it.
+
+Version 0.1 scores sites against the Kinase Library motif matrices and writes a result bundle (links, edges, sites,
+manifest). The scoring runs in Rust with the GIL released; this module converts inputs, forwards progress and reads
+the results back as pyarrow tables.
+
+How the tables reach Python. The Rust side always writes a normal bundle (``links.parquet`` and the other files, into
+``out`` or into a temporary folder), and this module reads ``links.parquet`` with ``pyarrow.parquet``. That is one
+code path for the CLI and Python, the table is exactly what the bundle holds (types, nullability, nulls), and no
+Arrow C-data FFI or extra Rust-side Arrow dependency is needed (the ``arrow`` crate's ``pyarrow`` feature builds
+against its own pyo3 release, not 0.30). The price is one local parquet round trip, which is small next to scoring.
+
+The links derive from the Kinase Library (CC BY-NC-SA 3.0: non-commercial, share-alike, attribution); the licence is
+recorded in every manifest.
+"""
+
+from __future__ import annotations
+
+import csv as _csv
+import json as _json
+import os as _os
+import tempfile as _tempfile
+import warnings as _warnings
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path as _Path
+from typing import TYPE_CHECKING, Any
+
+from . import _ptmlink
+from ._ptmlink import (
+    BundleError,
+    DataError,
+    FetchError,
+    InputError,
+    PtmlinkError,
+    __version__,
+)
+
+if TYPE_CHECKING:  # pragma: no cover
+    import pyarrow as pa
+
+__all__ = [
+    "BundleError",
+    "CheckReport",
+    "DataError",
+    "FetchError",
+    "Finding",
+    "InputError",
+    "LinksBundle",
+    "PtmlinkError",
+    "PtmlinkWarning",
+    "__version__",
+    "check",
+    "fetch",
+    "read",
+    "score",
+]
+
+DEFAULT_LIBRARY_VERSION = "1.8.0"
+"""The ``kinase-library`` version ptmlink is checked against (the parity target)."""
+
+MANIFEST_METADATA_KEY = b"ptmlink.manifest"
+"""Key of the table's schema metadata that holds the run's ``manifest.json`` (text) when ``score`` built the table."""
+
+
+class PtmlinkWarning(UserWarning):
+    """Something a run did that the caller should know: sites that could not be scored, library warnings."""
+
+
+def _pa():
+    try:
+        import pyarrow
+        import pyarrow.csv  # noqa: F401
+        import pyarrow.parquet  # noqa: F401
+    except ImportError as e:  # pragma: no cover - pyarrow is a declared dependency
+        raise PtmlinkError(f"pyarrow is required: {e}") from e
+    return pyarrow
+
+
+def _table_of(obj: Any, what: str) -> "pa.Table | None":
+    """A pyarrow table for a pyarrow Table / RecordBatch or a pandas DataFrame; None for anything else."""
+    pa = _pa()
+    if isinstance(obj, pa.Table):
+        return obj
+    if isinstance(obj, pa.RecordBatch):
+        return pa.Table.from_batches([obj])
+    if hasattr(obj, "columns") and hasattr(obj, "iloc"):  # a pandas DataFrame, without importing pandas
+        try:
+            return pa.Table.from_pandas(obj, preserve_index=False)
+        except (pa.ArrowException, TypeError, ValueError) as e:
+            raise InputError(f"{what}: the DataFrame cannot be converted to an Arrow table: {e}") from e
+    return None
+
+
+def _prepare_sites(sites: Any, tmp: _Path) -> tuple[_Path, str | None]:
+    """The path of the sites file and the label for the manifest (None: the path itself)."""
+    if isinstance(sites, (str, _os.PathLike)):
+        return _Path(sites), None
+    table = _table_of(sites, "sites")
+    if table is None:
+        raise InputError(
+            f"sites: expected a path, a pandas DataFrame or a pyarrow Table, got {type(sites).__name__}"
+        )
+    import pyarrow.parquet as pq
+
+    path = tmp / "sites.parquet"
+    try:
+        pq.write_table(table, path)
+    except _pa().ArrowException as e:
+        raise InputError(f"sites: the table cannot be written as parquet: {e}") from e
+    return path, f"in-memory table ({type(sites).__name__})"
+
+
+def _prepare_sequences(seqs: Any, tmp: _Path) -> tuple[_Path | None, str | None]:
+    if seqs is None:
+        return None, None
+    if isinstance(seqs, (str, _os.PathLike)):
+        return _Path(seqs), None
+    path = tmp / "sequences.csv"
+    if hasattr(seqs, "items") and not hasattr(seqs, "columns"):  # a dict, a Mapping or a pandas Series
+        items = seqs.items()
+        with open(path, "w", newline="", encoding="utf-8") as fh:
+            w = _csv.writer(fh)
+            w.writerow(["uniprot", "sequence"])
+            for acc, seq in items:
+                if not isinstance(acc, str) or not isinstance(seq, str):
+                    raise InputError(
+                        "sequences: a mapping needs accession strings as keys and sequence strings as values"
+                    )
+                w.writerow([acc, seq])
+        return path, f"in-memory sequences ({type(seqs).__name__})"
+    table = _table_of(seqs, "sequences")
+    if table is None:
+        raise InputError(
+            "sequences: expected a path, a dict or pandas Series (accession -> sequence), "
+            f"or a table with uniprot and sequence columns, got {type(seqs).__name__}"
+        )
+    import pyarrow.csv as pacsv
+
+    pacsv.write_csv(table, path)
+    return path, f"in-memory sequences ({type(seqs).__name__})"
+
+
+def score(
+    sites: Any,
+    sequences: Any = None,
+    library: str | _os.PathLike[str] | None = None,
+    *,
+    min_percentile: float | None = None,
+    top_k: int | None = None,
+    include_noncanonical: bool = False,
+    parity: bool = True,
+    out: str | _os.PathLike[str] | None = None,
+    csv: bool = False,
+    overwrite: bool = False,
+    progress: Callable[[dict[str, Any]], None] | None = None,
+    threads: int | None = None,
+    verify: bool = False,
+    cache: str | _os.PathLike[str] | None = None,
+    library_version: str = DEFAULT_LIBRARY_VERSION,
+) -> "pa.Table":
+    """Score PTM sites against the Kinase Library and return the links.
+
+    Parameters
+    ----------
+    sites : str, os.PathLike, pandas.DataFrame or pyarrow.Table
+        The sites: a ``.csv``, ``.tsv`` or ``.parquet`` file, or the same table in memory. Columns are those of
+        ``ptmlink inspect`` (``uniprot``, ``residue``, ``position`` and optionally ``ptm``; or ``site_id``; or
+        ``window``). A table given in memory is written to a temporary parquet file for the run.
+    sequences : str, os.PathLike, dict, pandas.Series, pandas.DataFrame or pyarrow.Table, optional
+        Canonical sequences: a UniProt FASTA or a mapping table (``uniprot``, ``sequence``), or a dict / Series of
+        accession to sequence, or a table with those columns. Needed for every sites shape but ``window``.
+    library : str or os.PathLike, optional
+        The Kinase Library ``databases/`` folder. Default: the copy :func:`fetch` put in ``cache``.
+    min_percentile : float, optional
+        Keep links with percentile greater than or equal to this value (0 to 100).
+    top_k : int, optional
+        Keep at most this many links per site (the best by percentile, then log2 score).
+    include_noncanonical : bool, default False
+        Also score the non-canonical tyrosine matrices.
+    parity : bool, default True
+        Reproduce the ``kinase-library`` batch route's rounding (the parity mode).
+    out : str or os.PathLike, optional
+        Also write the result bundle (``links.parquet``, ``edges.parquet``, ``sites.csv``, ``manifest.json``) to
+        this folder. Without it the bundle is built in a temporary folder that is removed, and the manifest is
+        attached to the returned table (see below).
+    csv : bool, default False
+        With ``out``, also write ``links.csv``.
+    overwrite : bool, default False
+        With ``out``, replace the files of an earlier bundle in a non-empty folder.
+    progress : callable, optional
+        Called as ``progress({"stage": str, "done": int, "total": int | None})`` on the calling thread, with the GIL
+        held, once before the first chunk and after every chunk. An exception it raises (or Ctrl-C) stops the run;
+        the exception is re-raised and no ``manifest.json`` is written.
+    threads : int, optional
+        Worker threads for this call (default: one per core).
+    verify : bool, default False
+        Rebuild the compact library cache and compare it with the stored one before use.
+    cache : str or os.PathLike, optional
+        Cache folder for the fetched library and the compact cache (default: ``PTMLINK_CACHE``, else the platform
+        folder).
+    library_version : str, default "1.8.0"
+        Version of the fetched copy to look for when ``library`` is not given.
+
+    Returns
+    -------
+    pyarrow.Table
+        One row per kept (site, enzyme) pair with the columns of ``schema/links.schema.json``: ``site_id``,
+        ``enzyme_id``, ``enzyme_gene``, ``matrix``, ``kin_type``, ``log2_score``, ``percentile``,
+        ``rank_percentile``, ``rank_score``, ``input_row``. A value that does not exist is null, never zero. The
+        run's ``manifest.json`` text is in ``table.schema.metadata[b"ptmlink.manifest"]``. Use ``.to_pandas()`` for a
+        DataFrame.
+
+    Raises
+    ------
+    InputError
+        The sites, the sequences or an option cannot be used.
+    DataError
+        The Kinase Library folder or the compact cache is missing or unusable.
+    BundleError
+        The ``out`` folder cannot be used or written.
+    PtmlinkError
+        Anything else the run reports (the base class of all of the above). The exception's ``hint`` attribute says
+        what to do, when there is something to say.
+
+    Warns
+    -----
+    PtmlinkWarning
+        When sites could not be scored (with the reasons and counts) and for library warnings. Every site is
+        accounted for in ``sites.csv`` of the bundle.
+
+    Notes
+    -----
+    The GIL is released while the core scores. The links derive from the Kinase Library (CC BY-NC-SA 3.0:
+    non-commercial, share-alike, attribution).
+    """
+    pa = _pa()
+    import pyarrow.parquet as pq
+
+    with _tempfile.TemporaryDirectory(prefix="ptmlink-") as tmp_name:
+        tmp = _Path(tmp_name)
+        sites_path, sites_label = _prepare_sites(sites, tmp)
+        seq_path, seq_label = _prepare_sequences(sequences, tmp)
+        bundle = _Path(out) if out is not None else tmp / "bundle"
+        info = _ptmlink.run_score(
+            str(sites_path),
+            sites_label,
+            None if seq_path is None else str(seq_path),
+            seq_label,
+            None if library is None else _os.fspath(library),
+            library_version,
+            None if cache is None else _os.fspath(cache),
+            str(bundle),
+            min_percentile,
+            top_k,
+            include_noncanonical,
+            parity,
+            csv and out is not None,
+            overwrite,
+            verify,
+            threads,
+            progress,
+        )
+        try:
+            table = pq.read_table(bundle / "links.parquet", memory_map=False)
+            manifest_text = (bundle / "manifest.json").read_text(encoding="utf-8")
+        except (OSError, pa.ArrowException) as e:
+            raise BundleError(f"{bundle}: the bundle just written cannot be read back: {e}") from e
+    metadata = dict(table.schema.metadata or {})
+    metadata[MANIFEST_METADATA_KEY] = manifest_text.encode("utf-8")
+    table = table.replace_schema_metadata(metadata)
+    _warn_about(info)
+    return table
+
+
+def _warn_about(info: dict[str, Any]) -> None:
+    if info["sites_unused"]:
+        reasons = ", ".join(f"{n} {r}" for r, n in sorted(info["unused"].items()))
+        _warnings.warn(
+            f"{info['sites_unused']} of {info['sites_input']} sites were not scored ({reasons}); "
+            "every site is listed with its reason in sites.csv of the bundle (pass out=... to keep it)",
+            PtmlinkWarning,
+            stacklevel=3,
+        )
+    for w in info["warnings"]:
+        _warnings.warn(w, PtmlinkWarning, stacklevel=3)
+
+
+def fetch(
+    version: str = DEFAULT_LIBRARY_VERSION,
+    cache: str | _os.PathLike[str] | None = None,
+    from_installed: str | _os.PathLike[str] | None = None,
+    force: bool = False,
+    progress: Callable[[dict[str, Any]], None] | None = None,
+) -> dict[str, Any]:
+    """Fetch the Kinase Library into the cache (or reuse an installed copy). The only function that uses the network.
+
+    Parameters
+    ----------
+    version : str, default "1.8.0"
+        Version of the ``kinase-library`` package on PyPI.
+    cache : str or os.PathLike, optional
+        Cache folder (default: ``PTMLINK_CACHE``, else the platform folder).
+    from_installed : str or os.PathLike, optional
+        Use this installed ``kinase_library`` package folder (or a ``databases/`` folder) instead of downloading. No
+        network is used and nothing is copied.
+    force : bool, default False
+        Download again even if a complete copy is in the cache.
+    progress : callable, optional
+        Called as ``progress({"stage": "index" | "download" | "verify" | "extract", "done": int, "total": int | None})``.
+
+    Returns
+    -------
+    dict
+        ``databases`` (the folder to pass as ``library``), ``reused``, and the provenance: ``source``, ``package``,
+        ``version``, ``url``, ``sha256``, ``path``, ``licence``, ``retrieved``, ``ptmlink_version``; ``cache``.
+
+    Raises
+    ------
+    FetchError
+        The download, its digest or the version failed.
+    DataError
+        ``from_installed`` is not a usable library folder.
+
+    Notes
+    -----
+    The data is CC BY-NC-SA 3.0 and is never bundled with ptmlink; each user fetches their own copy.
+    """
+    return _ptmlink.run_fetch(
+        version,
+        None if cache is None else _os.fspath(cache),
+        None if from_installed is None else _os.fspath(from_installed),
+        force,
+        progress,
+    )
+
+
+@dataclass(frozen=True)
+class LinksBundle:
+    """A result bundle read from a folder.
+
+    Attributes
+    ----------
+    links : pyarrow.Table
+        ``links.parquet``.
+    edges : pyarrow.Table
+        ``edges.parquet`` (ptmweave network format v1).
+    sites : pyarrow.Table
+        ``sites.csv``: every input row with its ``status``, ``reason``, ``detail`` and number of ``links``.
+    manifest : dict
+        ``manifest.json``.
+    path : pathlib.Path
+        The folder.
+    """
+
+    links: "pa.Table"
+    edges: "pa.Table"
+    sites: "pa.Table"
+    manifest: dict[str, Any]
+    path: _Path
+
+
+def read(dir: str | _os.PathLike[str]) -> LinksBundle:  # noqa: A002 - the documented name
+    """Read a result bundle written by :func:`score` or ``ptmlink score``.
+
+    Parameters
+    ----------
+    dir : str or os.PathLike
+        The bundle folder. It must hold ``manifest.json`` (written last, so a folder without it is an unfinished
+        run), ``links.parquet``, ``edges.parquet`` and ``sites.csv``.
+
+    Returns
+    -------
+    LinksBundle
+
+    Raises
+    ------
+    BundleError
+        A file is missing or cannot be read, or the manifest has another format. Use :func:`check` for a full
+        validation.
+    """
+    pa = _pa()
+    import pyarrow.csv as pacsv
+    import pyarrow.parquet as pq
+
+    d = _Path(dir)
+    try:
+        manifest = _json.loads((d / "manifest.json").read_text(encoding="utf-8"))
+    except FileNotFoundError as e:
+        raise BundleError(
+            f"{d}: no manifest.json: not a bundle, or an unfinished run (the manifest is written last)"
+        ) from e
+    except (OSError, ValueError) as e:
+        raise BundleError(f"{d / 'manifest.json'}: {e}") from e
+    if not isinstance(manifest, dict) or manifest.get("format") != "ptmlink-links/1":
+        found = manifest.get("format") if isinstance(manifest, dict) else type(manifest).__name__
+        raise BundleError(f"{d}: manifest format is {found!r}, this version reads 'ptmlink-links/1'")
+    text_cols = ["site_id", "uniprot", "residue", "ptm", "status", "reason", "detail"]
+    try:
+        links = pq.read_table(d / "links.parquet", memory_map=False)
+        edges = pq.read_table(d / "edges.parquet", memory_map=False)
+        sites = pacsv.read_csv(
+            d / "sites.csv",
+            convert_options=pacsv.ConvertOptions(
+                column_types={c: pa.string() for c in text_cols},
+                null_values=[""],
+                strings_can_be_null=True,
+            ),
+        )
+    except (OSError, pa.ArrowException) as e:
+        raise BundleError(f"{d}: {e}") from e
+    return LinksBundle(links=links, edges=edges, sites=sites, manifest=manifest, path=d)
+
+
+@dataclass(frozen=True)
+class Finding:
+    """One problem :func:`check` found: ``severity`` (``"error"`` or ``"warning"``), a stable ``code`` and a message."""
+
+    severity: str
+    code: str
+    message: str
+
+
+@dataclass(frozen=True)
+class CheckReport:
+    """The result of :func:`check`: ``ok`` is true when no finding is an error."""
+
+    ok: bool
+    findings: tuple[Finding, ...]
+
+    def __bool__(self) -> bool:
+        return self.ok
+
+
+def check(dir: str | _os.PathLike[str]) -> CheckReport:  # noqa: A002 - the documented name
+    """Validate a result bundle (the Python form of ``ptmlink check``).
+
+    Checks the manifest against its JSON schema, the size and sha256 of every output, the columns and types of the
+    tables, and the counts and licence statements. Never raises for a malformed bundle: that is a finding.
+
+    Parameters
+    ----------
+    dir : str or os.PathLike
+        The bundle folder.
+
+    Returns
+    -------
+    CheckReport
+        ``ok`` and the ``findings`` (errors and warnings, in the order found).
+    """
+    ok, findings = _ptmlink.run_check(_os.fspath(dir))
+    return CheckReport(ok=ok, findings=tuple(Finding(*f) for f in findings))
+
+

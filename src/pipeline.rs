@@ -32,6 +32,9 @@ pub enum ErrorKind {
     Input,
     /// The Kinase Library folder or the compact cache is missing or unusable.
     Data,
+    /// Fetching the Kinase Library failed (network, digest, version). [`run_score`] never returns it; front ends that
+    /// call [`crate::fetch`] use it.
+    Fetch,
     /// The output folder cannot be used, or the bundle could not be written.
     Bundle,
     /// Scoring failed.
