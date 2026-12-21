@@ -1,4 +1,9 @@
-# ptmlink
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/wordmark-dark.svg">
+    <img alt="ptmlink" src="docs/assets/brand/wordmark-light.svg" width="560">
+  </picture>
+</p>
 
 Fast, calibrated enzyme–site predictions for PTM networks.
 

@@ -43,7 +43,7 @@ rebased onto `main`). The owner reviews, merges and tags; the agent never pushes
 - [x] **0.5 Docs skeleton**: `zensical.toml` and `docs/` pages (index, quickstart, method, data-and-licences,
   formats, python, benchmarks, limitations, changelog) with headings and TODO-free placeholder text that says what
   is not written yet; `docs-deploy.yml` from ptmweave. `uv run --only-group docs zensical build --strict` passes.
-- [ ] **0.6 Brand**: `tools/build_brand.py` adapted from ptmweave/ptmcurve (wordmark light/dark, favicon) in
+- [x] **0.6 Brand**: `tools/build_brand.py` adapted from ptmweave/ptmcurve (wordmark light/dark, favicon) in
   `docs/assets/brand/`; README header uses them.
 
 ## Phase 1: Kinase Library data

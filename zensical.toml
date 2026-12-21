@@ -29,6 +29,8 @@ nav = [
 [project.theme]
 variant = "modern"
 language = "en"
+logo = "assets/brand/logo.svg"
+favicon = "assets/brand/favicon.svg"
 features = [
   "content.code.copy",
   "content.action.edit",
