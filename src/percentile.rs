@@ -296,7 +296,7 @@ const RANK_TASK_ROWS: usize = 64;
 ///
 /// One sort per row of `(value, column)` pairs, then one scan: the rank of a value is 1 + the number of values
 /// strictly greater, which is the position of the first element of its tie run in the descending order. Rows are
-/// done in parallel in tasks of [`RANK_TASK_ROWS`], each reusing one buffer.
+/// done in parallel in tasks of 64 rows, each reusing one buffer.
 pub fn rank_min_descending(values: &ScoreMatrix) -> RankMatrix {
     let n = values.n_kinases();
     let mut data = vec![0u32; values.data().len()];
