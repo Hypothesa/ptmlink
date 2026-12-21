@@ -21,10 +21,12 @@ plan in [`docs/superpowers/plans/2026-12-21-ptmlink-implementation.md`](docs/sup
 | 0.1.0 (planned) | Kinase Library scores, percentiles and ranks, identical to `kinase-library` 1.8.0; CLI; Python bindings |
 | 0.2.0 (planned) | network context from OmniPath and STRING v12 (random walk with restart), expression gate, calibrated probabilities (calibration published separately under CC BY-NC-SA 3.0), benchmark |
 
-> **Parity note.** `kinase-library` 1.8.0 has two routes that disagree with each other: per-site (`Substrate`) and
-> batch (`PhosphoProteomics`; its scores differ in 90 percent of cells and its percentiles in 38 percent on the
-> reference windows, see [`docs/method.md`](docs/method.md)). ptmlink reproduces the per-site route with 0 mismatches;
-> compare with `Substrate`, not with `PhosphoProteomics`.
+> **Parity note.** `kinase-library` 1.8.0 has two routes that disagree: the batch route (`PhosphoProteomics`, what
+> ptmweave calls) and the per-site route (`Substrate`). ptmlink reproduces the **batch route**. At the third decimal
+> the package's own score at half-way cells (about one cell in ten) depends on the floating-point noise of its BLAS
+> call, so there ptmlink agrees with it in 98.8 percent of cells and everywhere else exactly; the same effect is why
+> the package's live scores differ from its own stored reference file in 2 percent of cells. The numbers and the
+> per-site route's differences are in [`docs/method.md`](docs/method.md).
 
 ## Data and licences
 

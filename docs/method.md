@@ -1,124 +1,182 @@
 # Method
 
-> **Warning: the `kinase-library` package gives two different answers, and ptmlink reproduces one of them.**
-> The package has two routes: the per-site route (`Substrate`, one window at a time) and the batch route
-> (`PhosphoProteomics`, a whole table). With their default settings they disagree. On the 3 153 reference windows both
-> can score (842 589 window-kinase cells), the batch route differs from the per-site route in **90 percent of the
-> log2 scores** (759 848 cells; by at most 0.001) and in **38 percent of the percentiles** (319 211 cells). ptmlink
-> targets the **per-site route** and matches it with 0 mismatches. A user who scored a whole phosphoproteome with the
-> batch route and compares with ptmlink will see last-digit score differences in about nine cells in ten and
-> different percentiles in about four in ten; the size of the percentile differences and their effect on ranks were
-> not measured. These are not errors of either tool. Compare ptmlink with `Substrate`, not with `PhosphoProteomics`.
-> How the numbers were obtained is under "Two public paths of the package disagree" below.
-
 The full method page (the score, percentiles, selection, outputs) is written in task 7.1. This page already holds
-the part that task 3.4 settled: **how ptmlink agrees with `kinase-library==1.8.0`**, the rules that the parity gate
-established, and the aggregate result. It contains rules and counts only, no Kinase Library value.
+what the parity gate settled: **how ptmlink agrees with `kinase-library==1.8.0`**, the rules the gate established, and
+the aggregate results. It contains rules and counts only, no Kinase Library value.
+
+> **Known difference: the package's own routes, and its own half-way cells.**
+> ptmlink reproduces the **batch route** of the package (`PhosphoProteomics.score` and `.percentile`, the route
+> ptmweave calls; owner decision of 2026-12-21). The package's per-site route (`Substrate`) rounds differently and is
+> not the target: its scores differ from the batch route's in 90 percent of cells, its percentiles in 39 percent
+> (Ser/Thr) and 28 percent (Tyr), see "The two routes". Separately, in about one cell in ten (a matrix sum that is
+> half-way at the third decimal) the package's *own* batch score depends on the floating-point noise of its BLAS
+> call and is not a function of the window; ptmlink uses one fixed rule and equals the package in 98.8 percent of
+> those cells and in all others. This is also why the package's live scores differ from its stored reference file in
+> 2 percent of cells. See "Half-way cells".
+
+## The rule
+
+For a window of 15 residues centred on the acceptor and a kinase matrix:
+
+```text
+dot   = sum over positions (ascending) of M[position][residue]          # the one-hot product
+score = round(round(dot, 3) + log2(favorability[acceptor]), 3)          # Ser/Thr; Tyr: round(dot, 3)
+pct   = round(100 * count(reference <= score) / n_reference, 2)
+rank  = 1 + number of kinases with a strictly greater rounded value     # by score and by percentile
+```
+
+`round` is numpy's: `rint(x * 10^d) / 10^d`, halves to even on the binary value (`f64::round_ties_even` after the
+scaling in Rust). It was compared with `numpy.round` on 2 300 000 values at 3 and 2 decimals, among them 1 500 000
+half-way ones: bit-identical. The reference is the package's stored scored phosphoproteome; its scores are at 3
+decimals (every one of the 26 235 668 values equals `numpy.round(v, 3)`), which is why the 3-decimal score is the
+right comparison. The compact cache stores them as integers of `score x 1e4`, which represents them exactly (a
+3-decimal value is on the 4-decimal grid), so the cache format did not change. Matrix values are `f64`. With
+`parity = false` nothing is rounded and the unrounded score is compared with the 3-decimal reference; the manifest says
+which mode ran.
 
 ## The parity gate
 
-`tests/parity.rs` compares ptmlink with the package (`kinase-library==1.8.0`, Python 3.13.18, numpy 1.26.4,
-pandas 2.2.3) on 4 000 windows and every matrix, with **exact equality** and no tolerance:
+`tests/parity.rs` compares ptmlink with the package (`kinase-library==1.8.0`, Python 3.12.10, numpy 1.26.4, pandas
+2.2.3) on 4 000 windows and every matrix. The windows are written by `tools/parity/make_reference.py` (seeded,
+outside the repository; see `tools/parity/README.md`): 2 000 invented windows, with padding, `X`, lower case,
+phospho-priming and invalid inputs, and 2 000 sampled from the package's own reference phosphoproteome (these lie on
+stored reference values, which exercises ties in the percentile). The reference is the batch route:
+`PhosphoProteomics(df, seq_col="Sequence", pad=False, pp=pp, drop_invalid_subs=True)`, then `.score(values_only=True)`
+and `.percentile(values_only=True)` over every matrix of the family, and the package's own rank columns.
 
-- the log2 score, after the package's rounding (4 decimals, half to even on the scaled `f64`);
-- the percentile (2 decimals);
-- the rank by percentile and the rank by score, over the canonical kinases (the package default) and over every
-  matrix.
+What the gate asserts, with no tolerance:
 
-The reference is the single-site API, `kl.Substrate(window, pp=...)`: `.score()`, `.percentile()`,
-`.rank(method="percentile")` and `.rank(method="score")`, each with the package defaults. The windows are written by
-`tools/parity/make_reference.py` (seeded, outside the repository; see `tools/parity/README.md`): 2 000 invented
-windows, with padding, `X`, lower case, phospho-priming and invalid inputs, and 2 000 sampled from the package's own
-reference phosphoproteome (these lie on stored reference values, which exercises ties in the percentile).
+1. **The dropped windows.** The windows the package drops (`drop_invalid_subs=True`) are the windows ptmlink's
+   encoder refuses, in both directions.
+2. **The score**, on every cell whose exact decimal dot is not half-way at the third decimal (the matrices have 4
+   decimals, so the dot is an exact multiple of 0.0001, computed in the test with integers).
+3. **At half-way cells** the package's score and ptmlink's score must each be one of the two rounded neighbours
+   (the dot rounded down or up, then the favorability term and the second rounding). The rate of equality is printed.
+4. **The percentile of the package's own score** (`percentile_of` on the package's score) equals the package's
+   percentile, for every cell.
+5. **The ranks of the package's own scores and percentiles**, canonical and over all matrices, equal the package's
+   ranks, for every cell.
+6. The percentile end to end (from the window) equals the package's on every non-half-way cell.
 
-**Result, 2026-12-21** (release build): 4 000 windows, of which the package rejects 29 (ptmlink rejects the same 29)
-and, by design, ptmlink rejects 6 that the package pads or trims (odd length other than 15); 3 965 windows compared
-(3 235 Ser/Thr and 730 Tyr); 311 Ser/Thr and 93 Tyr matrices; **7 495 925 comparisons, 0 mismatches**.
+**Result, 2026-12-21** (release build): 4 000 windows, of which the package drops 49 (15 centre not an acceptor, 9
+invalid symbol, 5 even length, 20 all in lower case) and ptmlink rejects the same 49; by design ptmlink also rejects 6
+odd-length windows (other than 15) that the package pads or trims, which are counted and not compared; 3 945 windows
+compared (the 3 951 the package scores, minus the 6 odd-length ones), 311 Ser/Thr and 93 Tyr matrices; **9 590 994 comparisons, 0 mismatches**.
+`parity_through_links_score` runs the 3 245 unprimed windows through `links::score` and `links::score_stream`
+(canonical and all matrices, `min_percentile`, `top_k`, both, and chunked streaming) and asserts that every kept link
+equals ptmlink's direct computation for its (window, matrix) and that the selected set and order follow the documented
+rule: 9 201 175 comparisons, 0 mismatches. (It checks the plumbing; the package's values enter through the first test.)
+
+Informational, printed and not asserted:
+
+| quantity, end to end from the window | cells | equal to the package |
+|---|---:|---:|
+| score | 1 069 281 | 99.88 % |
+| percentile | 1 069 281 | 99.90 % |
+| rank by percentile (canonical) | 1 058 436 | 99.99 % |
+| rank by score (canonical) | 1 058 436 | 99.99 % |
+
+The cells that differ are the half-way ones and their consequences (a score of 0.001 more or less moves the
+percentile and the ranks of its window).
+
+CI runs the same comparison in the `parity` job on every pull request that changes code, in Python 3.12 (the
+package's pinned matplotlib 3.8.4 has no Python 3.13 wheel), and fails on any mismatch. The failure output lists the
+count per quantity and the first offending cells. A mismatch is a finding to be fixed in the scorer; the test never
+takes a tolerance.
 
 **What the gate does not confirm: summation order.** The order in which the matrix terms of one site are added is
-fixed (favorability first, then ascending position) so that results are identical for any thread count. Measured on
-2026-12-21, adding the positions in reverse order leaves the gate at 0 mismatches (7 495 925 comparisons of the scorer
-and 9 250 225 through `links::score`), so the 4-decimal rounding hides the order on these 3 965 windows. The gate
-therefore cannot show that ptmlink's order equals the package's to the last bit, and this page does not claim it; the
-order is pinned by the unit test `summation_order_is_pinned_to_ascending_positions` in `src/score.rs`. Likewise the
-rounding rule (half to even on the scaled value rather than half away from zero) is not seen by the gate on these
-cells; it is held by the unit test `half_to_even_on_the_scaled_value` in `src/percentile.rs`.
+fixed (ascending position, the favorability term last) so that results are identical for any thread count; it is
+pinned by the unit test `summation_order_is_pinned_to_ascending_positions` in `src/score.rs`. Away from half-way cells
+the order cannot change a result, and at half-way cells the package's own order is not fixed (next section).
 
-**Through the pipeline.** A second test in `tests/parity.rs`, `parity_through_links_score`, runs the 3 265 unprimed
-windows through `links::score` and `links::score_stream` (canonical and all matrices, `min_percentile`, `top_k`, both,
-and chunked streaming) and asserts that every kept link carries the reference score, percentile and ranks of its own
-(window, matrix) and that the selected set and order equal the selection made directly on the reference values:
-9 250 225 comparisons, 0 mismatches.
+## Half-way cells
 
-CI runs the same comparison in the `parity` job on every pull request that changes code, and fails on any mismatch.
-The failure output lists the count per quantity and the first 20 offending cells. A mismatch is a finding to be
-fixed in the scorer; the test never takes a tolerance.
+**Finding (measured 2026-12-21, reported as an upstream property; it is not absorbed into ptmlink).** The matrices of
+the package are written with 4 decimals, so a sum of matrix terms is an exact multiple of 0.0001 and about one cell in
+ten (106 834 of 1 069 281 here, 9.99 percent) ends in 5 at the fourth decimal: half-way at the third. Rounding such a
+sum with `numpy.round` depends on the last bit of the floating-point sum. The package forms the sum with `np.dot` on
+an `int64` window matrix, which numpy converts and gives to OpenBLAS (the build bundled with numpy 1.26.4, 0.3.23.dev,
+`DYNAMIC_ARCH`); the order in which that library adds depends on the kernel it selects for the CPU and on the size of
+the call. Measured on the 653 tyrosine windows of the
+reference: scoring the first 7, 64, 200 or 333 of them in a smaller batch changes the rounded score of the same window
+in 1, 25, 67 and 122 cells (0.15 to 0.4 percent of cells), by exactly 0.001 each; they can only be half-way cells, since
+any other sum is at least 0.0001 from a rounding boundary and floating-point noise is about 1e-15. So the
+package's batch score is not a function of the window at these cells, and the package's own canonical tyrosine ranks
+come from a second call whose scores can differ from the first call's in a few cells (the reference file stores both).
+On the 6 006 half-way cells of the 653 tyrosine windows no fixed rounding rule of the exact decimal reproduces the package:
+round-half-to-even gives its value in 72 percent, always rounding up in 52, always down in 48, towards zero in 51. ptmlink's fixed summation order gives it in
+**98.80 percent** (105 549 of 106 834), the best agreement a deterministic rule can be expected to reach, not an
+equality.
+
+The same effect explains the package's stored reference file (3 decimals): on the 1 889 proteome windows with a unique
+row in it, ptmlink's scores equal the stored file in 97.99 percent of 563 717 cells, and **all 11 328 differing cells
+are half-way cells** (by 0.001 each); the package's live batch scores equal it in 97.98 percent. The file was not
+necessarily produced by a different code path: a different BLAS, CPU or batch size is enough. A user who compares
+ptmlink with a stored value or with a fresh package run should expect about 2 percent of cells to differ by 0.001,
+all of them half-way cells, and the percentile and ranks that follow.
+
+The earlier per-site gate rounded to 4 decimals, the grid of the matrices, so no cell was half-way and the effect was
+invisible there.
+
+## The two routes
+
+The package has a second route, `Substrate.score` and `.percentile`, meant for one window. It rounds the full sum once
+to 4 decimals (`round(dot + log2(fav), 4)`), which is not the batch route's `round(round(dot, 3) + log2(fav), 3)`, and
+it compares that 4-decimal score with the 3-decimal reference. Measured on the same 4 000 windows (3 951 scored by the
+batch route; both routes score the same windows except 20 all-lower-case windows that only the per-site route accepts),
+by `make_reference.py --route substrate`:
+
+| Family | Windows | Cells | Scores differing | Percentiles differing | Largest percentile difference | Canonical ranks by percentile differing | Sites whose top-percentile kinases differ |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Ser/Thr | 3 228 | 1 003 908 | 905 305 (90.2 %) | 388 386 (38.7 %) | 0.13 | 34 384 of 1 003 908 (3.4 %) | 15 (0.5 %) |
+| Tyr | 723 | 67 239 | 60 416 (89.9 %) | 18 898 (28.1 %) | 0.5 | 1 037 of 56 394 (1.8 %) | 3 (0.4 %) |
+
+The largest score difference is 0.001 (Ser/Thr) and 0.0005 (Tyr). Against the stored reference file the per-site
+route's scores are equal in 9.8 percent (Ser/Thr) and 9.4 percent (Tyr) of cells, because it keeps a fourth decimal
+the file does not have. These are not errors of either route. ptmweave uses the batch route, which is why it is the
+target. Measured once, on one seeded reference (2026-12-21), counting cells that differ.
 
 ## Rules settled by the gate
 
-These are the open points of the design (spec section 4). Each was decided from the package's source and by probes
-on invented windows, then confirmed by the gate. The source files were read on 2026-12-21; nothing was translated
-line by line.
+These are the open points of the design (spec section 4). Each was decided from the package's source and by probes on
+invented windows, then confirmed by the gate. The source files were read on 2026-12-21; nothing was translated line by
+line.
 
-**Padding and invalid residues.** The package accepts `_` (padding, a truncated sequence end), `X` and `x` (any
-residue), `-` and `*` at any off-centre position; each contributes exactly zero to the score. It upper-cases letters,
-so lower-case windows score like their upper-case form. It refuses a window whose centre is not `S`, `T` or `Y`
-(`_` and `X` included), a symbol outside that alphabet (`U`, `B`, `Z`, `J`, `O`, digits and punctuation), and an even
+**Padding and invalid residues.** The batch route accepts `_` (padding, a truncated sequence end), `X` and `x` (any
+residue), `-` and `*` at any off-centre position; each contributes exactly zero to the score. Its alphabet is
+**case-sensitive**: the 20 upper-case residues and `s t y x`; any other lower-case letter makes the window invalid and
+`drop_invalid_subs=True` drops it (the per-site route upper-cased such windows; the gate found 20 of them and
+`window::encode` now refuses them as `window_invalid_char`). It refuses a window whose centre is not `S`, `T` or `Y`
+(`_` and `X` included), a symbol outside the alphabet (`U`, `B`, `Z`, `J`, `O`, digits and punctuation), and an even
 length. ptmlink takes the same decisions, with a stable reason code per refusal (`window_centre_pad`,
 `window_not_acceptor`, `window_invalid_char`, `window_length`), and counts each refused site in the manifest. Windows
-of odd length other than 15 are the one deliberate difference: the package pads or trims them around the middle,
-ptmlink refuses them as `window_length` (cut the window with the site-and-sequence input instead, which pads with `_`
-the same way). The gate counts them as "rejected by design" and compares nothing for them.
+of odd length other than 15 are the deliberate difference: the package pads or trims them around the middle, ptmlink
+refuses them as `window_length` (cut the window with the site-and-sequence input instead, which pads with `_` the same
+way). The gate counts them as "rejected by design" and compares nothing for them. **One more difference by design:**
+the table reader (`sites`) upper-cases a window given in a table before it encodes it, so a lower-case window in a
+table is scored, not dropped as the batch route would; it also means that priming through a table does not read
+lower-case `s t y` (use the sequence input).
 
-**Non-canonical tyrosine matrices.** The package ships 93 tyrosine matrices and scores 78 of them by default; the
-15 others are marked by `_TYR` in the matrix name (`TYRO3` is canonical) and need `non_canonical=True`. ptmlink
-follows: the default kinase set is the canonical one, and **ranks are taken over that set**, so adding the 15 changes
-the rank of most tyrosine sites (it did for all 730 compared tyrosine windows in the gate). Scores and percentiles
-of the non-canonical matrices are compared too and equal. The Ser/Thr set has no non-canonical matrix (311 of 311).
+**Non-canonical tyrosine matrices.** The package ships 93 tyrosine matrices and scores 78 of them by default; the 15
+others are marked by `_TYR` in the matrix name (`TYRO3` is canonical) and need `non_canonical=True`. ptmlink follows:
+the default kinase set is the canonical one, and **ranks are taken over that set**, so adding the 15 changes the rank
+of most tyrosine sites. Scores and percentiles of the non-canonical matrices are compared too. The Ser/Thr set has no
+non-canonical matrix (311 of 311).
 
-**Phospho-priming.** Lower-case `s`, `t` or `y` next to the site are read as phosphorylated residues only when
-priming is on (`pp=True` in the package; `EncodeOptions::priming` in ptmlink; off by default in both). With priming
-off they are upper-cased and score as unmodified `S`, `T`, `Y`. Both modes pass the gate: 100 invented windows with
-priming on, 40 with lower-case residues and priming off, and 600 windows of the reference phosphoproteome in its
-primed form (the form the package scored them in).
+**Phospho-priming.** Lower-case `s`, `t` or `y` next to the site are read as phosphorylated residues only when priming
+is on (`pp=True` in the package; `EncodeOptions::priming` in ptmlink; off by default in both). With priming off they
+are upper-cased and score as unmodified `S`, `T`, `Y`. Both modes pass the gate: windows with priming on, windows with
+lower-case residues and priming off, and windows of the reference phosphoproteome in their primed form (the form the
+package scored them in). The package scores priming on and off in separate `PhosphoProteomics` objects, as the
+reference script does.
 
-**Rounding.** The log2 score is the full sum (matrix terms plus `log2` of the favorability, Ser/Thr only), rounded
-once to 4 decimals, as numpy rounds (halves to even on the scaled `f64`). The percentile is `count(reference <=
-score) / n * 100` rounded to 2 decimals, where `score` is the 4-decimal score and `reference` is the package's stored
-column for the kinase. Ranks are `method="min"` on the rounded values: rank 1 is the highest, ties share the lowest
-rank. Matrix values are `f64` (the gate cannot be passed with `f32` storage, spec 5.1).
-
-## Two public paths of the package disagree
-
-The package has a second route, `PhosphoProteomics.score` and `.percentile`, meant for a whole table. Its default
-rounds the matrix sum to 3 decimals before adding the favorability term and again after, and so differs from
-`Substrate.score` (4 decimals once). **How the percentages above were computed:** `make_reference.py` scores the same
-windows with both routes and writes the cell counts to `meta.json` (`batch_path_vs_substrate`); the numbers are the
-sums of its two families.
-
-| Family | Windows | Cells | Scores differing | Percentiles differing | Largest score difference |
-|---|---:|---:|---:|---:|---:|
-| Ser/Thr | 2 520 | 783 720 | 706 976 (90.2 %) | 303 154 (38.7 %) | 0.001 |
-| Tyr | 633 | 58 869 | 52 872 (89.8 %) | 16 057 (27.3 %) | 0.0005 |
-| Both | 3 153 | 842 589 | 759 848 (90.2 %) | 319 211 (37.9 %) | 0.001 |
-
-The comparison covers the windows that both routes can score; it was run on one reference of seeded windows
-(2026-12-21, `kinase-library==1.8.0`), and it counts cells that differ, not by how much a percentile or a rank moves.
-ptmlink targets the single-site route, whose rules are in the documentation of `Substrate`.
-
-## Open question for the owner
-
-Which of the two published behaviours of the package is "the" Kinase Library value is a choice, not a fact that the
-code can settle (CLAUDE.md rule 10 in spirit). The spec (section 9) names `kinase-library==1.8.0` as the parity
-target without saying which route; the implementation chose `Substrate` because it is documented per site and
-rounds once. Decision needed: **keep `Substrate` as the only parity target** (the current behaviour), or also offer a
-mode that reproduces the batch route (3-decimal pre-rounding) for users who scored with `PhosphoProteomics`. Until
-decided, ptmlink offers only the per-site route and the manifest records `parity with kinase-library 1.8.0`
-(`ScoringMode::description`) without naming the route.
+**Rounding and ranks.** See "The rule". Ranks are `method="min"` on the rounded values: rank 1 is the highest, ties
+share the lowest rank. Matrix values are `f64` (the gate cannot be passed with `f32` storage, spec 5.1).
 
 ## Speed
 
-On the machine of this run (48 hardware threads), the package took 0.41 s per window for the five calls above in one
-process (100 windows timed). ptmlink scored, ranked and computed percentiles for the 3 965 windows and all matrices
-in 0.26 s in one batch, after the 2.5 s it takes to build its cache from the package's data (a one-time cost; later
-runs load the cache). The timing is reported by the CI job and is not gated.
+On the machine of this run (48 hardware threads), the package's batch route took 10.6 s for the 3 951 windows
+(scores, percentiles and ranks over every matrix, in one process, including loading its reference), and its per-site
+route 151 s on 24 worker processes. ptmlink scored, ranked and computed percentiles for the same windows and all
+matrices in 0.08 s in one batch, after the 2.6 s it takes to build its cache from the package's data (a one-time cost;
+later runs load the cache). The timing is reported by the CI job and is not gated.

@@ -113,6 +113,11 @@ honest figure, not only the last round):
 
 (The earlier task 3.5 run gave 24 100 and 19 900 sites/s, within the range of the "before" rounds.)
 
+Re-run on 2026-12-21 after the retarget to the batch route (task R1: the matrix sum is rounded before the favorability
+term is added; 3 251 distinct reference windows, 100 000 sites): `top_k = 5` 0.943, 0.914, 0.859 s = 106 000, 109 400,
+116 400 sites/s; every link kept 1.90, 1.76, 1.75 s = 52 500, 56 900, 57 000 sites/s (26 335 321 links). No measurable
+change from the figures above, which are kept.
+
 Stage times of the `top_k = 5` run, round 2 (summed over chunks), before to after: encode 0.011 to 0.011 s, score
 0.035 to 0.037 s, percentile and rank 4.009 to 0.720 s, select 0.098 to 0.034 s.
 
