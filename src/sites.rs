@@ -1199,6 +1199,52 @@ mod tests {
     }
 
     #[test]
+    fn positions_at_the_end_of_the_sequence_and_one_past_it() {
+        // Q0SEQ1 has 44 residues and ends in T.
+        let s = store();
+        let len = s.get(&Accession::parse("Q0SEQ1").unwrap()).unwrap().len();
+        assert_eq!(len, 44);
+        let text = format!(
+            "uniprot,residue,position\nQ0SEQ1,T,{len}\nQ0SEQ1,T,{}\nQ0SEQ1,T,{}\n",
+            len + 1,
+            len + 2
+        );
+        let (_d, p) = write_temp("a.csv", &text);
+        let t = read(&p, Some(&s), &SiteOptions::default()).unwrap();
+        assert_eq!(reason(&t, 1), None);
+        assert_eq!(t.records[0].window.as_deref(), Some("LSRVGDGT_______"));
+        assert_eq!(reason(&t, 2), Some("position_beyond_sequence"));
+        assert_eq!(reason(&t, 3), Some("position_beyond_sequence"));
+        assert_accounted(&t);
+    }
+
+    #[test]
+    fn id_column_that_disagrees_with_the_row_columns_is_refused() {
+        let s = store();
+        let (_d, p) = write_temp(
+            "a.csv",
+            "uniprot,residue,position,site_id\n\
+             Q0SEQ1,S,13,Q0SEQ1-S-13-phospho\n\
+             Q0SEQ1,S,13,Q0SEQ1-S-14-phospho\n\
+             Q0SEQ1,S,13,Q0SEQ1-T-13-phospho\n",
+        );
+        let t = read(&p, Some(&s), &SiteOptions::default()).unwrap();
+        assert_eq!(reason(&t, 1), None);
+        assert_eq!(reason(&t, 2), Some("id_columns_disagree"));
+        assert_eq!(reason(&t, 3), Some("id_columns_disagree"));
+        // Entities: the `id` must be the id of the row's own columns.
+        let (_d, p) = write_temp(
+            "n.csv",
+            "id,kind,uniprot,residue,position,ptm\n\
+             Q0SEQ1-S-13-phospho,site,Q0SEQ1,S,13,phospho\n\
+             Q0SEQ1-S-14-phospho,site,Q0SEQ1,S,13,phospho\n",
+        );
+        let t = read(&p, Some(&s), &SiteOptions::default()).unwrap();
+        assert_eq!(reason(&t, 1), None);
+        assert_eq!(reason(&t, 2), Some("id_columns_disagree"));
+    }
+
+    #[test]
     fn empty_ptm_cell_is_not_guessed() {
         let (_d, p) = write_temp("a.csv", "uniprot,residue,position,ptm\nQ0SEQ1,S,13,\n");
         let s = store();

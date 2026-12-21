@@ -423,6 +423,40 @@ mod tests {
     }
 
     #[test]
+    fn a_byte_order_mark_is_not_part_of_the_first_fasta_header() {
+        let (_d, p) = write_temp("a.fasta", "\u{feff}>sp|Q0SEQ1|X_Y\nMKTAY\n".as_bytes());
+        let (store, report) = SequenceStore::read_fasta(&p).unwrap();
+        assert_eq!(store.get(&acc("Q0SEQ1")), Some("MKTAY"));
+        assert_eq!(skipped(&report, "no_header"), 0);
+        assert_eq!(report.kept(), 1);
+    }
+
+    #[test]
+    fn a_byte_order_mark_is_not_part_of_the_first_mapping_header() {
+        let (_d, p) = write_temp(
+            "a.csv",
+            "\u{feff}uniprot,sequence\nQ0SEQ1,MKTAY\n".as_bytes(),
+        );
+        let (store, _) = SequenceStore::read_table(&p).unwrap();
+        assert_eq!(store.get(&acc("Q0SEQ1")), Some("MKTAY"));
+    }
+
+    #[test]
+    fn csv_fields_group_on_quotes_and_double_quotes_are_literal_quotes() {
+        assert_eq!(
+            split_fields(r#"a,"b,c",d"#, ','),
+            ["a", "b,c", "d"].map(String::from)
+        );
+        assert_eq!(
+            split_fields(r#""say ""hi""",x"#, ','),
+            [r#"say "hi""#, "x"].map(String::from)
+        );
+        // A quote inside an unquoted field only toggles grouping; a lone closing quote followed by text is not a pair.
+        assert_eq!(split_fields(r#""a""#, ','), ["a".to_string()]);
+        assert_eq!(split_fields(r#""""#, ','), [String::new()]);
+    }
+
+    #[test]
     fn fasta_keeps_sp_tr_and_bare_headers_with_multi_line_sequences() {
         let (store, _) = SequenceStore::read_fasta(&fixture("invented.fasta")).unwrap();
         assert_eq!(
