@@ -26,10 +26,7 @@ use crate::seq::{SequenceStore, split_fields};
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
-/// Residues each side of the modified residue in a window.
-pub const FLANK: usize = 7;
-/// Length of a window: `2 * FLANK + 1`.
-pub const WINDOW_LEN: usize = 2 * FLANK + 1;
+pub use crate::window::{FLANK, WINDOW_LEN, window_from_sequence};
 
 /// Why a sites table could not be read at all (row problems are never errors, they are counted).
 #[derive(Debug, thiserror::Error)]
@@ -207,25 +204,6 @@ pub struct SiteOptions {
     /// Field delimiter of a text table. `None`: tab for `.tsv`/`.tab`, comma for `.csv`, else a tab if the header
     /// line has one, otherwise a comma.
     pub delimiter: Option<Delimiter>,
-}
-
-/// The 15-mer around the 1-based `position` of `sequence`, `flank` residues each side, `_` where the window runs past
-/// either end. `position` must lie in the sequence (the caller checks); upper-case in, upper-case out.
-///
-/// The window module (task 2.4) adds validation and encoding on top of this string.
-pub fn window_from_sequence(sequence: &str, position: u32, flank: usize) -> String {
-    let bytes = sequence.as_bytes();
-    let centre = position as i64 - 1;
-    let flank = flank as i64;
-    (centre - flank..=centre + flank)
-        .map(|i| {
-            if i < 0 || i >= bytes.len() as i64 {
-                '_'
-            } else {
-                bytes[i as usize] as char
-            }
-        })
-        .collect()
 }
 
 #[cfg(feature = "parquet")]

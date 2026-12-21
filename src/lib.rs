@@ -15,6 +15,7 @@ pub mod fetch;
 pub mod ids;
 pub mod seq;
 pub mod sites;
+pub mod window;
 
 /// Version of this crate, from `Cargo.toml`.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
