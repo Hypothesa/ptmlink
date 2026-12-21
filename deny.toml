@@ -23,10 +23,10 @@ allow = [
     "Zlib",
     "0BSD",
     "CC0-1.0",
-    # Added with the `fetch` feature (ureq + rustls): ISC (untrusted, aws-lc-rs/ring family), MIT-0 (a rustls
-    # dependency), CDLA-Permissive-2.0 (webpki-roots: the CA certificate list, data only). All permissive.
+    # Added with the `fetch` feature (ureq + rustls with the `ring` provider): ISC (untrusted, ring family),
+    # CDLA-Permissive-2.0 (webpki-roots: the CA certificate list, data only). Both permissive. MIT-0 was needed
+    # only by the aws-lc provider and was removed with it.
     "ISC",
-    "MIT-0",
     "CDLA-Permissive-2.0",
 ]
 confidence-threshold = 0.9

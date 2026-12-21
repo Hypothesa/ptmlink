@@ -235,7 +235,11 @@ pub fn fetch_with(
         opts.index_base.trim_end_matches('/')
     );
     check_scheme(&index_url, opts)?;
+    let tls = ureq::tls::TlsConfig::builder()
+        .unversioned_rustls_crypto_provider(std::sync::Arc::new(ring_provider()))
+        .build();
     let agent: ureq::Agent = ureq::Agent::config_builder()
+        .tls_config(tls)
         .timeout_connect(Some(Duration::from_secs(30)))
         .timeout_global(Some(Duration::from_secs(1800)))
         .build()
@@ -361,6 +365,16 @@ fn remove_file_if_exists(p: &Path) -> Result<(), FetchError> {
             source,
         }),
     }
+}
+
+/// The `ring` TLS provider. rustls 0.23.48 deprecates `ring::default_provider` because the `ring` provider has no
+/// post-quantum key exchange; that matters for long-term secrecy of what is sent, and here only a public package
+/// index and a public archive are read, whose bytes are checked against the sha256 PyPI publishes. The
+/// alternative (`aws-lc-rs`) needs cmake and a C toolchain, which breaks wheel and `cargo install` builds on
+/// several targets (checked in the phase 1 review).
+#[allow(deprecated)]
+fn ring_provider() -> rustls::crypto::CryptoProvider {
+    rustls::crypto::ring::default_provider()
 }
 
 fn check_scheme(url: &str, opts: &FetchOptions) -> Result<(), FetchError> {
