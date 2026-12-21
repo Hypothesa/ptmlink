@@ -240,8 +240,10 @@ fn validate(options: &Options, control: &ScoreControl<'_>) -> Result<(), ScoreEr
     if options.top_k == Some(0) {
         return bad("top_k must be at least 1");
     }
-    if let Some(m) = options.min_percentile
-        && !(0.0..=100.0).contains(&m)
+    // No `if let ... &&` chain: let chains need Rust 1.88, the MSRV is 1.85.
+    if options
+        .min_percentile
+        .is_some_and(|m| !(0.0..=100.0).contains(&m))
     {
         return bad("min_percentile must be a number from 0 to 100");
     }
@@ -382,9 +384,7 @@ fn process_chunk(
                 }
                 recs.sort_by(rank_order);
                 let mut dropped_k = 0u64;
-                if let Some(k) = options.top_k
-                    && recs.len() > k
-                {
+                if let Some(k) = options.top_k.filter(|&k| recs.len() > k) {
                     dropped_k = (recs.len() - k) as u64;
                     recs.truncate(k);
                 }
