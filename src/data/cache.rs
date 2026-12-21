@@ -202,6 +202,28 @@ pub struct KindCache {
 }
 
 impl KindCache {
+    /// Build a cache from raw parts, for tests of code that reads a `KindCache` (the scorer). Not part of the API.
+    /// `matrix` must hold `positions.len() * 23 * kinases.len()` values; the reference is left empty.
+    #[cfg(test)]
+    pub(crate) fn from_parts_for_tests(
+        kind: Kind,
+        positions: Vec<i32>,
+        kinases: Vec<KinaseMeta>,
+        matrix: Vec<f64>,
+        favorability: Vec<(f64, f64)>,
+    ) -> Self {
+        assert_eq!(matrix.len(), positions.len() * N_RES * kinases.len());
+        KindCache {
+            kind,
+            positions,
+            kinases,
+            matrix,
+            favorability,
+            n_ref: 0,
+            reference: Vec::new(),
+        }
+    }
+
     /// The family.
     pub fn kind(&self) -> Kind {
         self.kind

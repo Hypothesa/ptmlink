@@ -13,6 +13,7 @@ pub mod data;
 #[cfg(feature = "fetch")]
 pub mod fetch;
 pub mod ids;
+pub mod score;
 pub mod seq;
 pub mod sites;
 pub mod window;

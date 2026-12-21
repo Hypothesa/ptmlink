@@ -74,7 +74,7 @@ rebased onto `main`). The owner reviews, merges and tags; the agent never pushes
 
 ## Phase 3: scoring
 
-- [ ] **3.1 Gather-sum scorer** with a naive one-hot reference implementation in tests (proptest: equal to 1e-6 on
+- [x] **3.1 Gather-sum scorer** with a naive one-hot reference implementation in tests (proptest: equal to 1e-6 on
   random windows and matrices); S/T favorability term; batch over sites with rayon; deterministic output order.
 - [ ] **3.2 Percentile and ranks**: `partition_point` on sorted reference; parity rounding mode (rounding of the log2
   score as the package does; confirm the rule from the package source and docstrings and write down which lines were
