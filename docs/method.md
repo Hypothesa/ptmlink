@@ -1,8 +1,10 @@
 # Method
 
-The full method page (the score, percentiles, selection, outputs) is written in task 7.1. This page already holds
-what the parity gate settled: **how ptmlink agrees with `kinase-library==1.8.0`**, the rules the gate established, and
-the aggregate results. It contains rules and counts only, no Kinase Library value.
+What ptmlink v0.1 computes for a site, and **how it agrees with `kinase-library==1.8.0`**: the rules the parity gate
+settled and its aggregate results. The page contains rules and counts only, no Kinase Library value. The method is the
+Kinase Library's (Johnson et al. 2023, Yaron-Barir et al. 2024; see [Data and licences](data-and-licences.md)); ptmlink
+was written from the published method and from the conventions of the package's source (file layout, rounding,
+padding), and verified against the package's output, not translated from its code.
 
 > **Known difference: the package's own routes, and its own half-way cells.**
 > ptmlink reproduces the **batch route** of the package (`PhosphoProteomics.score` and `.percentile`, the route
@@ -13,6 +15,35 @@ the aggregate results. It contains rules and counts only, no Kinase Library valu
 > call and is not a function of the window; ptmlink uses one fixed rule and equals the package in 98.8 percent of
 > those cells and in all others. This is also why the package's live scores differ from its stored reference file in
 > 2 percent of cells. See "Half-way cells".
+
+## From a site to links
+
+1. **The window.** A site given by protein, residue and position is cut from the canonical sequence: 7 residues on
+   each side of the acceptor, 15 in all, with `_` where the sequence ends. A site is refused, with a reason and a count
+   in the manifest, when the residue is not at that position, the position is beyond the sequence, the protein is
+   unknown, the site is on an isoform other than the canonical one (its position is not on the canonical sequence),
+   the modification is not phosphorylation or the residue is not Ser, Thr or Tyr. A window given directly must be 15
+   residues (see "Rules settled by the gate"). ptmlink never moves or guesses a site.
+2. **The matrices.** A Ser/Thr acceptor (`S`, `T`) is scored against the Ser/Thr matrices, a Tyr acceptor (`Y`)
+   against the tyrosine matrices. Each matrix holds one log2 value per position and residue (positions are read from
+   the file, never assumed); Ser/Thr kinases also have a favorability for `S` and for `T` as the acceptor.
+3. **The score**: the sum of the matrix values at the residues of the window, plus the log2 favorability for Ser/Thr
+   kinases, rounded as in "The rule".
+4. **The percentile**: where the score falls among the scores that the same kinase gives the reference
+   phosphoproteome (the sites of the package's scored reference, of the kinase's type): 100 percent minus the share
+   of reference sites that score higher. A high percentile means the site is a better substrate than most reference
+   sites for that kinase; it is a rank against a reference, not a probability.
+5. **The ranks**: for each site, the kinases ranked by percentile and by score, 1 is best; kinases that tie share the
+   lowest rank. Ranks are taken over the canonical kinases of the family (311 Ser/Thr; 78 Tyr of the 93, or all 93 with
+   `--include-noncanonical`), before any selection, so a rank does not change with `--top-k` or `--min-percentile`.
+6. **The selection.** All (site, kinase) links are kept unless `--min-percentile P` (keep percentile at least P, the
+   reported percentile) and/or `--top-k K` (keep the first K in rank order: percentile descending, then score
+   descending, then the kinase's order in the kinome table) say otherwise. Links removed are counted by reason in
+   the manifest. Within a site the links are written in rank order, sites in input order; the output is identical for
+   any thread count and chunk size.
+
+Everything ptmlink computes in v0.1 comes from the sequence around the site. There is no cell, tissue, expression or
+network information in it (see [Limitations](limitations.md)).
 
 ## The rule
 
@@ -168,6 +199,8 @@ are upper-cased and score as unmodified `S`, `T`, `Y`. Both modes pass the gate:
 lower-case residues and priming off, and windows of the reference phosphoproteome in their primed form (the form the
 package scored them in). The package scores priming on and off in separate `PhosphoProteomics` objects, as the
 reference script does.
+Priming is a switch of the Rust library only: the command line and the Python bindings of v0.1 always run with it
+off (a lower-case `s`, `t`, `y` flank scores as the unmodified residue).
 
 **Rounding and ranks.** See "The rule". Ranks are `method="min"` on the rounded values: rank 1 is the highest, ties
 share the lowest rank. Matrix values are `f64` (the gate cannot be passed with `f32` storage, spec 5.1).

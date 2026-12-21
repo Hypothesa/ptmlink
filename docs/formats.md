@@ -1,3 +1,152 @@
 # Formats
 
-This page is not written yet. The links, edges, manifest and sites formats are written in task 7.1.
+ptmlink reads a sites table and sequences, and writes a **result bundle**: a folder of five files. The format name is
+`ptmlink-links/1` (written in `manifest.json`); adding optional keys keeps it at 1. Identifiers follow ptmweave: a
+protein is a UniProt accession, a site is `UNIPROT-RESIDUE-POSITION-PTM`, e.g. `P04637-S-15-phospho`.
+
+## Bundle layout
+
+```text
+links/
+  links.parquet     one row per site x kinase kept
+  links.csv         the same, only with --csv
+  edges.parquet     the same links as ptmweave network format v1 edges
+  sites.csv         every input row, used or not, and why
+  manifest.json     written last: inputs with sha256, options, counts, licences, citations
+```
+
+`manifest.json` is written last, so a folder without it is an unfinished run. The same inputs and options give the
+same table files, byte for byte, for any thread count (checked by the CLI tests on one machine); the manifest differs
+in `created` and `timings` only. Tables are parquet with Snappy
+compression.
+
+## Input: sites
+
+A `.csv`, `.tsv` or `.parquet` table in one of three shapes (the columns are found by name):
+
+| shape | columns | needs sequences |
+|---|---|---|
+| `columns` | `uniprot`, `residue`, `position`, optional `ptm` | yes |
+| `site_id` | `site_id` (ptmweave ids) | yes |
+| `window` | `window` (15 residues centred on the site), optional `site_id` | no |
+| `entities` | a ptmweave nodes table (`id, kind, uniprot, gene, residue, position, ptm, in_input`); only `kind == site` rows are read | yes |
+
+Without a `ptm` column every row is taken as phosphorylation and `inputs.sites.ptm_assumed` says so; an empty cell in a
+`ptm` column is a refusal (`ptm_missing`), not an assumption. Sequences come as a UniProt FASTA (`sp|ACC|NAME`
+headers) or as a table with `uniprot` and `sequence` columns (ptmweave's mapping table, or a UniProt download with
+`Entry` and `Sequence`).
+
+## `sites.csv`: every input row
+
+One row per input row, in input order, so that `read = used + unused`. Columns:
+`input_row, site_id, uniprot, residue, position, ptm, status, reason, detail, links`.
+
+- `status` is `used` or `unused`; `reason` is empty for used rows and a stable code for unused ones, `detail` a
+  sentence (in ptmweave's wording where ptmweave has the same case), `links` the number of rows of `links.parquet` for
+  the row.
+- Reasons for a site row: `duplicate_site_id` (the first row is kept), `not_phospho`, `ptm_missing`, `ptm_unknown`,
+  `residue_not_STY`, `residue_mismatch`, `position_beyond_sequence`, `position_not_integer`, `position_not_positive`,
+  `position_too_large`, `unknown_protein`, `no_sequence`, `not_accession`, `isoform_not_canonical`, `site_format`,
+  `id_columns_disagree`, `bad_row`, `not_site_entity`.
+- Reasons for a window: `window_length` (not 15 residues), `window_centre_pad`, `window_not_acceptor` (the centre is not
+  S, T or Y), `window_invalid_char`, `window_site_mismatch` (the window disagrees with its site id),
+  `window_sequence_mismatch` (it differs from the sequence off-centre). They also appear as counts in the manifest
+  (`counts.sites.unused_by_reason`, `counts.sites.encode_failed`).
+- Sequence records that were not kept are counted under `inputs.sequences.skipped` by reason (`bad_header`,
+  `no_header`, `bad_row`, `empty_sequence`, `non_letter`, `duplicate_identical`, `empty_accession`, `not_accession`,
+  `isoform_not_canonical`).
+
+## `links.parquet` (and `links.csv`)
+
+One row per kept (site, kinase) pair; within a site in rank order, sites in input order. A value that does not exist
+is null, never zero.
+
+| column | type | meaning |
+|---|---|---|
+| `site_id` | string, null | ptmweave site id; null for a row given only as a window |
+| `enzyme_id` | string, null | UniProt accession of the kinase; null if the kinome table has none |
+| `enzyme_gene` | string, null | gene symbol |
+| `matrix` | string | the matrix name |
+| `kin_type` | string | `ser_thr` or `tyrosine` |
+| `log2_score` | float64, null | the score, rounded in parity mode |
+| `percentile` | float64, null | 0 to 100, against the kinase's reference phosphoproteome |
+| `rank_percentile` | uint32, null | rank by percentile among the candidate kinases of the site, 1 is best |
+| `rank_score` | uint32, null | rank by score |
+| `input_row` | uint32 | 1-based data row of the input table; joins to `sites.csv` (a window-only row has no `site_id`) |
+
+The meaning of the values is in [Method](method.md). `input_row` is an addition to the columns of the design (a site
+given only by its window has no id).
+
+## `edges.parquet`: ptmweave network format v1
+
+The same links as the edge rows of ptmweave network format v1 (`ptmweave-network/1`; columns, order and enumerations
+checked against ptmweave's `network.py` and `schema/network-v1.schema.json`, 2026-12-21), so that ptmweave can take
+them as predicted edges:
+
+| column | value written by ptmlink v0.1 |
+|---|---|
+| `source_id` | the kinase's UniProt accession |
+| `target_id` | the site id |
+| `edge_type` | `enzyme->site` |
+| `sign` | `1` (int8) |
+| `score` | the percentile (float64, null if none) |
+| `evidence_class` | `predicted` |
+| `source_db` | `ptmlink:kinase_library` |
+| `db_version` | the Kinase Library version (null if it could not be read) |
+| `reference` | `doi:10.1038/s41586-022-05575-3;doi:10.1038/s41586-024-07407-y` |
+| `licence` | `CC BY-NC-SA 3.0` |
+
+A link with no kinase accession or no site id has no edge; these are counted in `counts.edges.not_written`
+(`no_enzyme_id`, `no_site_id`), so the edges can be fewer than the links. Edges are in the order of the links, not
+sorted by ptmweave's key; two matrices with one accession would give two edges for one pair.
+
+## `manifest.json`
+
+| key | content |
+|---|---|
+| `format` | `ptmlink-links/1` |
+| `ptmlink` | `version`, `git_commit` (null when built outside a git checkout) |
+| `created`, `timings_recorded`, `timings` | UTC time; seconds per stage (`read`, `load_cache`, `encode`, `score`, `percentile_rank`, `select`, `write`); `timings` is empty when not recorded |
+| `inputs.sites` | file, sha256, rows, shape, `ptm_assumed` |
+| `inputs.sequences` | file, sha256, `records_read`, `records_kept`, `skipped` by reason, `nonstandard` (kept, counted) |
+| `inputs.library` | package, source (`pypi-sdist` or `installed`), version, URL, `sdist_sha256`, path, retrieved, licence, `cache_key`, `warnings` (matrices the cache build could not use, with the reason) |
+| `options` | `parity`, `score_decimals`, `percentile_decimals`, `min_percentile`, `top_k`, `include_noncanonical`, `scoring_mode`, `parity_library_verified`, `known_limits` |
+| `counts.sites` | `read`, `used`, `unused`, `unused_by_reason`, `scored_serthr`, `scored_tyr`, `encode_failed`, `zero_links` |
+| `counts.links` | `evaluated`, `kept`, `dropped` (`min_percentile`, `no_percentile`, `top_k`, `total`), `written`, `missing_percentile` |
+| `counts.edges`, `counts.matrices` | `written`, `not_written` by reason; per family `total`, `canonical`, `non_canonical`, `scored` |
+| `outputs` | each file with rows, bytes and sha256 |
+| `licences` | `licences`, `non_commercial`, `no_redistribution`, `notes`, `inputs` (licence blocks of other inputs) |
+| `citations` | the two Kinase Library papers with DOIs |
+
+Two keys tell you how far to trust the numbers:
+
+- **`options.parity_library_verified`** is `true` only when parity mode is on and the library version is known and is
+  the parity target (1.8.0). For a library whose version ptmlink could not read (a folder without its `dist-info` and
+  without `provenance.json`) it is `false`, the version is recorded as null, and the run warns that parity is not
+  claimed.
+- **`options.known_limits`** lists, in words, the route the scores follow and the cases where they are not
+  reproducible bit for bit: the batch route as the parity target (not the per-site route), cells half-way at the third
+  decimal that can differ by 0.001, and windows of odd length other than 15 being refused. See
+  [Method](method.md).
+
+The counts obey identities that `check` verifies: `sites.read = used + unused = sum(unused_by_reason)`;
+`sites.used = scored_serthr + scored_tyr + encode_failed`; `links.evaluated = kept + dropped.total`;
+`links.kept = links.written`; `edges.written + sum(not_written) = links.written`.
+
+## Schemas and `check`
+
+JSON schemas for the three tables and the manifest are in the repository's `schema/` folder
+([`manifest.schema.json`](https://github.com/bibymaths/ptmlink/blob/main/schema/manifest.schema.json),
+[`links.schema.json`](https://github.com/bibymaths/ptmlink/blob/main/schema/links.schema.json),
+[`edges.schema.json`](https://github.com/bibymaths/ptmlink/blob/main/schema/edges.schema.json)) and in the crate. The
+table schemas carry the Arrow type of each column (`x-arrow-type`), which the tests compare with the written files.
+
+`ptmlink check <dir>` (or `ptmlink.check(dir)` in Python) validates a bundle and exits 1 on any error. It checks the
+manifest against its schema; the size and sha256 of every output (and that no listed file is missing or unlisted); the
+columns, types and nullability of the tables; the row counts and the sum identities above; the licence statements; and
+the content: that edges are exactly the links that have an accession and a site id, with `score` equal to the percentile,
+that ranks follow the values within a site, that at most `top_k` rows per site are present, that `links.csv` equals
+`links.parquet`, and that `sites.csv` agrees with the links. It reports every problem it finds, each with a code
+(`manifest.schema`, `file.sha256`, `counts.identity`, `links.values`, ...), and an extra file in the folder is a warning.
+
+`check` shows that a bundle is intact and consistent, not who wrote it: the manifest is not signed.

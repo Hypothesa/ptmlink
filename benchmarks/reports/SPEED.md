@@ -121,6 +121,21 @@ change from the figures above, which are kept.
 Stage times of the `top_k = 5` run, round 2 (summed over chunks), before to after: encode 0.011 to 0.011 s, score
 0.035 to 0.037 s, percentile and rank 4.009 to 0.720 s, select 0.098 to 0.034 s.
 
+## Command line on the real library (task 7.1, 2026-12-21)
+
+`ptmlink score --top-k 10 --progress none` (release build, same machine) on 1 000 invented Ser/Thr/Tyr sites of 200
+invented 500-residue proteins (681 Ser/Thr and 319 Tyr sites), real `kinase-library==1.8.0` databases; times and counts
+only, nothing from the library is printed or kept. The whole process, from start to the bundle written and checked by
+`ptmlink check`:
+
+| Run | Wall time | Peak resident memory | Links evaluated, kept |
+|---|---:|---:|---:|
+| cold: the compact cache is built first (`load_cache` 2.41 s) | 2.47 s | 493 MB | 236 673, 10 000 |
+| warm: the cache exists (`load_cache` 0.22 s) | 0.27 s | 314 MB | 236 673, 10 000 |
+
+`ptmlink fetch kinase-library` (PyPI download, sha256 check, extraction) took 1.3 s wall once, on this machine and
+network. One run of each; resident memory from `/usr/bin/time`.
+
 ## Threads scaling (real library, `top_k = 5`, 10 000 sites; 3 000 for one thread), round 2
 
 | Threads | Before, sites/s | Before, speed-up | After, sites/s | After, speed-up over 1 thread |
@@ -151,7 +166,9 @@ reference data are loaded: 78.6 s and 78.0 s in two passes, **0.39 s per window*
 
 Caveats: the package does more per window than ptmlink's `top_k = 5` run (it builds a `Substrate` object and ranks
 all matrices, canonical and not), and the package's batch path (`PhosphoProteomics`) is faster per site than its
-single-site path but does not give the same numbers (see `docs/method.md`); ptmlink targets the single-site path.
+single-site path but does not give the same numbers (see `docs/method.md`). The comparison above is with the
+single-site path, measured before the parity target was changed; ptmlink now targets the **batch** route (owner
+decision, 2026-12-21), whose own time on the 3 951 windows was 10.6 s in one process (`docs/method.md`, "Speed").
 
 ## Caveats
 

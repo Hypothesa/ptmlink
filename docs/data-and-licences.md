@@ -1,3 +1,87 @@
 # Data and licences
 
-This page is not written yet. What is fetched, and what the CC BY-NC-SA 3.0 terms of the Kinase Library mean for outputs, is written in task 7.1.
+ptmlink's code is **BSD-3-Clause**. ptmlink contains no third-party data: everything it scores against is downloaded
+by you, into your own cache, under the source's own terms. The summary is in
+[DATA_LICENSE.md](https://github.com/bibymaths/ptmlink/blob/main/DATA_LICENSE.md); this page explains it. It is not
+legal advice, and where something is unclear the decision is yours (or your institution's).
+
+## What is fetched
+
+`ptmlink fetch kinase-library [--version 1.8.0]` (and `ptmlink.fetch()` in Python) does the following, and nothing
+else touches the network:
+
+1. It asks PyPI's JSON API for the source distribution of `kinase-library` at that version, and takes the URL and the
+   sha256 from the answer (both are recorded).
+2. It downloads the archive (about 70 MB for 1.8.0), checks the sha256, and extracts **only** its `databases/` folder:
+   the 311 Ser/Thr and 93 tyrosine matrices, the Ser/Thr favorability, the kinome table and the scored reference
+   phosphoproteome. The remaining files of the archive are not kept.
+3. It writes `provenance.json` next to it: package, version, URL, sha256, licence, date, ptmlink version.
+
+`--from-installed <path>` skips the download and uses a `kinase_library` package you already installed (or its
+`databases/` folder); nothing is copied. `score --library <databases/>` points a run at any such folder.
+
+## Where it goes
+
+| what | where |
+|---|---|
+| the fetched copy | `<cache>/kinase-library/<version>/databases/` and `provenance.json` |
+| ptmlink's compact cache | `<cache>/ptmlink-<sha256>.cache` and a `.digest` stamp, built on the first `score` |
+
+`<cache>` is `--cache`, else the environment variable `PTMLINK_CACHE`, else the platform folder: `$XDG_CACHE_HOME/ptmlink`
+or `~/.cache/ptmlink` on Linux, `~/Library/Caches/ptmlink` on macOS, `%LOCALAPPDATA%\ptmlink` on Windows. The compact
+cache is derived data: it is keyed by the digest of the source files, rebuilt when they change, and never leaves your
+machine (`score --verify` re-hashes the sources instead of trusting the stamp). Fetching 1.8.0 and building the
+cache took 199 MB of cache folder on the development machine (`du`, 2026-12-21).
+
+## What the Kinase Library licence means
+
+The Kinase Library (the data and the `kinase-library` package) is **CC BY-NC-SA 3.0**: Creative Commons
+Attribution-NonCommercial-ShareAlike 3.0 Unported (package metadata and `LICENSE` of the 1.8.0 source distribution,
+read 2026-12-21). For you:
+
+- **Non-commercial.** Scores, percentiles, ranks and anything built from them may not be used commercially without
+  other terms from the Kinase Library's authors.
+- **Share-alike.** Results you share (tables, figures, derived networks) carry the same licence.
+- **Attribution.** Cite both papers:
+  Johnson JL et al. (2023) An atlas of substrate specificities for the human serine/threonine kinome. *Nature*
+  613:759–766, doi:[10.1038/s41586-022-05575-3](https://doi.org/10.1038/s41586-022-05575-3);
+  Yaron-Barir TM et al. (2024) The intrinsic substrate specificity of the human tyrosine kinome. *Nature*
+  629:1174–1181, doi:[10.1038/s41586-024-07407-y](https://doi.org/10.1038/s41586-024-07407-y).
+
+## What ptmlink does about it
+
+- **Never in git, packages or binaries.** No matrix, favorability, reference score, per-link score or percentile from
+  the Kinase Library is committed, embedded in a binary, or placed in a crate, wheel or release asset. The test
+  fixtures are invented (their README says how each was made), the parity reference is generated outside the
+  repository for each run and never uploaded, and `tools/check_public_safe.py` fails the build when a file looks like
+  Kinase Library data (it also scans the whole history). The documentation, the benchmark reports and this site hold
+  aggregate counts and timings only.
+- **Written from the published method.** ptmlink does not contain code translated from the package; it implements the
+  published method and is verified against the package's output (see [Method](method.md)).
+- **Outputs are marked.** Every result bundle says what it contains:
+
+| where | what it carries |
+|---|---|
+| `edges.parquet`, column `licence` | `CC BY-NC-SA 3.0` on every edge; `source_db` `ptmlink:kinase_library`; `db_version` the Kinase Library version; `reference` the two DOIs |
+| `manifest.json`, `licences` | the list of licences of the data in the outputs, `non_commercial: true`, notes saying the outputs are derived from CC BY-NC-SA material and are not covered by BSD |
+| `manifest.json`, `inputs.library` | package, version, URL, sdist sha256, retrieval date, licence, cache key |
+| `manifest.json`, `citations` | the two papers above, with DOIs |
+| the command line | the `score` summary ends with the licence, and `ptmlink --help` states it |
+
+`links.parquet` and `sites.csv` have no licence column; the manifest next to them covers them. If you pass the files
+on, pass the manifest with them.
+
+## Your own inputs
+
+Sites and sequences are yours; ptmlink reads them and records their sha256 and row counts in the manifest. UniProt
+sequences are CC BY 4.0 (as ptmweave records it). A licence block of another input, passed in by a caller, is copied
+into `manifest.json` under `licences.inputs` and not altered; v0.1 has no option on the command line to give one.
+
+## Not in v0.1 (planned for v0.2)
+
+Network context (OmniPath through ptmweave, each resource under its own licence; STRING v12, CC BY 4.0, to be
+credited with changes indicated) and a **published calibration**. The fitted calibration is derived from Kinase Library
+scores and from curated pairs, so it will be released **separately** from the code, under CC BY-NC-SA 3.0 (or stricter
+if an input requires it), as a GitHub release asset with its own Zenodo record, never inside the crate, the wheels or
+the repository. Which curated-pair resources go into it is still an open decision of the owner. None of this is in
+0.1.0.

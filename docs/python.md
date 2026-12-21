@@ -1,3 +1,101 @@
 # Python
 
-This page is not written yet. The Python guide for the `ptmlink` bindings is written in task 7.1.
+`import ptmlink` gives the same engine as the command line: the scoring runs in Rust, in parallel, with the GIL
+released, and the results come back as `pyarrow` tables. The wheels are built with the stable ABI (`abi3`) for
+**Python 3.11 and newer**, 3.14 included. This is the reason for the bindings: the `kinase-library` package itself
+only installs on Python 3.11 to 3.13 (its pinned dependencies), while ptmlink scores with its own implementation and
+reads the package's files, which need no Python at all.
+
+!!! note "Not published yet"
+    Until the owner publishes 0.1.0, build the bindings from a checkout: `cd ptmlink-py && maturin develop --release`.
+    After the release: `pip install ptmlink` (it needs `pyarrow>=14`; `pip install "ptmlink[pandas]"` adds pandas).
+
+```python
+import ptmlink
+
+ptmlink.fetch()                                    # once: the Kinase Library into your cache (the only network call)
+links = ptmlink.score("sites.csv", "human.fasta", top_k=10)
+print(links.to_pandas().head())                    # a pyarrow.Table; .to_pandas() needs pandas
+```
+
+## `score`
+
+```python
+ptmlink.score(sites, sequences=None, library=None, *, min_percentile=None, top_k=None,
+              include_noncanonical=False, parity=True, out=None, csv=False, overwrite=False,
+              progress=None, threads=None, verify=False, cache=None, library_version="1.8.0") -> pyarrow.Table
+```
+
+| argument | meaning |
+|---|---|
+| `sites` | a path (`.csv`, `.tsv`, `.parquet`), a `pandas.DataFrame`, a `pyarrow.Table` or `RecordBatch`; the columns are those of [Formats](formats.md) (`uniprot, residue, position[, ptm]`, or `site_id`, or `window`) |
+| `sequences` | a UniProt FASTA path, a mapping table, a dict or `pandas.Series` of accession to sequence, or a table with `uniprot` and `sequence`; not needed for window input |
+| `library` | the Kinase Library `databases/` folder; default: the copy `fetch` put in the cache |
+| `min_percentile`, `top_k` | keep links with percentile at least this; keep at most this many per site |
+| `include_noncanonical` | also score the 15 non-canonical tyrosine matrices |
+| `parity` | reproduce the package's batch-route rounding (default); `False` leaves scores unrounded and the manifest says so |
+| `out`, `csv`, `overwrite` | also write the bundle to `out` (with `links.csv`, replacing an earlier bundle); without `out` a temporary bundle is used and removed |
+| `progress` | a callable, see below |
+| `threads`, `verify`, `cache`, `library_version` | worker threads; re-hash the library files; cache folder; version of the fetched copy |
+
+It returns the links table with the columns of [Formats](formats.md) (`site_id, enzyme_id, enzyme_gene, matrix,
+kin_type, log2_score, percentile, rank_percentile, rank_score, input_row`); a value that does not exist is null. The
+run's `manifest.json` text is attached in `table.schema.metadata[b"ptmlink.manifest"]` (the constant
+`ptmlink.MANIFEST_METADATA_KEY`), so the licence and the counts travel with the table. Sites that could not be scored
+raise a `PtmlinkWarning` with the reasons and counts; pass `out=` to keep `sites.csv`, which lists each one.
+
+The Rust side always writes an ordinary bundle (into `out` or a temporary folder) and Python reads
+`links.parquet` back, so the table is exactly what the command line writes. The cost is one local parquet round trip.
+A large run with `out=None` therefore writes a temporary bundle and holds the whole table in memory; use `top_k`, or
+the command line, for very large inputs.
+
+## `fetch`, `read`, `check`
+
+```python
+info = ptmlink.fetch(version="1.8.0", cache=None, from_installed=None, force=False, progress=None)  # dict
+bundle = ptmlink.read("links/")      # LinksBundle: .links, .edges, .sites (pyarrow tables), .manifest (dict), .path
+report = ptmlink.check("links/")     # CheckReport: .ok, .findings (Finding: severity, code, message); bool(report) is .ok
+```
+
+- `fetch` is the Python form of `ptmlink fetch kinase-library`. It returns the `databases` folder (pass it as
+  `library`), whether a copy was `reused`, and the provenance (source, package, version, URL, sha256, licence,
+  retrieved, cache). With `from_installed` no network is used.
+- `read` needs `manifest.json` (a folder without it is an unfinished run) and raises `BundleError` for a missing or
+  unreadable file or another format. It does not validate; use `check` for that.
+- `check` never raises for a malformed bundle: that is a finding. It is the same validation as `ptmlink check`.
+
+## Errors and warnings
+
+| class | when |
+|---|---|
+| `PtmlinkError` | the base class; the attribute `hint` says what to do, when there is something to say |
+| `InputError` | the sites, the sequences or an option cannot be used |
+| `DataError` | the Kinase Library folder or the compact cache is missing or unusable |
+| `FetchError` | the download, its digest or the version failed |
+| `BundleError` | the output folder cannot be used or written, or a bundle cannot be read |
+| `PtmlinkWarning` | (a `UserWarning`) sites not scored, with reasons; library warnings |
+
+The hints use the command-line wording (`--library`, `--out`); in Python read them as `library=`, `out=`.
+
+## Progress
+
+`progress` is called as `progress({"stage": str, "done": int, "total": int | None})` on the calling thread, once before
+the first chunk and after every chunk of a stage. The stages `score` reports to Python are `read` (reading the input, one step) and `score` (`done` and `total` count sites, scored in chunks of 4 096); `fetch` reports `index`, `download`, `verify` and `extract` when it downloads (checked on a run with `from_installed`, which reports nothing). An exception raised by the callback, or Ctrl-C, stops the run: the exception is re-raised and no
+`manifest.json` is written.
+
+```python
+ptmlink.score("sites.csv", "human.fasta", progress=lambda e: print(e["stage"], e["done"], e["total"]))
+```
+
+## pyarrow and pandas
+
+The results are `pyarrow` tables with exact types (`uint32` ranks, `float64` scores, nullable strings), written and
+read as Snappy-compressed parquet. Use `table.to_pandas()` for a DataFrame and `pyarrow.parquet` for the files. A
+`pyarrow` built without Snappy (some distribution packages, for example Debian's) cannot read ptmlink's parquet
+files; use the wheel from PyPI. `pyarrow>=14` is the declared lower bound; it was tested with the current release
+only.
+
+## Licence
+
+The links derive from the Kinase Library and are CC BY-NC-SA 3.0; the manifest in `table.schema.metadata` and in every
+bundle says so. See [Data and licences](data-and-licences.md).
