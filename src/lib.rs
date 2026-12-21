@@ -17,6 +17,8 @@ pub mod ids;
 pub mod io;
 pub mod links;
 pub mod percentile;
+#[cfg(feature = "parquet")]
+pub mod pipeline;
 pub mod progress;
 #[cfg(feature = "cli")]
 pub mod render;

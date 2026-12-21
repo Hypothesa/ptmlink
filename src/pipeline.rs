@@ -1,0 +1,501 @@
+//! The score pipeline shared by the command line and the Python bindings: resolve the Kinase Library, load the
+//! compact cache, read the sequences and the sites, score, and write the bundle.
+//!
+//! [`run_score`] is the one place this wiring lives. It prints nothing and logs nothing: what a caller may want to
+//! show comes back in [`ScoreOutcome`] (the warnings, how the cache was obtained, the counts) and failures are a
+//! [`PipelineError`] with a [`ErrorKind`] (so a front end can pick an exception type or an exit code) and an optional
+//! hint that says what to do. Thread pools, progress rendering and the summary text are the caller's.
+
+use crate::data::cache::{
+    Origin, cache_dir as default_cache_dir, load_or_build_verified, load_or_build_with_progress,
+};
+use crate::data::{DataError, KinaseLibrary};
+use crate::io::BundleError;
+use crate::io::{BundleSpec, BundleSummary, BundleWriter, LibraryInfo, SequenceInfo, utc_now};
+use crate::links::{ScoreControl, ScoreStats, StreamError, score_stream};
+use crate::progress::{Progress, ProgressUpdate, Stage};
+use crate::score::{Options, ScoreError};
+use crate::seq::{ReadReport, SequenceStore};
+use crate::sites::{self, SiteOptions, SiteTable};
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+/// PyPI name of the Kinase Library; a folder of the fetched copy is `<cache>/kinase-library/<version>/databases`.
+/// Equal to `fetch::PACKAGE` (a test checks that when the `fetch` feature is on).
+const PACKAGE: &str = "kinase-library";
+
+/// What kind of problem stopped the run, for a front end that maps failures to exception types or exit codes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ErrorKind {
+    /// The sites or sequences the caller gave, or an option value, cannot be used.
+    Input,
+    /// The Kinase Library folder or the compact cache is missing or unusable.
+    Data,
+    /// The output folder cannot be used, or the bundle could not be written.
+    Bundle,
+    /// Scoring failed.
+    Score,
+    /// The progress reporter asked for the run to stop ([`Progress::cancelled`]); no `manifest.json` was written.
+    Cancelled,
+}
+
+/// A failure the user can act on: what went wrong, and what to do about it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PipelineError {
+    /// What stopped the run.
+    pub kind: ErrorKind,
+    /// What went wrong.
+    pub message: String,
+    /// What to do about it, when there is something to say.
+    pub hint: Option<String>,
+}
+
+impl PipelineError {
+    /// An error without a hint.
+    pub fn new(kind: ErrorKind, message: impl Into<String>) -> Self {
+        PipelineError {
+            kind,
+            message: message.into(),
+            hint: None,
+        }
+    }
+
+    /// Add the hint.
+    pub fn hint(mut self, hint: impl Into<String>) -> Self {
+        self.hint = Some(hint.into());
+        self
+    }
+}
+
+impl std::fmt::Display for PipelineError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for PipelineError {}
+
+/// The cache folder: `arg` if given, else `PTMLINK_CACHE`, else the platform folder.
+pub fn cache_dir(arg: Option<&Path>) -> Result<PathBuf, PipelineError> {
+    match arg {
+        Some(p) => Ok(p.to_path_buf()),
+        None => default_cache_dir().ok_or_else(|| {
+            PipelineError::new(ErrorKind::Data, "no cache folder could be determined")
+                .hint("pass --cache DIR, or set PTMLINK_CACHE (or HOME)")
+        }),
+    }
+}
+
+/// The `databases/` folder to score with: `library` as given, else the copy `fetch` put in the cache.
+pub fn resolve_library(
+    library: Option<&Path>,
+    cache: &Path,
+    version: &str,
+) -> Result<PathBuf, PipelineError> {
+    match library {
+        Some(p) if p.is_dir() => Ok(p.to_path_buf()),
+        Some(p) => Err(PipelineError::new(
+            ErrorKind::Data,
+            format!("{}: not a folder", p.display()),
+        )
+        .hint("--library takes the Kinase Library `databases/` folder; or run `ptmlink fetch kinase-library` and omit --library")),
+        None => {
+            let p = cache.join(PACKAGE).join(version).join("databases");
+            if p.is_dir() {
+                Ok(p)
+            } else {
+                Err(PipelineError::new(
+                    ErrorKind::Data,
+                    format!("no Kinase Library found at {}", p.display()),
+                )
+                .hint("run `ptmlink fetch kinase-library` first (or point --library at a databases/ folder, or set --cache)"))
+            }
+        }
+    }
+}
+
+/// Refuse a non-empty output folder before any work is done, unless `overwrite`.
+pub fn check_out_dir(out: &Path, overwrite: bool) -> Result<(), PipelineError> {
+    if overwrite {
+        return Ok(());
+    }
+    let busy = match std::fs::read_dir(out) {
+        Ok(mut it) => it.next().is_some(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+        Err(e) => {
+            return Err(PipelineError::new(
+                ErrorKind::Bundle,
+                format!("{}: {e}", out.display()),
+            ));
+        }
+    };
+    if busy {
+        Err(
+            PipelineError::new(ErrorKind::Bundle, format!("{} is not empty", out.display()))
+                .hint("choose another --out folder, or pass --overwrite to replace the files of an earlier bundle"),
+        )
+    } else {
+        Ok(())
+    }
+}
+
+/// True when the first non-blank byte is `>` (a FASTA file).
+pub fn looks_like_fasta(head: &[u8]) -> bool {
+    head.iter()
+        .find(|b| !b.is_ascii_whitespace())
+        .is_some_and(|&b| b == b'>')
+}
+
+/// A sequences file read as FASTA or as a table, by looking at its first bytes (not its name).
+pub fn read_sequences(path: &Path) -> Result<(SequenceStore, ReadReport), PipelineError> {
+    use std::io::Read;
+    let mut head = [0u8; 4096];
+    let n = std::fs::File::open(path)
+        .and_then(|mut f| f.read(&mut head))
+        .map_err(|e| PipelineError::new(ErrorKind::Input, format!("{}: {e}", path.display())))?;
+    let r = if looks_like_fasta(&head[..n]) {
+        SequenceStore::read_fasta(path)
+    } else {
+        SequenceStore::read_table(path)
+    };
+    r.map_err(|e| {
+        PipelineError::new(ErrorKind::Input, e.to_string())
+            .hint("--sequences takes a UniProt FASTA (>sp|ACC|NAME) or a table with uniprot and sequence columns")
+    })
+}
+
+/// Where the library came from, for the manifest: the `provenance.json` that `fetch` wrote next to `databases/`, else
+/// the folder itself as an installed copy. The second value is a warning when the provenance file was there but
+/// could not be read.
+pub fn library_info(databases: &Path) -> (LibraryInfo, Option<String>) {
+    let prov = databases.parent().map(|p| p.join("provenance.json"));
+    let mut warning = None;
+    if let Some(p) = prov.filter(|p| p.is_file()) {
+        match LibraryInfo::read_provenance(&p) {
+            Ok(info) => return (info, None),
+            Err(e) => {
+                warning = Some(format!(
+                    "cannot read {}: {e}; recording the folder only",
+                    p.display()
+                ));
+            }
+        }
+    }
+    (
+        LibraryInfo {
+            source: Some("installed".into()),
+            path: Some(databases.display().to_string()),
+            ..LibraryInfo::default()
+        },
+        warning,
+    )
+}
+
+/// Everything [`run_score`] needs.
+#[derive(Debug, Clone)]
+pub struct ScoreRequest {
+    /// The sites table (`.csv`, `.tsv`, `.parquet`).
+    pub sites: PathBuf,
+    /// Recorded in the manifest as the sites file instead of the path (for a table that was given in memory and
+    /// written to a temporary file). `None`: the path.
+    pub sites_label: Option<String>,
+    /// A UniProt FASTA or a mapping table.
+    pub sequences: Option<PathBuf>,
+    /// Recorded in the manifest instead of the sequences path.
+    pub sequences_label: Option<String>,
+    /// A `databases/` folder; `None`: the copy `fetch` made in the cache.
+    pub library: Option<PathBuf>,
+    /// Version of the fetched copy to look for when `library` is `None`.
+    pub library_version: String,
+    /// Cache folder; `None`: `PTMLINK_CACHE`, else the platform one.
+    pub cache: Option<PathBuf>,
+    /// The bundle folder.
+    pub out: PathBuf,
+    /// Scoring options.
+    pub options: Options,
+    /// Also write `links.csv`.
+    pub csv: bool,
+    /// Replace the files of an earlier bundle.
+    pub overwrite: bool,
+    /// Rebuild the compact cache and compare it with a stored one before use.
+    pub verify: bool,
+}
+
+/// What a finished run returns.
+#[derive(Debug)]
+pub struct ScoreOutcome {
+    /// The sites as read, with the report of unused rows.
+    pub table: SiteTable,
+    /// The counts of the run.
+    pub stats: ScoreStats,
+    /// What the bundle holds.
+    pub summary: BundleSummary,
+    /// `load_cache` and `read` timings in seconds (the writer adds its own to the manifest).
+    pub timings: Vec<(String, f64)>,
+    /// The `databases/` folder used.
+    pub databases: PathBuf,
+    /// How the compact cache was obtained.
+    pub origin: Origin,
+    /// Things worth telling the user: library warnings, a cache that had to be rebuilt, no scorable row.
+    pub warnings: Vec<String>,
+}
+
+/// What the sink of the scoring stream can fail with.
+#[derive(Debug, thiserror::Error)]
+enum SinkError {
+    #[error(transparent)]
+    Bundle(BundleError),
+    #[error("cancelled")]
+    Cancelled,
+}
+
+fn data_err(e: impl std::fmt::Display) -> PipelineError {
+    PipelineError::new(ErrorKind::Data, e.to_string())
+}
+
+/// Run the whole pipeline of `ptmlink score`: see the module docs. Progress goes to `progress`: the compact cache
+/// build, `read`, then the `score` stage. The bundle is complete (with `manifest.json`) only when this returns `Ok`.
+pub fn run_score(
+    req: &ScoreRequest,
+    progress: &dyn Progress,
+) -> Result<ScoreOutcome, PipelineError> {
+    check_out_dir(&req.out, req.overwrite)?;
+    let cache = cache_dir(req.cache.as_deref())?;
+    let databases = resolve_library(req.library.as_deref(), &cache, &req.library_version)?;
+    let mut warnings = Vec::new();
+
+    let t0 = Instant::now();
+    let lib = KinaseLibrary::open(&databases).map_err(|e: DataError| {
+        data_err(e).hint("--library takes the Kinase Library `databases/` folder; `ptmlink fetch kinase-library` makes one")
+    })?;
+    let loaded = if req.verify {
+        progress.update(&ProgressUpdate {
+            stage: Stage::BuildCache,
+            done: 0,
+            total: None,
+        });
+        load_or_build_verified(&lib, &cache)
+    } else {
+        load_or_build_with_progress(&lib, &cache, progress)
+    };
+    let (kl_cache, origin) = loaded.map_err(|e| {
+        data_err(e).hint("the cache folder must be writable (--cache DIR or PTMLINK_CACHE); the library files must be complete: try `ptmlink fetch kinase-library --force`")
+    })?;
+    if let Origin::Rebuilt { reason: Some(why) } = &origin {
+        warnings.push(format!(
+            "compact cache rebuilt, the old file was not usable: {why}"
+        ));
+    }
+    for w in kl_cache.warnings() {
+        warnings.push(format!("library: {} {:?}: {}", w.subject, w.kind, w.reason));
+    }
+    let t_load = t0.elapsed().as_secs_f64();
+
+    let t1 = Instant::now();
+    progress.update(&ProgressUpdate {
+        stage: Stage::Read,
+        done: 0,
+        total: None,
+    });
+    let seqs = match &req.sequences {
+        Some(p) => Some((p, read_sequences(p)?)),
+        None => None,
+    };
+    let table = sites::read(&req.sites, seqs.as_ref().map(|(_, (s, _))| s), &SiteOptions::default())
+        .map_err(|e| {
+            PipelineError::new(ErrorKind::Input, e.to_string())
+                .hint("a sites table has uniprot, residue, position (and ptm), or site_id, or window columns; `ptmlink inspect` shows how a file is read")
+        })?;
+    progress.update(&ProgressUpdate {
+        stage: Stage::Read,
+        done: 1,
+        total: Some(1),
+    });
+    let t_read = t1.elapsed().as_secs_f64();
+    if table.report.used == 0 {
+        warnings.push(format!(
+            "no row can be scored ({} rows, all unused); the bundle will list them in sites.csv. Run `ptmlink inspect` for the reasons",
+            table.report.input_rows
+        ));
+    }
+
+    let (library, lib_warning) = library_info(&databases);
+    warnings.extend(lib_warning);
+    let label = |label: &Option<String>, p: &Path| label.clone().unwrap_or(p.display().to_string());
+    let spec = BundleSpec {
+        sites: &table,
+        sites_file: Some(label(&req.sites_label, &req.sites)),
+        sequences: seqs
+            .as_ref()
+            .map(|(p, (st, rep))| SequenceInfo::from_read(label(&req.sequences_label, p), st, rep)),
+        cache: &kl_cache,
+        library,
+        options: req.options,
+        input_licences: Vec::new(),
+        csv: req.csv,
+        overwrite: req.overwrite,
+        created: utc_now(),
+        deterministic: false,
+    };
+    let mut writer = BundleWriter::create(&req.out, spec).map_err(|e| {
+        PipelineError::new(ErrorKind::Bundle, e.to_string())
+            .hint("the --out folder must be writable and empty (or pass --overwrite)")
+    })?;
+    let control = ScoreControl {
+        progress,
+        ..ScoreControl::default()
+    };
+    let cancelled = || {
+        PipelineError::new(ErrorKind::Cancelled, "the run was cancelled")
+            .hint("the output folder holds no manifest.json and is not a complete bundle")
+    };
+    let stats = score_stream(&kl_cache, &table, &req.options, &control, |chunk| {
+        if progress.cancelled() {
+            return Err(SinkError::Cancelled);
+        }
+        writer.write_chunk(chunk).map_err(SinkError::Bundle)
+    })
+    .map_err(|e| match e {
+        StreamError::Sink(SinkError::Cancelled) => cancelled(),
+        StreamError::Score(ScoreError::BadOptions(m)) => {
+            PipelineError::new(ErrorKind::Input, format!("bad option: {m}"))
+        }
+        e => PipelineError::new(ErrorKind::Score, e.to_string())
+            .hint("this is a scoring or writing failure; the output folder holds no manifest.json and is not a complete bundle"),
+    })?;
+    if progress.cancelled() {
+        return Err(cancelled());
+    }
+    let timings = vec![
+        ("load_cache".to_string(), t_load),
+        ("read".to_string(), t_read),
+    ];
+    let summary = writer.finish(&stats, &timings).map_err(|e| {
+        PipelineError::new(ErrorKind::Bundle, e.to_string())
+            .hint("the output folder holds no manifest.json and is not a complete bundle")
+    })?;
+    Ok(ScoreOutcome {
+        table,
+        stats,
+        summary,
+        timings,
+        databases,
+        origin,
+        warnings,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_package_name_is_the_fetch_one() {
+        #[cfg(feature = "fetch")]
+        assert_eq!(PACKAGE, crate::fetch::PACKAGE);
+    }
+
+    #[test]
+    fn a_missing_library_says_what_to_run() {
+        let d = tempfile::tempdir().unwrap();
+        let e = resolve_library(None, d.path(), "1.8.0").unwrap_err();
+        assert_eq!(e.kind, ErrorKind::Data);
+        assert!(e.message.contains("no Kinase Library found"));
+        assert!(e.hint.unwrap().contains("ptmlink fetch kinase-library"));
+        let e = resolve_library(Some(&d.path().join("nope")), d.path(), "1.8.0").unwrap_err();
+        assert!(e.message.contains("not a folder"));
+    }
+
+    #[test]
+    fn the_fetched_library_is_found_in_the_cache() {
+        let d = tempfile::tempdir().unwrap();
+        let db = d.path().join("kinase-library/1.8.0/databases");
+        std::fs::create_dir_all(&db).unwrap();
+        assert_eq!(resolve_library(None, d.path(), "1.8.0").unwrap(), db);
+        assert!(resolve_library(None, d.path(), "9.9.9").is_err());
+        let other = d.path().join("elsewhere");
+        std::fs::create_dir(&other).unwrap();
+        assert_eq!(
+            resolve_library(Some(&other), d.path(), "1.8.0").unwrap(),
+            other
+        );
+    }
+
+    #[test]
+    fn output_folder_checks() {
+        let d = tempfile::tempdir().unwrap();
+        assert!(check_out_dir(&d.path().join("new"), false).is_ok());
+        assert!(check_out_dir(d.path(), false).is_ok());
+        std::fs::write(d.path().join("x"), "1").unwrap();
+        let e = check_out_dir(d.path(), false).unwrap_err();
+        assert_eq!(e.kind, ErrorKind::Bundle);
+        assert!(e.hint.unwrap().contains("--overwrite"));
+        assert!(check_out_dir(d.path(), true).is_ok());
+    }
+
+    #[test]
+    fn fasta_is_recognised_by_content() {
+        assert!(looks_like_fasta(b"\n  >sp|P1|X\nAAA"));
+        assert!(!looks_like_fasta(b"uniprot,sequence\n"));
+        assert!(!looks_like_fasta(b""));
+    }
+
+    #[test]
+    fn a_folder_without_provenance_is_recorded_as_installed() {
+        let d = tempfile::tempdir().unwrap();
+        let (info, warn) = library_info(d.path());
+        assert!(warn.is_none());
+        assert_eq!(info.source.as_deref(), Some("installed"));
+        assert_eq!(info.path.as_deref(), d.path().to_str());
+        assert!(info.version.is_none() && info.sdist_sha256.is_none());
+    }
+
+    #[test]
+    fn the_provenance_next_to_databases_is_used() {
+        let d = tempfile::tempdir().unwrap();
+        let db = d.path().join("databases");
+        std::fs::create_dir(&db).unwrap();
+        std::fs::write(
+            d.path().join("provenance.json"),
+            r#"{"source":"pypi-sdist","package":"kinase-library","version":"1.8.0","url":"https://x/y.tgz","sha256":null,"path":null,"retrieved":"2026-12-21"}"#,
+        )
+        .unwrap();
+        let (info, _) = library_info(&db);
+        assert_eq!(info.source.as_deref(), Some("pypi-sdist"));
+        assert_eq!(info.version.as_deref(), Some("1.8.0"));
+    }
+
+    #[test]
+    fn an_unreadable_provenance_is_a_warning_not_silence() {
+        let d = tempfile::tempdir().unwrap();
+        let db = d.path().join("databases");
+        std::fs::create_dir(&db).unwrap();
+        std::fs::write(d.path().join("provenance.json"), "not json").unwrap();
+        let (info, warn) = library_info(&db);
+        assert_eq!(info.source.as_deref(), Some("installed"));
+        assert!(warn.unwrap().contains("recording the folder only"));
+    }
+
+    #[test]
+    fn a_nonempty_out_folder_fails_before_any_work() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("x"), "1").unwrap();
+        let req = ScoreRequest {
+            sites: "nope.csv".into(),
+            sites_label: None,
+            sequences: None,
+            sequences_label: None,
+            library: None,
+            library_version: "1.8.0".into(),
+            cache: Some(d.path().to_path_buf()),
+            out: d.path().to_path_buf(),
+            options: Options::default(),
+            csv: false,
+            overwrite: false,
+            verify: false,
+        };
+        let e = run_score(&req, &crate::progress::NoProgress).unwrap_err();
+        assert_eq!(e.kind, ErrorKind::Bundle);
+    }
+}

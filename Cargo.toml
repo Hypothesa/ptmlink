@@ -44,6 +44,10 @@ name = "check"
 required-features = ["parquet"]
 
 [[test]]
+name = "pipeline"
+required-features = ["parquet"]
+
+[[test]]
 name = "cli"
 required-features = ["cli"]
 

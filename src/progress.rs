@@ -66,6 +66,13 @@ pub struct ProgressUpdate {
 pub trait Progress: Sync {
     /// Called with every report of the operation given the reporter.
     fn update(&self, update: &ProgressUpdate);
+
+    /// True when the caller wants the run to stop (a callback raised an exception, say). [`crate::pipeline::run_score`]
+    /// asks after every chunk and before it finishes the bundle, and stops with
+    /// [`crate::pipeline::ErrorKind::Cancelled`]. The default never cancels.
+    fn cancelled(&self) -> bool {
+        false
+    }
 }
 
 impl<F: Fn(&ProgressUpdate) + Sync> Progress for F {

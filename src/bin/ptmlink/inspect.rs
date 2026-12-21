@@ -1,7 +1,8 @@
 //! `ptmlink inspect`: what a sites file contains and what would not be scored, with the reasons.
 
 use crate::args::InspectArgs;
-use crate::util::{Fail, fail, read_sequences};
+use crate::util::{Fail, fail};
+use ptmlink::pipeline::read_sequences;
 use ptmlink::seq::ReadReport;
 use ptmlink::sites::{self, SiteOptions, SiteStatus, SiteTable};
 use std::fmt::Write as _;
