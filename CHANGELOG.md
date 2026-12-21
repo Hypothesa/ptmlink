@@ -10,6 +10,8 @@ All notable changes to this project are documented here. The format follows
 
 - `tools/check_public_safe.py` (phase 0 review): scans archive members (gzip, bz2, xz, zip, tar, nested) and the raw bytes of binary files for the matrix header; flags archives and data containers outside `tests/fixtures/` by extension whatever their size; also flags the 23 column names in any order outside fixtures (the real-order header is forbidden everywhere); `--history` scans `git log -p --all` and every committed file name; the README "invented" test is a whole-word match in the last cell.
 - `tools/check_release.py`: a malformed `.zenodo.json` or TOML file is a `release check: FAIL` line naming the file, not a traceback.
+- Workspace `default-members` now include `ptmlink-py`, so root-level clippy, test and doc cover the bindings; `ptmlink-py` sets `doc = false` (it shares the lib name `ptmlink`).
+- CI: new `tools` job (`check_release.py`, `pytest tools/tests` on 3.11 and 3.14 via uvx with pyarrow, numpy, pandas); the public-safe job fetches full history and runs `--history`; `actions/checkout` and `astral-sh/setup-uv` pinned to the commit SHAs ptmweave uses; package and publish dry run use `-p ptmlink`.
 
 ### Added
 

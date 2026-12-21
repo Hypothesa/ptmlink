@@ -42,6 +42,10 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# Cargo.toml lists ptmlink-py in default-members, so cargo clippy, test, doc and
+# build at the root cover both packages. The bindings crate sets doc = false
+# because it shares the lib name `ptmlink` with the core crate. `cargo test`
+# links the PyO3 abi3 test binary without extra setup (checked locally).
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: -D warnings
@@ -54,7 +58,7 @@ jobs:
     outputs:
       rust-version: ${{ steps.read.outputs.rust-version }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - id: read
         run: |
           v=$(sed -n 's/^rust-version *= *"\(.*\)"/\1/p' Cargo.toml | head -n 1)
@@ -64,7 +68,7 @@ jobs:
   fmt:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
@@ -77,7 +81,7 @@ jobs:
       matrix:
         features: ["--no-default-features", "", "--all-features"]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
@@ -94,7 +98,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: all features
@@ -107,7 +111,7 @@ jobs:
     env:
       RUSTDOCFLAGS: -D warnings
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo doc --locked --no-deps --all-features
@@ -117,7 +121,7 @@ jobs:
     needs: msrv-version
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ needs.msrv-version.outputs.rust-version }}
@@ -130,7 +134,7 @@ jobs:
   deny:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: EmbarkStudios/cargo-deny-action@v2
         with:
           arguments: --workspace
@@ -139,13 +143,13 @@ jobs:
   package:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: package contents
-        run: cargo package --locked --list
+        run: cargo package --locked --list -p ptmlink
       # --dry-run only: this workflow never publishes.
-      - run: cargo publish --locked --dry-run
+      - run: cargo publish --locked --dry-run -p ptmlink
 
   python:
     # Bindings in ptmlink-py (PyO3, abi3-py311). Runs on 3.11 (the floor the
@@ -156,7 +160,7 @@ jobs:
       matrix:
         python: ["3.11", "3.14"]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python }}
@@ -181,11 +185,32 @@ jobs:
           if [ "$status" -ne 0 ] && [ "$status" -ne 5 ]; then exit "$status"; fi
 
   public-safe:
-    # tools/check_public_safe.py (task 0.3): no Kinase Library data in git.
+    # tools/check_public_safe.py (task 0.3): no Kinase Library data in git, in
+    # the tree or anywhere in history, so the whole history is fetched.
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - run: python3 tools/check_public_safe.py
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+      - run: python3 tools/check_public_safe.py --history
+
+  tools:
+    # Release-consistency check and the tests of the tools themselves. uv
+    # resolves binary wheels of pyarrow (snappy included), numpy and pandas,
+    # which the fixture generator test needs, with no compiler and no venv to
+    # manage. The tests run on the same two Python versions as the bindings.
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.14"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+      - run: python3 tools/check_release.py
+      - run: >-
+          uvx --python ${{ matrix.python }} --with pytest --with pyarrow --with numpy --with pandas
+          pytest -q tools/tests
 
   # parity:
   #   Placeholder, to be completed in task 3.4 (spec section 9, the v0.1 gate).
@@ -197,7 +222,7 @@ jobs:
   # parity:
   #   runs-on: ubuntu-latest
   #   steps:
-  #     - uses: actions/checkout@v7
+  #     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
   #     - uses: actions/setup-python@v6
   #       with:
   #         python-version: "3.13"
