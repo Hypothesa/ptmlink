@@ -64,7 +64,7 @@ rebased onto `main`). The owner reviews, merges and tags; the agent never pushes
 
 ## Phase 2: sites and sequences
 
-- [ ] **2.1 Identifiers**: parse and print ptmweave ids (`P04637-S-15-phospho`), accessions, isoform handling exactly
+- [x] **2.1 Identifiers**: parse and print ptmweave ids (`P04637-S-15-phospho`), accessions, isoform handling exactly
   as ptmweave `docs/identifiers.md` (canonical only; `-1` accepted). Property tests.
 - [ ] **2.2 Sequences**: FASTA reader (UniProt headers) and ptmweave mapping-table reader.
 - [ ] **2.3 Sites table**: CSV/TSV/parquet with the three accepted shapes (spec 6); every unusable row gets a reason

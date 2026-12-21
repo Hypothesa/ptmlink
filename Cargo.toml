@@ -47,6 +47,7 @@ serde_json = { version = "1.0.157", optional = true }
 
 [dev-dependencies]
 tempfile = "3.27.0"
+proptest = "1.11"
 
 [profile.release]
 codegen-units = 1
