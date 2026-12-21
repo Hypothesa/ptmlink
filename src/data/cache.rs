@@ -24,6 +24,15 @@
 //! rounds to 4 decimals) is a hard gate, so the cells are kept exactly as read (515 KB for Ser/Thr). The
 //! reference scores are `f64` too; nothing is downcast.
 //!
+//! # Reference encoding (measured 2026-12-21, review-phase1)
+//!
+//! The package rounds scores to 4 decimals, so the real reference scores are exactly `k / 1e4`. When every
+//! value of a family satisfies `(v * 1e4).round() / 1e4 == v` (f64 equality) with `|k|` below 2e9, the file holds
+//! `k` as `i32` and decoding divides by `1e4`, which reproduces the f64 exactly; otherwise (one inexact value is
+//! enough) the family is stored as `f64`. `-0.0` (which the package's rounding produces for tiny negatives) is
+//! kept by the sentinel `i32::MIN`, so decoding is bit-exact. On the real 1.8.0 reference file all 26 235 668 values were lossless.
+//! In memory the scores are always `f64`.
+//!
 //! # File format (little endian)
 //!
 //! ```text
@@ -32,10 +41,18 @@
 //!           i32 * n_pos positions | 23 bytes residues | per kinase: 9 str (matrix name, kinase, gene, uniprot,
 //!           family, subtype, uniprot entry name, kl_library, display name) | u8 has_pdb_id [str pdb_id] |
 //!           u8 dual_specificity | u8 has_favorability | f64 * 2 * n_kin (s, t) if set
-//!           f64 * (n_pos * n_res * n_kin) matrix | f64 * (n_kin * n_ref) reference
+//!           f64 * (n_pos * n_res * n_kin) matrix | u8 reference encoding (0 f64, 1 scaled i32) |
+//!           reference: f64 * (n_kin * n_ref), or i32 * (n_kin * n_ref) holding score x 1e4
 //! warnings: u32 count | per warning: u8 kind tag (0, 1, 255 = none) | str subject | str reason
-//! trailer: [u8;32] sha256 of every byte before it
+//! trailer: u32 CRC-32 (IEEE) of every byte before it
 //! ```
+//! The trailer is a CRC-32 (`crc32fast`), chosen over SHA-256 on 2026-12-21 (review-phase1, I2): it detects
+//! accidental damage (every single-bit flip and every burst up to 32 bits; about 1 in 4 x 10^9 of other
+//! damage passes), is not a defence against someone who edits the file on purpose (a SHA-256 trailer would not
+//! be either, as anyone can recompute it), and costs about 20 ms instead of about 0.5 s for the 105 MB file on a
+//! CPU without SHA extensions. The cache is derived data keyed by the source digest, so a doubtful file is
+//! simply rebuilt.
+//!
 //! `str` is `u32` length then UTF-8 bytes. Loading checks magic, version, size claims, checksum and the
 //! source digest; every failure is a [`CacheError`], never a panic.
 //!
@@ -53,13 +70,39 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 /// Version of the cache file layout. Bump on any change; older files then load as [`CacheError::FormatVersion`].
-pub const FORMAT_VERSION: u32 = 4;
+pub const FORMAT_VERSION: u32 = 6;
 
 /// Environment variable that overrides the cache folder.
 pub const CACHE_ENV: &str = "PTMLINK_CACHE";
 
 const MAGIC: &[u8; 8] = b"PTMLCACH";
 const N_RES: usize = 23;
+const REF_F64: u8 = 0;
+const REF_I32: u8 = 1;
+const REF_SCALE: f64 = 1e4;
+/// In the scaled encoding, `i32::MIN` stands for `-0.0` (|k| < 2e9 never reaches it).
+const NEG_ZERO: i32 = i32::MIN;
+
+/// The scores as `score x 1e4` integers if that is exactly reversible for every value, else `None`.
+fn scaled_reference(values: &[f64]) -> Option<Vec<i32>> {
+    let mut out = Vec::with_capacity(values.len());
+    for &v in values {
+        let s = (v * REF_SCALE).round();
+        if s.is_nan() || s.abs() >= 2e9 {
+            return None;
+        }
+        let k = s as i32;
+        if v == 0.0 && v.is_sign_negative() {
+            // numpy's round leaves -0.0 for tiny negatives (287 + 57 values in 1.8.0); keep the sign bit.
+            out.push(NEG_ZERO);
+        } else if f64::from(k) / REF_SCALE == v && !(k == 0 && v.is_sign_negative()) {
+            out.push(k);
+        } else {
+            return None;
+        }
+    }
+    Some(out)
+}
 
 /// Why a cache could not be built, saved or loaded.
 ///
@@ -326,11 +369,23 @@ impl Cache {
                 w.extend_from_slice(&s.to_le_bytes());
                 w.extend_from_slice(&t.to_le_bytes());
             }
+            w.reserve(k.matrix.len() * 8);
             for v in &k.matrix {
                 w.extend_from_slice(&v.to_le_bytes());
             }
-            for v in &k.reference {
-                w.extend_from_slice(&v.to_le_bytes());
+            match scaled_reference(&k.reference) {
+                Some(ints) => {
+                    w.push(REF_I32);
+                    for v in ints {
+                        w.extend_from_slice(&v.to_le_bytes());
+                    }
+                }
+                None => {
+                    w.push(REF_F64);
+                    for v in &k.reference {
+                        w.extend_from_slice(&v.to_le_bytes());
+                    }
+                }
             }
         }
         w.extend_from_slice(&(self.warnings.len() as u32).to_le_bytes());
@@ -343,8 +398,8 @@ impl Cache {
             put_str(&mut w, &x.subject);
             put_str(&mut w, &x.reason);
         }
-        let sum = Sha256::digest(&w);
-        w.extend_from_slice(&sum);
+        let sum = crc32fast::hash(&w);
+        w.extend_from_slice(&sum.to_le_bytes());
         w
     }
 
@@ -358,11 +413,11 @@ impl Cache {
         if version != FORMAT_VERSION {
             return Err(CacheError::FormatVersion { found: version });
         }
-        if bytes.len() < 8 + 4 + 32 {
+        if bytes.len() < 8 + 4 + 4 {
             return Err(CacheError::Truncated);
         }
-        let (body, sum) = bytes.split_at(bytes.len() - 32);
-        if Sha256::digest(body).as_slice() != sum {
+        let (body, sum) = bytes.split_at(bytes.len() - 4);
+        if crc32fast::hash(body).to_le_bytes() != sum {
             // Distinguish a short file from a damaged one only by what the parse below finds; the checksum
             // covers both, so report it first.
             return Err(CacheError::Checksum);
@@ -393,10 +448,11 @@ impl Cache {
                 .and_then(|x| x.checked_mul(n_kin))
                 .ok_or(CacheError::Truncated)?;
             let refs = n_kin.checked_mul(n_ref).ok_or(CacheError::Truncated)?;
+            // The least the arrays can take: the reference may be 4 bytes a value.
             let need = n_pos
                 .checked_mul(4)
                 .and_then(|x| x.checked_add(cells.checked_mul(8)?))
-                .and_then(|x| x.checked_add(refs.checked_mul(8)?))
+                .and_then(|x| x.checked_add(refs.checked_mul(4)?))
                 .ok_or(CacheError::Truncated)?;
             if need > r.left() {
                 return Err(CacheError::Truncated);
@@ -452,14 +508,16 @@ impl Cache {
             } else {
                 Vec::new()
             };
-            let mut matrix = Vec::with_capacity(cells);
-            for _ in 0..cells {
-                matrix.push(r.f64()?);
-            }
-            let mut reference = Vec::with_capacity(refs);
-            for _ in 0..refs {
-                reference.push(r.f64()?);
-            }
+            let matrix = r.f64s(cells)?;
+            let reference = match r.u8()? {
+                REF_F64 => r.f64s(refs)?,
+                REF_I32 => r.scaled_i32s(refs)?,
+                t => {
+                    return Err(CacheError::Malformed(format!(
+                        "unknown reference encoding {t}"
+                    )));
+                }
+            };
             kinds.push(KindCache {
                 kind,
                 positions,
@@ -538,6 +596,25 @@ impl<'a> Reader<'a> {
     fn f64(&mut self) -> Result<f64, CacheError> {
         Ok(f64::from_le_bytes(self.arr()?))
     }
+    /// `n` little-endian `f64`, size checked against what is left before allocating.
+    fn f64s(&mut self, n: usize) -> Result<Vec<f64>, CacheError> {
+        let bytes = self.take(n.checked_mul(8).ok_or(CacheError::Truncated)?)?;
+        Ok(bytes
+            .chunks_exact(8)
+            .map(|c| f64::from_le_bytes([c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]]))
+            .collect())
+    }
+    /// `n` little-endian `i32` divided by [`REF_SCALE`].
+    fn scaled_i32s(&mut self, n: usize) -> Result<Vec<f64>, CacheError> {
+        let bytes = self.take(n.checked_mul(4).ok_or(CacheError::Truncated)?)?;
+        Ok(bytes
+            .chunks_exact(4)
+            .map(|c| match i32::from_le_bytes([c[0], c[1], c[2], c[3]]) {
+                NEG_ZERO => -0.0,
+                k => f64::from(k) / REF_SCALE,
+            })
+            .collect())
+    }
     fn str(&mut self) -> Result<String, CacheError> {
         let n = self.u32()? as usize;
         String::from_utf8(self.take(n)?.to_vec())
@@ -563,8 +640,8 @@ fn file_sha256(path: &Path) -> Result<[u8; 32], CacheError> {
     Ok(h.finalize().into())
 }
 
-/// The source digest of `lib` (see the module docs): what keys the cache file.
-pub fn source_sha256(lib: &KinaseLibrary) -> Result<[u8; 32], CacheError> {
+/// Paths (relative to `databases/`, `/`-separated, sorted) of every file the build reads.
+fn source_files(lib: &KinaseLibrary) -> Result<Vec<String>, CacheError> {
     let mut rel: Vec<String> = Vec::new();
     for kind in [Kind::SerThr, Kind::Tyrosine] {
         for n in lib.matrix_names(kind)? {
@@ -579,17 +656,54 @@ pub fn source_sha256(lib: &KinaseLibrary) -> Result<[u8; 32], CacheError> {
     rel.push("matrices/ser_thr/st_favorability.tsv".into());
     rel.push("kinase_data/kinome_information.tsv".into());
     rel.sort();
+    Ok(rel)
+}
+
+fn source_path(lib: &KinaseLibrary, rel: &str) -> PathBuf {
+    rel.split('/')
+        .fold(lib.root().to_path_buf(), |a, s| a.join(s))
+}
+
+/// The source digest of `lib` (see the module docs): what keys the cache file.
+pub fn source_sha256(lib: &KinaseLibrary) -> Result<[u8; 32], CacheError> {
     let mut h = Sha256::new();
-    for r in &rel {
+    for r in &source_files(lib)? {
         h.update((r.len() as u32).to_le_bytes());
         h.update(r.as_bytes());
-        let p = r
-            .split('/')
-            .fold(lib.root().to_path_buf(), |a, s| a.join(s));
-        h.update(file_sha256(&p)?);
+        h.update(file_sha256(&source_path(lib, r))?);
     }
     h.update([u8::from(cfg!(feature = "parquet"))]);
     Ok(h.finalize().into())
+}
+
+/// A cheap stand-in for [`source_sha256`]: SHA-256 over the folder path and the size and modification time
+/// (nanoseconds) of the same files. `None` when the platform gives no modification time. It reads no file
+/// content, so a change that keeps both size and time is invisible to it.
+fn source_stamp(lib: &KinaseLibrary) -> Result<Option<[u8; 32]>, CacheError> {
+    let mut h = Sha256::new();
+    let root = lib.root().to_string_lossy();
+    h.update((root.len() as u32).to_le_bytes());
+    h.update(root.as_bytes());
+    for r in &source_files(lib)? {
+        let p = source_path(lib, r);
+        let md = std::fs::metadata(&p).map_err(|source| CacheError::Io {
+            path: p.clone(),
+            source,
+        })?;
+        let Ok(t) = md.modified() else {
+            return Ok(None);
+        };
+        let ns = t.duration_since(std::time::UNIX_EPOCH).map_or_else(
+            |e| -(e.duration().as_nanos() as i128),
+            |d| d.as_nanos() as i128,
+        );
+        h.update((r.len() as u32).to_le_bytes());
+        h.update(r.as_bytes());
+        h.update(md.len().to_le_bytes());
+        h.update(ns.to_le_bytes());
+    }
+    h.update([u8::from(cfg!(feature = "parquet"))]);
+    Ok(Some(h.finalize().into()))
 }
 
 fn compile_kind(
@@ -810,8 +924,78 @@ pub enum Origin {
 /// Load the cache for `lib` from `dir`, or build and save it. A missing file is a plain build; a file that is
 /// stale, truncated, corrupted or of another format version is rebuilt and the reason is returned, so the
 /// caller can put it in the manifest. Failure to read the sources or to write the new file is an error.
+///
+/// This is the quick start: it takes the source digest from a small sidecar file (`ptmlink-<hex>.digest`) keyed
+/// on the size and modification time of the source files, so a warm start reads no source content (the real
+/// 63 MB parquet would otherwise be hashed every time). A change that keeps both size and modification time is
+/// not noticed; [`load_or_build_verified`] re-hashes the files and does not have this gap.
 pub fn load_or_build(lib: &KinaseLibrary, dir: &Path) -> Result<(Cache, Origin), CacheError> {
+    load_or_build_with(lib, dir, true)
+}
+
+/// [`load_or_build`] that always re-hashes every source file (slower; for `--verify`).
+pub fn load_or_build_verified(
+    lib: &KinaseLibrary,
+    dir: &Path,
+) -> Result<(Cache, Origin), CacheError> {
+    load_or_build_with(lib, dir, false)
+}
+
+fn sidecar_path(dir: &Path, stamp: &[u8; 32]) -> PathBuf {
+    dir.join(format!("ptmlink-{}.digest", hex(stamp)))
+}
+
+fn read_sidecar(path: &Path) -> Option<[u8; 32]> {
+    let t = std::fs::read_to_string(path).ok()?;
+    let t = t.trim();
+    if t.len() != 64 || !t.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let mut d = [0u8; 32];
+    for (i, b) in d.iter_mut().enumerate() {
+        *b = u8::from_str_radix(&t[2 * i..2 * i + 2], 16).ok()?;
+    }
+    Some(d)
+}
+
+fn write_sidecar(path: &Path, digest: &[u8; 32]) -> Result<(), CacheError> {
+    let io = |source| CacheError::Io {
+        path: path.to_path_buf(),
+        source,
+    };
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(format!(".tmp{}", std::process::id()));
+    let tmp = PathBuf::from(tmp);
+    std::fs::create_dir_all(dir_of(path)).map_err(io)?;
+    std::fs::write(&tmp, format!("{}\n", hex(digest))).map_err(io)?;
+    std::fs::rename(&tmp, path).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        io(e)
+    })
+}
+
+fn dir_of(p: &Path) -> &Path {
+    p.parent().unwrap_or_else(|| Path::new("."))
+}
+
+fn load_or_build_with(
+    lib: &KinaseLibrary,
+    dir: &Path,
+    quick: bool,
+) -> Result<(Cache, Origin), CacheError> {
+    // The sidecar is read only on the quick path but refreshed on both, so a verified start also repairs it.
+    let sidecar = source_stamp(lib)?.map(|s| sidecar_path(dir, &s));
+    if quick {
+        if let Some(d) = sidecar.as_deref().and_then(read_sidecar) {
+            if let Ok(c) = Cache::load(&cache_path(dir, &d), &d) {
+                return Ok((c, Origin::Loaded));
+            }
+        }
+    }
     let sha = source_sha256(lib)?;
+    if let Some(sc) = &sidecar {
+        write_sidecar(sc, &sha)?;
+    }
     let path = cache_path(dir, &sha);
     let reason = match Cache::load(&path, &sha) {
         Ok(c) => return Ok((c, Origin::Loaded)),

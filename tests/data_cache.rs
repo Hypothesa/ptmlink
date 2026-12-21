@@ -1,8 +1,8 @@
 //! Compact cache tests on the invented fake library. Every number is an invented fixture value.
 
 use ptmlink::data::cache::{
-    Cache, CacheError, FORMAT_VERSION, Origin, cache_path, load_or_build, platform_cache_dir,
-    resolve_cache_dir, source_sha256,
+    Cache, CacheError, FORMAT_VERSION, Origin, cache_path, load_or_build, load_or_build_verified,
+    platform_cache_dir, resolve_cache_dir, source_sha256,
 };
 use ptmlink::data::{KinaseLibrary, Kind, RESIDUES};
 use std::path::{Path, PathBuf};
@@ -211,22 +211,17 @@ fn truncated_and_corrupt_files_are_errors_never_panics() {
     assert!(matches!(Cache::from_bytes(b""), Err(CacheError::BadMagic)));
     // Size field claiming far more than the file holds, with a valid checksum.
     let mut huge = b.clone();
-    let body = huge.len() - 32;
+    let body = huge.len() - 4;
     // kind-0 header: magic 8, version 4, str(4+len), sha 32, count 1, tag 1, then n_pos...
     let vlen = u32::from_le_bytes(huge[12..16].try_into().unwrap()) as usize;
     let off = 16 + vlen + 32 + 1 + 1 + 8; // n_kin offset
     huge[off..off + 4].copy_from_slice(&u32::MAX.to_le_bytes());
-    let sum = sha2_digest(&huge[..body]);
+    let sum = crc32fast::hash(&huge[..body]).to_le_bytes();
     huge[body..].copy_from_slice(&sum);
     assert!(matches!(
         Cache::from_bytes(&huge),
         Err(CacheError::Truncated)
     ));
-}
-
-fn sha2_digest(b: &[u8]) -> [u8; 32] {
-    use sha2::Digest;
-    sha2::Sha256::digest(b).into()
 }
 
 #[test]
@@ -300,8 +295,9 @@ fn cache_dir_resolution() {
 }
 
 #[test]
-fn loading_the_fixture_cache_is_quick_enough_to_run() {
-    // Start-up sanity only (no timing assertion): load the saved fixture cache and touch its data.
+fn a_loaded_fixture_cache_holds_its_data() {
+    // Load the saved fixture cache and touch its data. Timing is not asserted (it is machine-dependent); the real-data
+    // numbers are in the phase 1 fix report.
     let (lib, c) = compiled();
     let d = tempfile::tempdir().unwrap();
     let sha = source_sha256(&lib).unwrap();
@@ -438,4 +434,143 @@ fn unusable_reference_columns_are_counted_with_a_reason() {
         c.warnings()
     );
     assert!(why("FAKY1").is_none());
+}
+
+/// Review phase 1, I2: reference scores are stored as scaled i32 (score x 1e4) when, and only when, every value
+/// of a family is exactly `k / 1e4` for an integer `k`; otherwise as f64. Either way the loaded values equal the
+/// source exactly (measured on the real 1.8.0 file 2026-12-21: 0 of 26 235 668 values were not lossless).
+#[cfg(feature = "parquet")]
+fn tyrosine_with_scores(values: &[f64]) -> (tempfile::TempDir, KinaseLibrary) {
+    use arrow_array::{ArrayRef, Float64Array, RecordBatch, StringArray};
+    use std::sync::Arc;
+    let (g, root) = copy_fake();
+    let n = values.len();
+    let col = |off: f64| -> ArrayRef {
+        Arc::new(Float64Array::from(
+            values.iter().map(|v| v + off).collect::<Vec<_>>(),
+        ))
+    };
+    let cols: Vec<(&str, ArrayRef)> = vec![
+        (
+            "Sequence",
+            Arc::new(StringArray::from(vec!["AAAAAAAAAAAAAAA"; n])),
+        ),
+        ("FAKY1", col(0.0)),
+        ("FAKY2", col(1.0)),
+    ];
+    let batch = RecordBatch::try_from_iter(cols).unwrap();
+    let p = root.join("substrates/ochoa/scored_phosprots/tyrosine_phosphoproteome_scored.parquet");
+    let mut w = parquet::arrow::ArrowWriter::try_new(
+        std::fs::File::create(&p).unwrap(),
+        batch.schema(),
+        None,
+    )
+    .unwrap();
+    w.write(&batch).unwrap();
+    w.close().unwrap();
+    let lib = KinaseLibrary::open(&root).unwrap();
+    (g, lib)
+}
+
+#[cfg(feature = "parquet")]
+#[test]
+fn reference_scores_are_scaled_i32_only_when_lossless() {
+    // 4-decimal values, including negatives, and the 4-decimal numbers f64 cannot hold exactly.
+    let exact = [-20.05, -0.0001, 0.0, 0.1234, 0.3, 13.718, 9.24, -0.0];
+    let (_g1, lib1) = tyrosine_with_scores(&exact);
+    let c1 = Cache::compile(&lib1).unwrap();
+    // One value with a fifth decimal: not representable as k / 1e4.
+    let mut inexact = exact.to_vec();
+    inexact[3] = 0.12345;
+    let (_g2, lib2) = tyrosine_with_scores(&inexact);
+    let c2 = Cache::compile(&lib2).unwrap();
+    let (b1, b2) = (c1.to_bytes(), c2.to_bytes());
+    // 2 kinases x 8 scores: 4 bytes each smaller when scaled.
+    assert_eq!(b2.len() - b1.len(), 2 * 8 * 4);
+    for (c, b) in [(&c1, &b1), (&c2, &b2)] {
+        let back = Cache::from_bytes(b).unwrap();
+        assert_eq!(&back, c);
+    }
+    // Exact f64 equality with the source, for both encodings.
+    for (lib, c) in [(&lib1, &c1), (&lib2, &c2)] {
+        let refs = lib.read_reference_scores(Kind::Tyrosine, None).unwrap();
+        let t = Cache::from_bytes(&c.to_bytes()).unwrap();
+        let t = t.kind(Kind::Tyrosine).unwrap();
+        for (k, m) in t.kinases().iter().enumerate() {
+            let mut want = refs.column(&m.matrix_name).unwrap().to_vec();
+            want.sort_by(f64::total_cmp);
+            assert_eq!(t.reference(k).unwrap(), want.as_slice());
+            let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+            assert_eq!(
+                bits(t.reference(k).unwrap()),
+                bits(&want),
+                "bit-exact incl. -0.0"
+            );
+        }
+    }
+}
+
+/// Review phase 1, I2: a warm start must not re-hash the 63 MB parquet. `load_or_build` keys a sidecar on the
+/// size and modification time of the source files and takes the digest from it; `load_or_build_verified`
+/// always re-hashes the files. A size-preserving edit that also keeps the modification time is the one change
+/// the quick path cannot see; the verified path does.
+#[test]
+fn quick_start_trusts_size_and_mtime_and_verified_start_does_not() {
+    let (_g, root) = copy_fake();
+    let lib = KinaseLibrary::open(&root).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let (c1, o) = load_or_build(&lib, dir.path()).unwrap();
+    assert!(matches!(o, Origin::Rebuilt { reason: None }));
+    assert!(matches!(
+        load_or_build(&lib, dir.path()).unwrap().1,
+        Origin::Loaded
+    ));
+
+    // Same size, same mtime, different content (one digit changed).
+    let f = root.join("matrices/ser_thr/log2/FAKA.tsv");
+    let mtime = std::fs::metadata(&f).unwrap().modified().unwrap();
+    let mut b = std::fs::read(&f).unwrap();
+    let i = b.iter().rposition(u8::is_ascii_digit).unwrap();
+    b[i] = if b[i] == b'1' { b'2' } else { b'1' };
+    std::fs::write(&f, &b).unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(&f)
+        .unwrap()
+        .set_modified(mtime)
+        .unwrap();
+    assert!(matches!(
+        load_or_build(&lib, dir.path()).unwrap().1,
+        Origin::Loaded
+    ));
+    let (c2, o) = load_or_build_verified(&lib, dir.path()).unwrap();
+    assert!(matches!(o, Origin::Rebuilt { reason: None }), "{o:?}");
+    assert_ne!(c2.source_sha256(), c1.source_sha256());
+    // And the quick path now finds the right file for the new content.
+    let (c3, o) = load_or_build(&lib, dir.path()).unwrap();
+    assert!(matches!(o, Origin::Loaded));
+    assert_eq!(c3.source_sha256(), c2.source_sha256());
+}
+
+#[test]
+fn quick_start_sees_a_changed_size_and_survives_a_lost_sidecar() {
+    let (_g, root) = copy_fake();
+    let lib = KinaseLibrary::open(&root).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let (c1, _) = load_or_build(&lib, dir.path()).unwrap();
+    let f = root.join("kinase_data/kinome_information.tsv");
+    let s = std::fs::read_to_string(&f).unwrap();
+    std::fs::write(&f, format!("{s}\n")).unwrap();
+    let (c2, o) = load_or_build(&lib, dir.path()).unwrap();
+    assert!(matches!(o, Origin::Rebuilt { .. }));
+    assert_ne!(c2.source_sha256(), c1.source_sha256());
+    for e in std::fs::read_dir(dir.path()).unwrap() {
+        let p = e.unwrap().path();
+        if p.extension().is_some_and(|x| x == "digest") {
+            std::fs::remove_file(p).unwrap();
+        }
+    }
+    let (c3, o) = load_or_build(&lib, dir.path()).unwrap();
+    assert!(matches!(o, Origin::Loaded), "{o:?}");
+    assert_eq!(c3, c2);
 }
