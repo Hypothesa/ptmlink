@@ -578,6 +578,7 @@ fn quick_start_sees_a_changed_size_and_survives_a_lost_sidecar() {
 /// Review phase 1, I6: every file the cache is built from is part of its key.
 #[test]
 fn every_source_file_kind_changes_the_digest() {
+    #[cfg_attr(not(feature = "parquet"), allow(unused_mut))]
     let mut files = vec![
         "matrices/ser_thr/st_favorability.tsv",
         "kinase_data/kinome_information.tsv",
