@@ -96,6 +96,34 @@ fn matrix_cells_are_stored_as_exact_f64() {
     }
 }
 
+/// Review phase 1, I4: the kinome fields the spec still has open decisions on survive the cache, in memory and
+/// through the file.
+#[test]
+fn kinome_fields_survive_the_cache() {
+    let (lib, c) = compiled();
+    let c = Cache::from_bytes(&c.to_bytes()).unwrap();
+    let kinome = lib.read_kinome().unwrap();
+    for kind in [Kind::SerThr, Kind::Tyrosine] {
+        for m in c.kind(kind).unwrap().kinases() {
+            let e = kinome
+                .iter()
+                .find(|e| e.matrix_name == m.matrix_name && e.kind == kind)
+                .unwrap();
+            assert_eq!(m.subtype, e.subtype);
+            assert_eq!(m.kl_library, e.kl_library);
+            assert_eq!(m.dual_specificity, e.dual_specificity);
+            assert_eq!(m.display_name, e.display_name);
+            assert_eq!(m.pdb_id, e.pdb_id);
+            assert_eq!(m.uniprot_entry_name, e.uniprot_entry_name);
+        }
+    }
+    let faka = &c.kind(Kind::SerThr).unwrap().kinases()[0];
+    assert_eq!(faka.subtype, "STK");
+    assert_eq!(faka.kl_library, "ser_thr");
+    assert_eq!(faka.pdb_id.as_deref(), Some("9FA0"));
+    assert_eq!(c.kind(Kind::SerThr).unwrap().kinases()[1].pdb_id, None);
+}
+
 #[cfg(feature = "parquet")]
 #[test]
 fn metadata_favorability_and_sorted_reference() {

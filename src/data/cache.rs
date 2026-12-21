@@ -29,8 +29,9 @@
 //! ```text
 //! magic "PTMLCACH" | u32 format version | str ptmlink version | [u8;32] source sha256 | u8 kind count
 //! per kind: u8 tag (0 ser_thr, 1 tyrosine) | u32 n_pos | u32 n_res (23) | u32 n_kin | u64 n_ref
-//!           i32 * n_pos positions | 23 bytes residues | per kinase: 5 str (matrix name, kinase, gene, uniprot,
-//!           family) | u8 has_favorability | f64 * 2 * n_kin (s, t) if set
+//!           i32 * n_pos positions | 23 bytes residues | per kinase: 9 str (matrix name, kinase, gene, uniprot,
+//!           family, subtype, uniprot entry name, kl_library, display name) | u8 has_pdb_id [str pdb_id] |
+//!           u8 dual_specificity | u8 has_favorability | f64 * 2 * n_kin (s, t) if set
 //!           f64 * (n_pos * n_res * n_kin) matrix | f64 * (n_kin * n_ref) reference
 //! trailer: [u8;32] sha256 of every byte before it
 //! ```
@@ -51,7 +52,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 /// Version of the cache file layout. Bump on any change; older files then load as [`CacheError::FormatVersion`].
-pub const FORMAT_VERSION: u32 = 2;
+pub const FORMAT_VERSION: u32 = 3;
 
 /// Environment variable that overrides the cache folder.
 pub const CACHE_ENV: &str = "PTMLINK_CACHE";
@@ -117,6 +118,18 @@ pub struct KinaseMeta {
     pub uniprot_id: String,
     /// `FAMILY`.
     pub family: String,
+    /// `SUBTYPE`, for example STK or RTK.
+    pub subtype: String,
+    /// `UNIPROT_ENTRY_NAME`.
+    pub uniprot_entry_name: String,
+    /// `PDB_ID`; `None` when the cell is empty.
+    pub pdb_id: Option<String>,
+    /// `KL_LIBRARY` as written (which library the matrix is part of; it can differ from the `TYPE` folder).
+    pub kl_library: String,
+    /// `DUAL_SPECIFICITY`.
+    pub dual_specificity: bool,
+    /// `DISPLAY_NAME`.
+    pub display_name: String,
 }
 
 /// The converted data of one kinase family. See the module docs for the layout.
@@ -274,9 +287,18 @@ impl Cache {
                     &m.gene_name,
                     &m.uniprot_id,
                     &m.family,
+                    &m.subtype,
+                    &m.uniprot_entry_name,
+                    &m.kl_library,
+                    &m.display_name,
                 ] {
                     put_str(&mut w, s);
                 }
+                w.push(u8::from(m.pdb_id.is_some()));
+                if let Some(p) = &m.pdb_id {
+                    put_str(&mut w, p);
+                }
+                w.push(u8::from(m.dual_specificity));
             }
             w.push(u8::from(!k.favorability.is_empty()));
             for (s, t) in &k.favorability {
@@ -357,12 +379,37 @@ impl Cache {
             }
             let mut kinases = Vec::new();
             for _ in 0..n_kin {
+                let matrix_name = r.str()?;
+                let kinase = r.str()?;
+                let gene_name = r.str()?;
+                let uniprot_id = r.str()?;
+                let family = r.str()?;
+                let subtype = r.str()?;
+                let uniprot_entry_name = r.str()?;
+                let kl_library = r.str()?;
+                let display_name = r.str()?;
+                let pdb_id = match r.u8()? {
+                    0 => None,
+                    1 => Some(r.str()?),
+                    t => return Err(CacheError::Malformed(format!("bad pdb flag {t}"))),
+                };
+                let dual_specificity = match r.u8()? {
+                    0 => false,
+                    1 => true,
+                    t => return Err(CacheError::Malformed(format!("bad dual flag {t}"))),
+                };
                 kinases.push(KinaseMeta {
-                    matrix_name: r.str()?,
-                    kinase: r.str()?,
-                    gene_name: r.str()?,
-                    uniprot_id: r.str()?,
-                    family: r.str()?,
+                    matrix_name,
+                    kinase,
+                    gene_name,
+                    uniprot_id,
+                    family,
+                    subtype,
+                    uniprot_entry_name,
+                    pdb_id,
+                    kl_library,
+                    dual_specificity,
+                    display_name,
                 });
             }
             let favorability = if r.u8()? == 1 {
@@ -547,6 +594,12 @@ fn compile_kind(
             gene_name: e.gene_name.clone(),
             uniprot_id: e.uniprot_id.clone(),
             family: e.family.clone(),
+            subtype: e.subtype.clone(),
+            uniprot_entry_name: e.uniprot_entry_name.clone(),
+            pdb_id: e.pdb_id.clone(),
+            kl_library: e.kl_library.clone(),
+            dual_specificity: e.dual_specificity,
+            display_name: e.display_name.clone(),
         });
         if kind == Kind::SerThr {
             let f = fav.iter().find(|f| f.name == m.name()).ok_or_else(|| {

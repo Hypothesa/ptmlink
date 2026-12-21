@@ -14,6 +14,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- `ptmlink::data::cache` (phase 1 review I4): `KinaseMeta` keeps `subtype`, `uniprot_entry_name`, `pdb_id`, `kl_library`, `dual_specificity` and `display_name` from the kinome table, so later phases need no second read of the TSV. Cache format version 3.
 - `ptmlink::data::cache` (phase 1 review I1): matrix cells are stored as `f64`, not `f32`; `f32` changed the 4-decimal rounded score in about 1 of 7 000 real (site, kinase) pairs and so could not pass the parity gate. Cache format version 2. Spec 5.1 records the ruling (measured 2026-12-21).
 - `tools/check_public_safe.py` (phase 0 review): scans archive members (gzip, bz2, xz, zip, tar, nested) and the raw bytes of binary files for the matrix header; flags archives and data containers outside `tests/fixtures/` by extension whatever their size; also flags the 23 column names in any order outside fixtures (the real-order header is forbidden everywhere); `--history` scans `git log -p --all` and every committed file name; the README "invented" test is a whole-word match in the last cell.
 - `tools/check_release.py`: a malformed `.zenodo.json` or TOML file is a `release check: FAIL` line naming the file, not a traceback.
