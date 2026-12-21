@@ -424,3 +424,268 @@ fn parity_with_kinase_library_1_8_0() {
         "nothing was compared: the reference is empty"
     );
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Second gate: the same reference through the user-facing pipeline, `links::score` and `links::score_stream`.
+//
+// The first test checks the scorer, the percentile and the ranks as functions. This one checks that the pipeline
+// users call (family grouping, kinase indexing, the canonical subset, `min_percentile`, `top_k`, the `Links`
+// columns, chunking) attaches the right value to the right kinase: every kept link must equal the reference cell of
+// the same (window, matrix), and the selection must equal the selection made directly on the reference values with
+// the documented rule (percentile >= min, then percentile descending, score descending, matrix order, first k).
+// ---------------------------------------------------------------------------------------------------------------
+
+use ptmlink::links::{Links, ScoreControl, score, score_stream};
+use ptmlink::sites::{Shape, SiteRecord, SiteReport, SiteStatus, SiteTable};
+
+/// What one run through the pipeline is checked against.
+struct LinkCheck<'a> {
+    cache: &'a Cache,
+    table: &'a SiteTable,
+    /// Reference window id of every table record.
+    ids: &'a [String],
+    reference: &'a HashMap<String, Vec<ScoreRow>>,
+}
+
+impl LinkCheck<'_> {
+    /// Candidates of one window as the pipeline defines them, from the reference only, in matrix (cache) order, as
+    /// `(cache index of the matrix, reference row)`.
+    fn expected(&self, id: &str, kind: Kind, opts: &Options) -> Vec<(usize, &ScoreRow)> {
+        let kc = self.cache.kind(kind).unwrap();
+        let col_of: HashMap<String, usize> = kc
+            .kinases()
+            .iter()
+            .enumerate()
+            .map(|(i, k)| (k.matrix_name.to_ascii_uppercase(), i))
+            .collect();
+        let mut v: Vec<(usize, &ScoreRow)> = self.reference[id]
+            .iter()
+            .filter(|r| opts.include_noncanonical || r.canonical)
+            .map(|r| (col_of[&r.kinase.to_ascii_uppercase()], r))
+            .collect();
+        v.sort_by_key(|(c, _)| *c);
+        v
+    }
+
+    /// Compare the links with the reference; returns the number of comparisons. Panics with the first findings.
+    fn check(&self, links: &Links, opts: &Options, label: &str) -> usize {
+        let mut per_site: HashMap<usize, Vec<usize>> = HashMap::new();
+        for i in 0..links.len() {
+            per_site.entry(links.site[i]).or_default().push(i);
+        }
+        let mut findings: Vec<String> = Vec::new();
+        let mut compared = 0usize;
+        for (s, rec) in self.table.records.iter().enumerate() {
+            let window =
+                encode_with(rec.window.as_deref().unwrap(), EncodeOptions::default()).unwrap();
+            let kind = Acceptor::of(&window).kind();
+            let mut exp = self.expected(&self.ids[s], kind, opts);
+            // the documented selection, applied to the reference values
+            if let Some(m) = opts.min_percentile {
+                exp.retain(|(_, r)| r.percentile >= m);
+            }
+            exp.sort_by(|(ca, a), (cb, b)| {
+                b.percentile
+                    .total_cmp(&a.percentile)
+                    .then(b.score.total_cmp(&a.score))
+                    .then(ca.cmp(cb))
+            });
+            if let Some(k) = opts.top_k {
+                exp.truncate(k);
+            }
+            let got = per_site.get(&s).map_or(&[][..], Vec::as_slice);
+            let want: Vec<String> = exp
+                .iter()
+                .map(|(_, r)| r.kinase.to_ascii_uppercase())
+                .collect();
+            let have: Vec<String> = got
+                .iter()
+                .map(|&i| links.matrix(i).to_ascii_uppercase())
+                .collect();
+            compared += 1;
+            if want != have {
+                findings.push(format!(
+                    "{label}: window {} selected {:?} expected {:?}",
+                    self.ids[s],
+                    &have[..have.len().min(6)],
+                    &want[..want.len().min(6)]
+                ));
+                continue;
+            }
+            for (&i, (_, r)) in got.iter().zip(&exp) {
+                let ours_ranks = (Some(links.rank_percentile[i]), Some(links.rank_score[i]));
+                let (rp, rs) = if opts.include_noncanonical {
+                    (Some(r.rank_percentile_all), Some(r.rank_score_all))
+                } else {
+                    (r.rank_percentile, r.rank_score)
+                };
+                for (q, ok) in [
+                    ("link score", links.log2_score[i] == r.score),
+                    ("link percentile", links.percentile[i] == r.percentile),
+                    ("link rank_percentile", ours_ranks.0 == rp),
+                    ("link rank_score", ours_ranks.1 == rs),
+                    (
+                        "link kind",
+                        links.kin_type(i)
+                            == if kind == Kind::SerThr {
+                                "ser_thr"
+                            } else {
+                                "tyrosine"
+                            },
+                    ),
+                ] {
+                    compared += 1;
+                    if !ok {
+                        findings.push(format!(
+                            "{label}: {q}: window {} matrix {}",
+                            self.ids[s], r.kinase
+                        ));
+                    }
+                }
+            }
+        }
+        assert!(
+            findings.is_empty(),
+            "parity through links::score failed ({} findings); first 20:\n{}",
+            findings.len(),
+            findings
+                .iter()
+                .take(20)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join("\n")
+        );
+        compared
+    }
+}
+
+#[test]
+#[ignore = "needs PTMLINK_PARITY_DIR and PTMLINK_KL_DIR; run with --include-ignored"]
+fn parity_through_links_score() {
+    let (parity_dir, kl_dir) = match (
+        std::env::var_os("PTMLINK_PARITY_DIR"),
+        std::env::var_os("PTMLINK_KL_DIR"),
+    ) {
+        (Some(p), Some(k)) => (PathBuf::from(p), PathBuf::from(k)),
+        _ => {
+            let msg = "parity (links): SKIPPED (set PTMLINK_PARITY_DIR and PTMLINK_KL_DIR); nothing was compared";
+            assert!(
+                std::env::var_os("PTMLINK_PARITY_REQUIRE").is_none(),
+                "{msg}, and PTMLINK_PARITY_REQUIRE is set"
+            );
+            eprintln!("{msg}");
+            return;
+        }
+    };
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let lib = KinaseLibrary::open(&kl_dir).expect("open the Kinase Library databases directory");
+    let (cache, _): (Cache, _) = load_or_build(&lib, tmp.path()).expect("cache");
+    let windows = read_windows(&parity_dir);
+    let reference = read_scores(&parity_dir);
+
+    // Windows the package scores without priming and that ptmlink accepts (no padding of odd lengths).
+    let mut ids: Vec<String> = Vec::new();
+    let mut records: Vec<SiteRecord> = Vec::new();
+    for w in &windows {
+        if w.status != "ok" || w.pp || encode_with(&w.window, EncodeOptions::default()).is_err() {
+            continue;
+        }
+        ids.push(w.id.clone());
+        records.push(SiteRecord {
+            input_row: records.len() + 1,
+            site_id: None,
+            uniprot: None,
+            residue: None,
+            position: None,
+            ptm: None,
+            window: Some(w.window.clone()),
+            status: SiteStatus::Used,
+        });
+    }
+    assert!(records.len() > 1000, "too few windows: {}", records.len());
+    let n = records.len();
+    let table = SiteTable {
+        report: SiteReport {
+            input_rows: n,
+            used: n,
+            unused: Vec::new(),
+            shape: Shape::Window,
+            ptm_assumed: false,
+        },
+        records,
+        source_sha256: String::new(),
+    };
+    let chk = LinkCheck {
+        cache: &cache,
+        table: &table,
+        ids: &ids,
+        reference: &reference,
+    };
+
+    let with = |min: Option<f64>, k: Option<usize>, nc: bool| {
+        let mut o = Options::default();
+        o.min_percentile = min;
+        o.top_k = k;
+        o.include_noncanonical = nc;
+        o
+    };
+    let runs: Vec<(&str, Options)> = vec![
+        ("canonical, all links", with(None, None, false)),
+        ("all matrices, all links", with(None, None, true)),
+        ("min_percentile 90", with(Some(90.0), None, false)),
+        ("top_k 5", with(None, Some(5), false)),
+        (
+            "min_percentile 75 and top_k 3, all matrices",
+            with(Some(75.0), Some(3), true),
+        ),
+    ];
+    let mut comparisons = 0usize;
+    for (label, opts) in &runs {
+        let (links, stats) = score(&cache, &table, opts, &ScoreControl::default()).expect("score");
+        comparisons += chk.check(&links, opts, label);
+        assert_eq!(
+            stats
+                .links_per_site
+                .iter()
+                .map(|&x| u64::from(x))
+                .sum::<u64>(),
+            stats.links_kept,
+            "{label}"
+        );
+        // the streamed run, in small chunks, is the same links as the collected one
+        let mut ctl = ScoreControl::default();
+        ctl.chunk_sites = 331;
+        let mut streamed: Option<Links> = None;
+        score_stream(
+            &cache,
+            &table,
+            opts,
+            &ctl,
+            |ch| -> Result<(), std::convert::Infallible> {
+                match &mut streamed {
+                    None => streamed = Some(ch.clone()),
+                    Some(s) => {
+                        s.site.extend_from_slice(&ch.site);
+                        s.kinase.extend_from_slice(&ch.kinase);
+                        s.log2_score.extend_from_slice(&ch.log2_score);
+                        s.percentile.extend_from_slice(&ch.percentile);
+                        s.rank_percentile.extend_from_slice(&ch.rank_percentile);
+                        s.rank_score.extend_from_slice(&ch.rank_score);
+                    }
+                }
+                Ok(())
+            },
+        )
+        .expect("stream");
+        assert_eq!(
+            streamed.as_ref(),
+            Some(&links),
+            "{label}: streamed in chunks of 331 differs from collected"
+        );
+    }
+    println!(
+        "PARITY LINKS RESULT: sites={n} runs={} comparisons={comparisons} mismatches=0",
+        runs.len()
+    );
+    assert!(comparisons > 0);
+}
