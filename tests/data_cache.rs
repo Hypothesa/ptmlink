@@ -335,23 +335,30 @@ fn a_loaded_fixture_cache_holds_its_data() {
 fn platform_cache_dir_per_os() {
     let o = |s: &str| Some(std::ffi::OsString::from(s));
     let p = |os, x, h, l| platform_cache_dir(os, x, h, l);
+    // Expected paths are built with the host's separator: the function is pure, so the "linux" and "macos"
+    // cases also run on Windows, where `PathBuf::join` adds a backslash. The leading "/" is kept as a root.
+    let joined = |parts: &[&str]| {
+        let mut path = PathBuf::from("/");
+        path.extend(parts);
+        path
+    };
     assert_eq!(
         p("linux", o("/x"), o("/h"), None),
-        Some("/x/ptmlink".into())
+        Some(joined(&["x", "ptmlink"]))
     );
     assert_eq!(
         p("linux", None, o("/h"), None),
-        Some("/h/.cache/ptmlink".into())
+        Some(joined(&["h", ".cache", "ptmlink"]))
     );
     // A relative XDG value is ignored, as the XDG spec says.
     assert_eq!(
         p("linux", o("rel"), o("/h"), None),
-        Some("/h/.cache/ptmlink".into())
+        Some(joined(&["h", ".cache", "ptmlink"]))
     );
     assert_eq!(p("linux", o(""), None, None), None);
     assert_eq!(
         p("macos", None, o("/Users/u"), None),
-        Some("/Users/u/Library/Caches/ptmlink".into())
+        Some(joined(&["Users", "u", "Library", "Caches", "ptmlink"]))
     );
     assert_eq!(
         p("windows", None, None, o("C:\\L")),

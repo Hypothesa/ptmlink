@@ -1001,7 +1001,9 @@ pub fn platform_cache_dir(
         "windows" => nonempty(local_app_data)?,
         "macos" => nonempty(home)?.join("Library").join("Caches"),
         _ => match nonempty(xdg_cache_home) {
-            Some(x) if x.is_absolute() => x,
+            // `has_root`, not `is_absolute`: the XDG rule is "starts with /", and on Windows (where this function is
+            // also exercised for the other platforms) `/x` has a root but no drive.
+            Some(x) if x.has_root() => x,
             _ => nonempty(home)?.join(".cache"),
         },
     };

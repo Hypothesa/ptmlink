@@ -434,7 +434,11 @@ fn help_text(args: &[&str]) -> String {
         .get_output()
         .stdout
         .clone();
-    String::from_utf8(out).unwrap().replace("\r\n", "\n")
+    // Normalise the two OS-specific artefacts: CRLF, and the `.exe` suffix clap puts in the usage line on Windows.
+    String::from_utf8(out)
+        .unwrap()
+        .replace("\r\n", "\n")
+        .replace("ptmlink.exe", "ptmlink")
 }
 
 #[test]
@@ -456,7 +460,8 @@ fn help_matches_the_snapshots() {
             fs::write(&path, &text).unwrap();
             continue;
         }
-        let golden = fs::read_to_string(&path).unwrap_or_else(|_| {
+        // A Windows checkout may convert the snapshot's line endings (core.autocrlf).
+        let golden = fs::read_to_string(&path).map(|g| g.replace("\r\n", "\n")).unwrap_or_else(|_| {
             panic!(
                 "no snapshot {}; create it with UPDATE_SNAPSHOTS=1 cargo test --all-features --test cli",
                 path.display()
