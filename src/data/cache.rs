@@ -26,7 +26,9 @@
 //!
 //! # Reference encoding (measured 2026-12-21, review-phase1)
 //!
-//! The package rounds scores to 4 decimals, so the real reference scores are exactly `k / 1e4`. When every
+//! The real 1.8.0 reference scores are rounded to 3 decimals (measured 2026-12-21: every one of the 26 235 668 values
+//! equals `numpy.round(v, 3)`), so they are exactly `k / 1e3`, a subset of the grid `k / 1e4` used here, which is
+//! kept so that the format does not change (and a 4-decimal reference would still be stored exactly). When every
 //! value of a family satisfies `(v * 1e4).round() / 1e4 == v` (f64 equality) with `|k|` below 2e9, the file holds
 //! `k` as `i32` and decoding divides by `1e4`, which reproduces the f64 exactly; otherwise (one inexact value is
 //! enough) the family is stored as `f64`. `-0.0` (which the package's rounding produces for tiny negatives) is

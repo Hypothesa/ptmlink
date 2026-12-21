@@ -5,26 +5,27 @@
 //! For a window `w` (15 codes, positions -7..=7, see [`crate::window`]) and kinase `k` of a [`KindCache`],
 //!
 //! ```text
-//! score[k] = log2(favorability[k][s or t])        (Ser/Thr only; none for Tyr)
-//!          + sum over positions p of the cache, in ascending order of p, of  M[p][residue_p][k]
+//! dot[k]   = sum over positions p of the cache, in ascending order of p, of  M[p][residue_p][k]
+//! score[k] = round(dot[k], d) + log2(favorability[k][s or t])      (Ser/Thr; Tyr: round(dot[k], d))
 //! ```
 //!
 //! where the acceptor at the centre (`s`, `t` or `y`) selects the favorability and adds no matrix term (the
-//! matrices have no position 0), and a position holding padding or [`OTHER`] contributes exactly 0. This is the
-//! same value as the one-hot product of the flattened window and the flattened matrix, plus the favorability term.
+//! matrices have no position 0), and a position holding padding or [`OTHER`] contributes exactly 0. `dot` is the
+//! one-hot product of the flattened window and the flattened matrix. In parity mode (the default) `d` is
+//! [`Options::score_decimals`] (3) and the percentile stage rounds `score` once more, which is the batch route of
+//! `kinase-library==1.8.0` (`docs/method.md`); with parity off nothing is rounded and `score = dot + log2(fav)`.
 //!
 //! # Order of summation
 //!
 //! Floating-point addition is not associative, so the order is part of the definition: [`SUMMATION_ORDER`]. The
-//! accumulator starts at the favorability term (or 0.0) and positions are added in ascending order of their
-//! Kinase Library position number. Each site is summed by one thread in that fixed order, so the result is
+//! accumulator starts at 0.0, positions are added in ascending order of their Kinase Library position number, and
+//! the favorability term is added last. Each site is summed by one thread in that fixed order, so the result is
 //! bit-identical for any number of threads and any chunking.
 //!
-//! The order is fixed for determinism, **not for parity**. Measured on 2026-12-21: with the positions added in
-//! reverse order the parity gate still reports 0 mismatches (7 495 925 comparisons of the scorer, 9 250 225 through
-//! `links::score`), because the sums of terms of about three decimals, rounded to four, never fall within rounding
-//! error of a rounding boundary in the cells compared. The gate therefore does not confirm that the order equals
-//! the package's to the last bit, and this crate does not claim it. A unit test
+//! The order is fixed for determinism, **not for parity**. The package sums with a BLAS matrix product whose order
+//! is not specified; with the sums rounded to 3 decimals the order is invisible on the cells compared (measured
+//! earlier for the per-site route: reversing the positions left the gate at 0 mismatches). The gate therefore does
+//! not confirm that the order equals the package's to the last bit, and this crate does not claim it. A unit test
 //! (`summation_order_is_pinned_to_ascending_positions`) holds the documented order.
 
 use crate::data::Kind;
@@ -37,8 +38,7 @@ pub use crate::links::{
 };
 
 /// The documented order in which terms are added for one site.
-pub const SUMMATION_ORDER: &str =
-    "favorability term first (Ser/Thr), then matrix positions in ascending position number";
+pub const SUMMATION_ORDER: &str = "matrix positions in ascending position number, then (parity) rounding of the sum, then the favorability term (Ser/Thr)";
 
 /// Sites per parallel work unit.
 const CHUNK_SITES: usize = 256;
@@ -48,15 +48,16 @@ const CHUNK_SITES: usize = 256;
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct Options {
-    /// Reproduce the package's rounding (default on, spec 5.1): the log2 score is rounded to
-    /// [`Options::score_decimals`] before it is looked up in the reference and before it is ranked, and the
-    /// percentile is rounded to [`Options::percentile_decimals`] before it is ranked. The scorer itself returns
-    /// unrounded `f64`; rounding is applied by [`crate::percentile`]. Off: nothing is rounded.
+    /// Reproduce the batch route's rounding (default on, spec 4 and 5.1): the matrix sum is rounded to
+    /// [`Options::score_decimals`] before the favorability term is added (by the scorer), the log2 score is rounded
+    /// again before it is looked up in the reference and before it is ranked, and the percentile is rounded to
+    /// [`Options::percentile_decimals`] before it is ranked (both by [`crate::percentile`]). Off: nothing is
+    /// rounded.
     pub parity: bool,
-    /// Decimals of the log2 score in parity mode (4, the default of `Substrate.score`, see
-    /// [`crate::percentile`]).
+    /// Decimals of the log2 score in parity mode (3, the default of `PhosphoProteomics.score`, see
+    /// [`crate::percentile`]); also the decimals of the pre-rounding of the matrix sum.
     pub score_decimals: u32,
-    /// Decimals of the percentile in parity mode (2, the default of `Substrate.percentile`).
+    /// Decimals of the percentile in parity mode (2, the default of `PhosphoProteomics.percentile`).
     pub percentile_decimals: u32,
     /// Keep a link only when its percentile is **greater than or equal to** this value (0 to 100; the percentile
     /// compared is the one reported, i.e. rounded in parity mode). `None`: no threshold. Links below it are
@@ -74,7 +75,7 @@ impl Default for Options {
     fn default() -> Self {
         Options {
             parity: true,
-            score_decimals: 4,
+            score_decimals: 3,
             percentile_decimals: 2,
             min_percentile: None,
             top_k: None,
@@ -177,7 +178,6 @@ pub fn score_windows(
     windows: &[Window],
     options: &Options,
 ) -> Result<ScoreMatrix, ScoreError> {
-    let _ = options;
     let n = cache.kinases().len();
     // Positions in ascending order, with their window slot; fixed once, so every site is summed in the same order.
     let mut order: Vec<(usize, usize)> = Vec::with_capacity(cache.positions().len());
@@ -212,15 +212,15 @@ pub fn score_windows(
             return Err(ScoreError::WrongKind { site, expected });
         }
     }
+    let pre_scale = options
+        .parity
+        .then(|| 10f64.powi(options.score_decimals as i32));
     let mut data = vec![0.0f64; windows.len() * n];
     if n > 0 {
         data.par_chunks_mut(CHUNK_SITES * n)
             .zip(windows.par_chunks(CHUNK_SITES))
             .for_each(|(out, wins)| {
                 for (acc, w) in out.chunks_exact_mut(n).zip(wins) {
-                    if serthr {
-                        acc.copy_from_slice(if w[FLANK] == 20 { &log_s } else { &log_t });
-                    }
                     for &(pi, slot) in &order {
                         let code = w[slot];
                         if code == PAD || code == OTHER {
@@ -230,6 +230,19 @@ pub fn score_windows(
                             for (a, v) in acc.iter_mut().zip(row) {
                                 *a += v;
                             }
+                        }
+                    }
+                    // The matrix sum is rounded before the favorability term is added (the batch route), in
+                    // parity mode; the full sum is rounded again by the percentile stage.
+                    if let Some(scale) = pre_scale {
+                        for a in acc.iter_mut() {
+                            *a = (*a * scale).round_ties_even() / scale;
+                        }
+                    }
+                    if serthr {
+                        let fav = if w[FLANK] == 20 { &log_s } else { &log_t };
+                        for (a, f) in acc.iter_mut().zip(fav) {
+                            *a += f;
                         }
                     }
                 }
@@ -358,6 +371,60 @@ mod tests {
     }
 
     #[test]
+    fn default_options_use_the_batch_route_decimals() {
+        let o = Options::default();
+        assert_eq!((o.score_decimals, o.percentile_decimals), (3, 2));
+    }
+
+    /// Invented numbers. The batch route rounds the matrix sum to 3 decimals, adds log2(favorability), rounds
+    /// again; rounding the full sum once gives a different value here.
+    #[test]
+    fn parity_rounds_the_matrix_sum_before_adding_the_favorability_term() {
+        let mut m = vec![0.0; 9 * 23];
+        m[5 * 23] = 0.0014; // position 1, residue code 0
+        let fav = 2f64.powf(0.0004); // log2(fav) = 0.0004
+        let c = make(Kind::SerThr, 1, m, vec![(fav, fav)]);
+        let mut w: Window = [PAD; 15];
+        w[FLANK] = 20;
+        w[FLANK + 1] = 0;
+        let parity = score_windows(&c, &[w], &Options::default()).unwrap();
+        // round(round(0.0014, 3) + 0.0004, 3) = round(0.001 + 0.0004, 3) = 0.001
+        let r = crate::percentile::round_half_even(parity.data()[0], 3);
+        assert_eq!(r, 0.001);
+        // one rounding of the full sum would give round(0.0018, 3) = 0.002
+        assert_eq!(
+            crate::percentile::round_half_even(0.0014 + 0.0004, 3),
+            0.002
+        );
+        // exact mode: nothing rounded, the plain sum
+        let exact = Options {
+            parity: false,
+            ..Options::default()
+        };
+        let e = score_windows(&c, &[w], &exact).unwrap();
+        assert!((e.data()[0] - 0.0018).abs() < 1e-12, "{}", e.data()[0]);
+    }
+
+    /// The pre-rounding uses `score_decimals`, not a constant.
+    #[test]
+    fn pre_rounding_follows_score_decimals() {
+        let mut m = vec![0.0; 9 * 23];
+        m[5 * 23] = 0.0014;
+        let fav = 2f64.powf(0.0004);
+        let c = make(Kind::SerThr, 1, m, vec![(fav, fav)]);
+        let mut w: Window = [PAD; 15];
+        w[FLANK] = 20;
+        w[FLANK + 1] = 0;
+        let o4 = Options {
+            score_decimals: 4,
+            ..Options::default()
+        };
+        let s = score_windows(&c, &[w], &o4).unwrap();
+        // round(0.0014, 4) + 0.0004 = 0.0018
+        assert!((s.data()[0] - 0.0018).abs() < 1e-12);
+    }
+
+    #[test]
     fn tyrosine_has_no_favorability_term() {
         let n = 1;
         let mut m = vec![0.0; 9 * 23];
@@ -401,6 +468,13 @@ mod tests {
         ));
     }
 
+    fn exact_options() -> Options {
+        Options {
+            parity: false,
+            ..Options::default()
+        }
+    }
+
     fn pool(n: usize) -> rayon::ThreadPool {
         rayon::ThreadPoolBuilder::new()
             .num_threads(n)
@@ -438,10 +512,11 @@ mod tests {
                 .zip(b.data())
                 .all(|(x, y)| x.to_bits() == y.to_bits())
         );
-        // and the scorer agrees with the naive product on a sample, in site order
+        // and, with nothing rounded, the scorer agrees with the naive product on a sample, in site order
+        let exact = score_windows(&c, &windows, &exact_options()).unwrap();
         for i in [0usize, 1, 255, 256, 1999] {
             let r = naive(&c, &windows[i]);
-            for (x, y) in a.row(i).unwrap().iter().zip(&r) {
+            for (x, y) in exact.row(i).unwrap().iter().zip(&r) {
                 assert!((x - y).abs() < 1e-9);
             }
         }
@@ -466,7 +541,7 @@ mod tests {
                 w[FLANK] = if tyr { 22 } else { *ctr };
                 w
             }).collect();
-            let got = score_windows(&c, &windows, &Options::default()).unwrap();
+            let got = score_windows(&c, &windows, &exact_options()).unwrap();
             prop_assert_eq!(got.n_sites(), windows.len());
             for (i, w) in windows.iter().enumerate() {
                 let want = naive(&c, w);

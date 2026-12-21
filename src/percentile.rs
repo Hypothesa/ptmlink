@@ -2,50 +2,44 @@
 //!
 //! # What was read, and which rule came from where (2026-12-21)
 //!
-//! Source: the installed package `kinase-library==1.8.0`, read only, rules restated here in our own words
-//! (hard rules 2 and 3). Confirmed by probes on invented sequences and on random numbers.
+//! Target: the **batch route** of `kinase-library==1.8.0`, `PhosphoProteomics.score` / `.percentile` / `.rank`
+//! (owner decision of 2026-12-21; ptmweave, the intended caller, uses it). Source: the installed package, read
+//! only, rules restated here in our own words (hard rules 2 and 3), confirmed by the parity gate.
 //!
-//! * `objects/core.py`, `Substrate.score` (the `round_digits=4` default and the final `.round(round_digits)` on the
-//!   log2 score, applied once to the full sum, i.e. matrix terms plus `log2(favorability)`): **the log2 score is
-//!   rounded to 4 decimals after the favorability term is added**.
-//! * `objects/core.py`, `Substrate.percentile` (the `round_digits=2` default; it calls `self.score(...)` with the
-//!   score default, so the score is rounded to 4 decimals whatever `round_digits` is): **percentile =
-//!   `round(count(reference <= score) / n_reference * 100, 2)`**, with `score` the 4-decimal score and `reference`
-//!   the stored scored phosphoproteome column of the kinase, compared as floats, `<=`, not `<`.
-//! * `objects/core.py`, `Substrate.rank` (`score_values.rank(method='min', ascending=False)` over the kinases of
-//!   the family, on the *rounded* score (4 decimals) or on the *rounded* percentile (2 decimals)): **rank = 1 +
-//!   number of kinases with a strictly greater rounded value; ties share the lowest rank; the highest value is
-//!   rank 1**. Ranked kinases are all kinases passed in (the package default is every canonical kinase of the
-//!   family); which kinases the cache holds is the cache's business.
-//! * Numeric rounding is numpy's `round` (pandas `Series.round`): `rint(x * 10^d) / 10^d` with halves to even on
-//!   the scaled value, in `f64`. Checked on 2 000 000 random values incl. 1 000 exact `.5` cases at 4 decimals and on
-//!   all `k/2000*100` at 2 decimals: identical to [`round_half_even`] below.
-//! * `objects/phosphoproteomics.py`, `PhosphoProteome.percentile` is a *batch* path with a different default
-//!   (searchsorted `side='right'` is the same `<=`), see "Ambiguities".
+//! * `objects/phosphoproteomics.py`, `score` (default `round_digits=3`; the docstring says 4): the matrix sum is
+//!   rounded to 3 decimals, then (Ser/Thr) `log2(favorability)` is added, then the result is rounded to 3 decimals
+//!   again. The pre-rounding is done by the scorer ([`crate::score`]); this module rounds the full score.
+//! * same file, `percentile` (default `round_digits=2`): `np.searchsorted(sorted_reference, score, side="right")`,
+//!   i.e. the count of `reference <= score`, divided by the reference length, times 100, rounded to 2 decimals.
+//!   The reference is the stored scored phosphoproteome column of the kinase, which holds 3-decimal scores.
+//! * same file, `rank`: `rank(method="min", ascending=False)` on the rounded score or on the rounded percentile,
+//!   over the kinases of the family passed (the package default is every canonical kinase): **rank = 1 + number of
+//!   kinases with a strictly greater rounded value; ties share the lowest rank**.
+//! * Numeric rounding is numpy's `round`: `rint(x * 10^d) / 10^d` with halves to even on the scaled binary value.
+//!   Checked on 2 300 000 values (1 500 of them near-half cases) at 3 and 2 decimals against `numpy.round`: all
+//!   bit-identical to [`round_half_even`] below.
+//!
+//! The per-site route (`Substrate.score` / `.percentile`, one 4-decimal rounding of the full sum) is **not** the
+//! target; it differs from the batch route and from the stored reference file (see `docs/method.md`).
 //!
 //! # Reference comparison
 //!
 //! The reference columns are stored sorted ascending; the count of `reference <= score` is
-//! `partition_point(|r| r <= score)`. The package compares `f64` values and so do we. The reference values
-//! are exactly `k / 1e4` (the cache stores them as scaled integers when that is exact, task 1.3), and a rounded
-//! score is `rint(x * 1e4) / 1e4`, so for equal `k` the two `f64` values are identical and a separate integer
-//! comparison would give the same answer; we keep the `f64` comparison, which is the package's.
+//! `partition_point(|r| r <= score)`. The package compares `f64` values and so do we. The reference values are
+//! exactly `k / 1e3` and are held by the cache as scaled integers of `score x 1e4` when that is exact (a 3-decimal
+//! value is a subset of the 4-decimal grid, so it is: the cache format is unchanged), and a rounded score is
+//! `rint(x * 1e3) / 1e3`, so for equal `k` the two `f64` values are identical.
 //!
 //! # Without parity
 //!
-//! Nothing is rounded: the unrounded score is looked up in the reference and the percentile is
-//! `count / n * 100` unrounded. [`ScoringMode::description`] is the text for the manifest.
+//! Nothing is rounded: the unrounded score is looked up in the reference (which holds 3-decimal values) and the
+//! percentile is `count / n * 100` unrounded. [`ScoringMode::description`] is the text for the manifest.
 //!
-//! # Ambiguities not settled here (for parity task 3.4)
+//! # Not implemented
 //!
-//! 1. `PhosphoProteome.score` (batch path, default `round_digits=3`) rounds the matrix sum *before* adding
-//!    `log2(favorability)` and then again after, and `PhosphoProteome.percentile` ranks on that. This differs from
-//!    `Substrate`. The spec's single-site convention (4 decimals once) is implemented; the parity run compares
-//!    against `Substrate` and records whether the batch path agrees.
-//! 2. `Kinase.score` / `Kinase.percentile` (`objects/core.py`) re-scores the reference with the same
-//!    `round_digits` (default 2), a third convention; not implemented.
-//! 3. Ranks of NaN values (package: error in `astype(int)`) are given rank 0 here; scores are never NaN for a valid
-//!    cache.
+//! `Kinase.score` / `Kinase.percentile` (`objects/core.py`) re-score the reference with `round_digits` 2, a third
+//! convention. Ranks of NaN values (package: error in `astype(int)`) are given rank 0 here; scores are never NaN
+//! for a valid cache.
 
 use crate::data::cache::KindCache;
 use crate::score::{Options, ScoreMatrix};
@@ -85,9 +79,10 @@ impl ScoringMode {
                 score_decimals,
                 percentile_decimals,
             } => format!(
-                "parity with kinase-library 1.8.0: log2 score rounded to {score_decimals} decimals (half to even) \
-                 before lookup and ranking; percentile = round(100 * count(reference <= score) / n, \
-                 {percentile_decimals}); ranks by method=min on the rounded values"
+                "parity with kinase-library 1.8.0 batch route (PhosphoProteomics.score/.percentile): round(round(dot, \
+                 {score_decimals}) + log2(favorability), {score_decimals}) with halves to even; percentile = \
+                 round(100 * count(reference <= score) / n, {percentile_decimals}); ranks by method=min on the \
+                 rounded values"
             ),
             ScoringMode::Exact => {
                 "exact: log2 score and percentile not rounded; percentile = 100 * \
@@ -413,7 +408,7 @@ mod tests {
 
     #[test]
     fn parity_rounds_the_score_before_lookup() {
-        // 0.99996 rounds to 1.0000 (parity) and then equals the reference value 1.0: 5/8; unrounded it is below: 3/8.
+        // 0.99996 rounds to 1.000 (parity) and then equals the reference value 1.0: 5/8; unrounded it is below: 3/8.
         assert_eq!(
             percentile_of(&REF, 0.99996, &Options::default()),
             Some(62.5)
@@ -450,6 +445,35 @@ mod tests {
         assert_eq!(round_half_even(-1.23454, 4), -1.2345);
     }
 
+    /// Invented values, outputs of `numpy.round(x, 3)` computed once in a scratch environment. The values `m/16`
+    /// are exact binary halves of the 1e-3 grid (`x * 1000` is `k + 0.5` exactly), so they show ties-to-even
+    /// without float noise; the decimal values show that the rule works on the binary value, not on the decimal
+    /// text (1.2345 is stored a little below the half, 1.2355 a little above).
+    #[test]
+    fn half_way_values_round_as_numpy_does_at_three_decimals() {
+        let cases: [(f64, f64); 14] = [
+            (0.0625, 0.062),
+            (0.1875, 0.188),
+            (0.3125, 0.312),
+            (0.4375, 0.438),
+            (0.5625, 0.562),
+            (1.0625, 1.062),
+            (0.0005, 0.0),
+            (0.0015, 0.002),
+            (0.0025, 0.002),
+            (-0.0015, -0.002),
+            (1.2345, 1.234),
+            (1.2355, 1.236),
+            (2.0005, 2.001),
+            (-2.0625, -2.062),
+        ];
+        for (x, want) in cases {
+            assert_eq!(round_half_even(x, 3), want, "round({x}, 3)");
+        }
+        // the sign of a rounded zero does not matter to a lookup or a rank
+        assert_eq!(round_half_even(-0.0005, 3), 0.0);
+    }
+
     #[test]
     fn rank_min_ties_share_the_lowest_rank() {
         let m = ScoreMatrix::from_parts(4, vec![2.0, 5.0, 5.0, 1.0, 1.0, 1.0, 1.0, 1.0]);
@@ -465,7 +489,7 @@ mod tests {
 
     #[test]
     fn ranks_follow_the_rounded_values() {
-        // 1.00001 and 1.00004 tie after rounding to 4 decimals (both 1.0), so they share rank 1; unrounded they do not.
+        // 1.00001 and 1.00004 tie after rounding to 3 decimals (both 1.0), so they share rank 1; unrounded they do not.
         let raw = ScoreMatrix::from_parts(3, vec![1.00001, 1.00004, 0.5]);
         let rounded = round_scores(&raw, &Options::default());
         assert_eq!(rounded.data(), &[1.0, 1.0, 0.5]);
@@ -518,11 +542,15 @@ mod tests {
         assert_eq!(
             a,
             ScoringMode::Parity {
-                score_decimals: 4,
+                score_decimals: 3,
                 percentile_decimals: 2
             }
         );
-        assert!(a.description().contains("4 decimals"));
+        assert!(
+            a.description()
+                .contains("round(round(dot, 3) + log2(favorability), 3)")
+        );
+        assert!(a.description().contains("batch route"));
         let b = ScoringMode::from_options(&exact());
         assert_eq!(b, ScoringMode::Exact);
         assert!(b.description().starts_with("exact"));
@@ -563,7 +591,7 @@ mod tests {
                 0 => f64::NAN,
                 1 => -0.0,
                 2 => 0.0,
-                3 => 0.000_05, // half-way at 4 decimals
+                3 => 0.000_5, // half-way at 3 decimals
                 _ => (((i * 7919) % 2001) as f64 - 1000.0) / 9_000.0,
             });
         }
