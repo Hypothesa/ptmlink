@@ -35,7 +35,7 @@ pub use tables::{Favorability, KinomeEntry};
 use std::path::{Path, PathBuf};
 
 /// The two kinase families of the Kinase Library.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Kind {
     /// Serine/threonine kinases (`ser_thr`).
     SerThr,

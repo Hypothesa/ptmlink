@@ -323,6 +323,18 @@ fn matrix_name_cannot_escape_the_folder() {
     for n in ["../x", "a/b", "", ".."] {
         assert!(lib.read_matrix(Kind::SerThr, n).is_err(), "{n}");
     }
+    // Names that would resolve to REAL files if the guard were absent (review phase 1, I6): the error must be
+    // the name guard, not a missing file.
+    for n in [
+        "../log2/FAKA",
+        "../../tyrosine/log2/FAKY1",
+        "FAKA/../FAKB",
+        "..\\log2\\FAKA",
+    ] {
+        let e = lib.read_matrix(Kind::SerThr, n).unwrap_err();
+        assert!(matches!(e, DataError::InvalidName { .. }), "{n}: {e}");
+    }
+    assert!(lib.read_matrix(Kind::SerThr, "FAKA").is_ok());
 }
 
 #[test]

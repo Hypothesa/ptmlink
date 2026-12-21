@@ -303,7 +303,10 @@ impl Cache {
         let mut tmp = path.as_os_str().to_owned();
         tmp.push(format!(".tmp{}", std::process::id()));
         let tmp = PathBuf::from(tmp);
-        std::fs::write(&tmp, self.to_bytes()).map_err(io)?;
+        if let Err(e) = std::fs::write(&tmp, self.to_bytes()) {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(io(e));
+        }
         std::fs::rename(&tmp, path).map_err(|e| {
             let _ = std::fs::remove_file(&tmp);
             io(e)
@@ -457,10 +460,11 @@ impl Cache {
             if need > r.left() {
                 return Err(CacheError::Truncated);
             }
-            let mut positions = Vec::with_capacity(n_pos);
-            for _ in 0..n_pos {
-                positions.push(r.i32()?);
-            }
+            let positions: Vec<i32> = r
+                .take(n_pos.checked_mul(4).ok_or(CacheError::Truncated)?)?
+                .chunks_exact(4)
+                .map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+                .collect();
             if r.take(N_RES)? != RESIDUES.as_bytes() {
                 return Err(CacheError::Malformed("residue order differs".into()));
             }
@@ -518,6 +522,12 @@ impl Cache {
                     )));
                 }
             };
+            if kinds.iter().any(|k: &KindCache| k.kind == kind) {
+                return Err(CacheError::Malformed(format!(
+                    "kind {} appears twice",
+                    kind.dir_name()
+                )));
+            }
             kinds.push(KindCache {
                 kind,
                 positions,
@@ -589,9 +599,6 @@ impl<'a> Reader<'a> {
     }
     fn u64(&mut self) -> Result<u64, CacheError> {
         Ok(u64::from_le_bytes(self.arr()?))
-    }
-    fn i32(&mut self) -> Result<i32, CacheError> {
-        Ok(i32::from_le_bytes(self.arr()?))
     }
     fn f64(&mut self) -> Result<f64, CacheError> {
         Ok(f64::from_le_bytes(self.arr()?))
@@ -1005,4 +1012,43 @@ fn load_or_build_with(
     let c = Cache::compile(lib)?;
     c.save(&path)?;
     Ok((c, Origin::Rebuilt { reason }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn kind_cache(kind: Kind) -> KindCache {
+        KindCache {
+            kind,
+            positions: vec![0],
+            kinases: Vec::new(),
+            matrix: Vec::new(),
+            favorability: Vec::new(),
+            n_ref: 0,
+            reference: Vec::new(),
+        }
+    }
+
+    /// Review phase 1, M4: a file that lists one family twice is refused; `Cache::kind` would silently use the
+    /// first.
+    #[test]
+    fn duplicate_kind_tags_are_malformed() {
+        let c = Cache {
+            source_sha256: [0; 32],
+            kinds: vec![kind_cache(Kind::SerThr), kind_cache(Kind::SerThr)],
+            warnings: Vec::new(),
+        };
+        let e = Cache::from_bytes(&c.to_bytes()).unwrap_err();
+        assert!(
+            matches!(e, CacheError::Malformed(ref m) if m.contains("twice")),
+            "{e}"
+        );
+        // The same two families once each are fine.
+        let ok = Cache {
+            kinds: vec![kind_cache(Kind::SerThr), kind_cache(Kind::Tyrosine)],
+            ..c
+        };
+        assert_eq!(Cache::from_bytes(&ok.to_bytes()).unwrap(), ok);
+    }
 }

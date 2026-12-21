@@ -114,6 +114,9 @@ pub enum FetchError {
     /// The version string is empty or has characters other than letters, digits and `. + - _`.
     #[error("bad version {0:?}")]
     BadVersion(String),
+    /// The system clock is before 1970-01-01, so the retrieval date cannot be written.
+    #[error("the system clock is before 1970-01-01: cannot date the provenance")]
+    Clock,
     /// No cache folder could be determined (set `PTMLINK_CACHE`).
     #[error("no cache folder: set PTMLINK_CACHE or HOME")]
     NoCacheDir,
@@ -254,7 +257,7 @@ pub fn fetch_with(
         total: None,
     });
     let json = http_get_bytes(&agent, &index_url, 16 << 20, opts)?;
-    let (url, sha256) = parse_index(&json, &index_url)?;
+    let (url, sha256) = parse_index(&json, &index_url, version)?;
     check_scheme(&url, opts)?;
 
     std::fs::create_dir_all(&ver_dir).map_err(|source| FetchError::Io {
@@ -281,6 +284,8 @@ pub fn fetch_with(
 
     let staged_db = staging.0.join("databases");
     extract(&part.0, &staged_db, opts.max_bytes, progress)?;
+    // A truncated or odd archive that left some `databases/` files must not be marked complete.
+    KinaseLibrary::open(&staged_db)?;
 
     let db = ver_dir.join("databases");
     let prov_path = ver_dir.join("provenance.json");
@@ -303,7 +308,7 @@ pub fn fetch_with(
         sha256: Some(sha256),
         path: None,
         licence: LICENCE.into(),
-        retrieved: today_utc(),
+        retrieved: today_utc()?,
         ptmlink_version: crate::VERSION.into(),
     };
     // Written last: a folder with provenance.json is a complete extraction.
@@ -339,7 +344,7 @@ pub fn use_installed(path: &Path) -> Result<Fetched, FetchError> {
             sha256: None,
             path: Some(path.display().to_string()),
             licence: LICENCE.into(),
-            retrieved: today_utc(),
+            retrieved: today_utc()?,
             ptmlink_version: crate::VERSION.into(),
         },
         reused: true,
@@ -428,9 +433,8 @@ fn provenance_json(p: &Provenance) -> String {
         "retrieved": p.retrieved,
         "ptmlink_version": p.ptmlink_version,
     });
-    let mut s = serde_json::to_string_pretty(&v).unwrap_or_default();
-    s.push('\n');
-    s
+    // `{:#}` is serde_json's pretty printer through `Display`, which cannot fail.
+    format!("{v:#}\n")
 }
 
 fn http_error(url: &str, e: ureq::Error) -> FetchError {
@@ -535,13 +539,31 @@ fn http_get_bytes(
 }
 
 /// The sdist `url` and `digests.sha256` (lower-case) from the PyPI JSON; never guessed.
-fn parse_index(json: &[u8], index_url: &str) -> Result<(String, String), FetchError> {
+fn parse_index(
+    json: &[u8],
+    index_url: &str,
+    version: &str,
+) -> Result<(String, String), FetchError> {
     let bad = |reason: &str| FetchError::Index {
         url: index_url.to_owned(),
         reason: reason.to_owned(),
     };
     let v: serde_json::Value =
         serde_json::from_slice(json).map_err(|e| bad(&format!("not JSON: {e}")))?;
+    // The index must be the one asked for (a redirected or confused index would name another release).
+    match v
+        .get("info")
+        .and_then(|i| i.get("version"))
+        .and_then(|x| x.as_str())
+    {
+        Some(found) if found == version => {}
+        Some(found) => {
+            return Err(bad(&format!(
+                "the index is for version {found:?}, not the requested {version:?}"
+            )));
+        }
+        None => return Err(bad("no `info.version` in the index")),
+    }
     let urls = v
         .get("urls")
         .and_then(|u| u.as_array())
@@ -771,12 +793,19 @@ fn extract(
     Ok(())
 }
 
-fn today_utc() -> String {
-    let secs = std::time::SystemTime::now()
+fn today_utc() -> Result<String, FetchError> {
+    date_at(std::time::SystemTime::now())
+}
+
+/// `YYYY-MM-DD` (UTC) of `t`; a time before the epoch is an error, never 1970-01-01.
+fn date_at(t: std::time::SystemTime) -> Result<String, FetchError> {
+    let secs = t
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0);
-    civil_date(secs.div_euclid(86_400))
+        .map_err(|_| FetchError::Clock)?
+        .as_secs();
+    Ok(civil_date(
+        i64::try_from(secs / 86_400).map_err(|_| FetchError::Clock)?,
+    ))
 }
 
 /// `YYYY-MM-DD` (UTC) for a count of days since 1970-01-01 (proleptic Gregorian calendar).
@@ -1132,7 +1161,7 @@ mod tests {
     fn index_without_sdist_is_an_error() {
         let stub = Stub::start();
         let json = format!(
-            r#"{{"urls":[{{"packagetype":"bdist_wheel","url":"{}/w.whl","digests":{{"sha256":"{}"}}}}]}}"#,
+            r#"{{"info":{{"version":"9.9.9"}},"urls":[{{"packagetype":"bdist_wheel","url":"{}/w.whl","digests":{{"sha256":"{}"}}}}]}}"#,
             stub.base,
             "0".repeat(64)
         );
@@ -1142,11 +1171,59 @@ mod tests {
         assert!(matches!(err, FetchError::Index { .. }), "{err}");
     }
 
+    /// Review phase 1, M6 and M1.
+    #[test]
+    fn an_archive_without_kinase_data_is_not_marked_complete() {
+        let entries: Vec<_> = good_entries()
+            .into_iter()
+            .filter(|e| !e.0.contains("kinase_data"))
+            .collect();
+        let archive = build(&entries);
+        let stub = Stub::start();
+        stub.serve(&archive, &sha_of(&archive));
+        let tmp = tempfile::tempdir().unwrap();
+        let err = run(&stub, tmp.path(), &stub.opts()).unwrap_err();
+        assert!(matches!(err, FetchError::Data(_)), "{err}");
+        let ver = tmp.path().join("kinase-library/9.9.9");
+        assert!(!ver.join("provenance.json").exists());
+        assert!(!ver.join("databases").exists());
+    }
+
+    #[test]
+    fn index_for_another_version_is_an_error() {
+        let archive = build(&good_entries());
+        let stub = Stub::start();
+        stub.serve(&archive, &sha_of(&archive));
+        let json = String::from_utf8(
+            stub.routes.lock().unwrap()["/pypi/kinase-library/9.9.9/json"]
+                .1
+                .clone(),
+        )
+        .unwrap()
+        .replace(r#""version":"9.9.9""#, r#""version":"8.8.8""#);
+        stub.route("/pypi/kinase-library/9.9.9/json", 200, json.into_bytes());
+        let tmp = tempfile::tempdir().unwrap();
+        let err = run(&stub, tmp.path(), &stub.opts()).unwrap_err();
+        assert!(matches!(err, FetchError::Index { .. }), "{err}");
+        assert!(err.to_string().contains("8.8.8"), "{err}");
+        assert_eq!(stub.hits.load(Ordering::SeqCst), 1); // the archive was never requested
+    }
+
+    #[test]
+    fn a_clock_before_the_epoch_is_an_error_not_1970() {
+        let before = std::time::UNIX_EPOCH - Duration::from_secs(1);
+        assert!(matches!(date_at(before), Err(FetchError::Clock)));
+        assert_eq!(
+            date_at(std::time::UNIX_EPOCH + Duration::from_secs(86_400 * 365)).unwrap(),
+            "1971-01-01"
+        );
+    }
+
     #[test]
     fn index_sdist_without_digest_is_an_error() {
         let stub = Stub::start();
         let json = format!(
-            r#"{{"urls":[{{"packagetype":"sdist","url":"{}/s.tar.gz","digests":{{}}}}]}}"#,
+            r#"{{"info":{{"version":"9.9.9"}},"urls":[{{"packagetype":"sdist","url":"{}/s.tar.gz","digests":{{}}}}]}}"#,
             stub.base
         );
         stub.route("/pypi/kinase-library/9.9.9/json", 200, json.into_bytes());

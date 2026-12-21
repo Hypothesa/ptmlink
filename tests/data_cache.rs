@@ -574,3 +574,72 @@ fn quick_start_sees_a_changed_size_and_survives_a_lost_sidecar() {
     assert!(matches!(o, Origin::Loaded), "{o:?}");
     assert_eq!(c3, c2);
 }
+
+/// Review phase 1, I6: every file the cache is built from is part of its key.
+#[test]
+fn every_source_file_kind_changes_the_digest() {
+    let mut files = vec![
+        "matrices/ser_thr/st_favorability.tsv",
+        "kinase_data/kinome_information.tsv",
+        "matrices/tyrosine/log2/FAKY1.tsv",
+    ];
+    #[cfg(feature = "parquet")]
+    files.push("substrates/ochoa/scored_phosprots/ser_thr_phosphoproteome_scored.parquet");
+    for rel in files {
+        let (_g, root) = copy_fake();
+        let lib = KinaseLibrary::open(&root).unwrap();
+        let before = source_sha256(&lib).unwrap();
+        let f = root.join(rel);
+        let mut b = std::fs::read(&f).unwrap();
+        let last = b.len() - 1;
+        b[last] ^= 0x01;
+        std::fs::write(&f, b).unwrap();
+        assert_ne!(
+            before,
+            source_sha256(&lib).unwrap(),
+            "{rel} is not in the digest"
+        );
+    }
+}
+
+/// A checksum-valid file whose size fields claim far more than it holds is `Truncated`, not an allocation.
+#[test]
+fn absurd_size_claims_with_a_valid_trailer_are_truncated() {
+    let (_, c) = compiled();
+    let b = c.to_bytes();
+    let vlen = u32::from_le_bytes(b[12..16].try_into().unwrap()) as usize;
+    let kind0 = 16 + vlen + 32 + 1; // tag at kind0, n_pos at kind0 + 1, n_res + 5, n_kin + 9, n_ref + 13
+    for (off, bytes) in [
+        (kind0 + 1, u32::MAX.to_le_bytes().to_vec()),
+        (kind0 + 9, u32::MAX.to_le_bytes().to_vec()),
+        (kind0 + 13, u64::MAX.to_le_bytes().to_vec()),
+        (kind0 + 13, (u64::MAX / 8).to_le_bytes().to_vec()),
+    ] {
+        let mut bad = b.clone();
+        bad[off..off + bytes.len()].copy_from_slice(&bytes);
+        let body = bad.len() - 4;
+        let sum = crc32fast::hash(&bad[..body]).to_le_bytes();
+        bad[body..].copy_from_slice(&sum);
+        assert!(
+            matches!(Cache::from_bytes(&bad), Err(CacheError::Truncated)),
+            "offset {off}"
+        );
+    }
+}
+
+/// A failed save leaves neither a partial file nor a temp file behind, and a reader never sees a partial cache.
+#[test]
+fn failed_save_leaves_no_temp_file() {
+    let (lib, c) = compiled();
+    let d = tempfile::tempdir().unwrap();
+    let sha = source_sha256(&lib).unwrap();
+    let p = cache_path(d.path(), &sha);
+    // The target is a non-empty directory, so the final rename cannot succeed.
+    std::fs::create_dir_all(p.join("x")).unwrap();
+    assert!(matches!(c.save(&p), Err(CacheError::Io { .. })));
+    let names: Vec<_> = std::fs::read_dir(d.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(names.len(), 1, "{names:?}");
+}
