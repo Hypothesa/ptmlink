@@ -16,6 +16,9 @@ keywords:
   - signalling-networks
   - bioinformatics
 license: "BSD-3-Clause"
+version: 0.1.0
+date-released: 2026-12-21
+# The Zenodo DOI of this version is added here once the Zenodo record exists (RELEASING.md, step 6).
 
 references:
   - type: article
