@@ -1,0 +1,84 @@
+//! Column names and Arrow schemas of `links.parquet` and `edges.parquet`.
+
+use arrow_schema::{DataType, Field, Schema};
+use std::sync::Arc;
+
+/// Columns of `links.parquet` and `links.csv`, in file order (`schema/links.schema.json`).
+pub const LINKS_COLUMNS: [&str; 10] = [
+    "site_id",
+    "enzyme_id",
+    "enzyme_gene",
+    "matrix",
+    "kin_type",
+    "log2_score",
+    "percentile",
+    "rank_percentile",
+    "rank_score",
+    "input_row",
+];
+
+/// Columns of `edges.parquet`, in file order: ptmweave network format v1 (`EDGE_COLUMNS` in ptmweave
+/// `src/ptmweave/network.py`, read 2026-12-21).
+pub const EDGE_COLUMNS: [&str; 10] = [
+    "source_id",
+    "target_id",
+    "edge_type",
+    "sign",
+    "score",
+    "evidence_class",
+    "source_db",
+    "db_version",
+    "reference",
+    "licence",
+];
+
+pub(crate) fn links_schema() -> Arc<Schema> {
+    let f = |n: &str, t: DataType, nullable: bool| Field::new(n, t, nullable);
+    Arc::new(Schema::new(vec![
+        f("site_id", DataType::Utf8, true),
+        f("enzyme_id", DataType::Utf8, true),
+        f("enzyme_gene", DataType::Utf8, true),
+        f("matrix", DataType::Utf8, false),
+        f("kin_type", DataType::Utf8, false),
+        f("log2_score", DataType::Float64, true),
+        f("percentile", DataType::Float64, true),
+        f("rank_percentile", DataType::UInt32, true),
+        f("rank_score", DataType::UInt32, true),
+        f("input_row", DataType::UInt32, false),
+    ]))
+}
+
+/// ptmweave writes `sign` as int8, `score` as float64 and the rest as strings, with nulls only in `score`,
+/// `db_version` and `reference`.
+pub(crate) fn edges_schema() -> Arc<Schema> {
+    let f = |n: &str, t: DataType, nullable: bool| Field::new(n, t, nullable);
+    Arc::new(Schema::new(vec![
+        f("source_id", DataType::Utf8, false),
+        f("target_id", DataType::Utf8, false),
+        f("edge_type", DataType::Utf8, false),
+        f("sign", DataType::Int8, false),
+        f("score", DataType::Float64, true),
+        f("evidence_class", DataType::Utf8, false),
+        f("source_db", DataType::Utf8, false),
+        f("db_version", DataType::Utf8, true),
+        f("reference", DataType::Utf8, true),
+        f("licence", DataType::Utf8, false),
+    ]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn schemas_match_the_column_lists() {
+        let names = |s: Arc<Schema>| {
+            s.fields()
+                .iter()
+                .map(|f| f.name().clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names(links_schema()), LINKS_COLUMNS);
+        assert_eq!(names(edges_schema()), EDGE_COLUMNS);
+    }
+}

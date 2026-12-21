@@ -93,7 +93,7 @@ rebased onto `main`). The owner reviews, merges and tags; the agent never pushes
 
 ## Phase 4: outputs, manifest, progress
 
-- [ ] **4.1 Bundle writer**: `links.parquet`/`.csv`, `edges.parquet` (ptmweave format v1 edge columns), `sites.csv`,
+- [x] **4.1 Bundle writer**: `links.parquet`/`.csv`, `edges.parquet` (ptmweave format v1 edge columns), `sites.csv`,
   `manifest.json` (spec 6). JSON schemas in `schema/` (and a packaged copy, checked identical by
   `check_release.py`). Schema tests.
 - [ ] **4.2 `check`**: validate a bundle (schema, sha256s, counts consistent).

@@ -1,0 +1,249 @@
+//! `manifest.json` (format `ptmlink-links/1`, `schema/manifest.schema.json`).
+//!
+//! Keys, as written (all objects have sorted keys, so the file is the same bytes for the same inputs):
+//!
+//! * `format`, `ptmlink` (`version`, `git_commit`: null outside a git build), `created` (UTC), `timings_recorded`,
+//!   `timings` (seconds per stage);
+//! * `inputs`: `sites` (file, sha256, rows, shape, whether phospho was assumed), `sequences` (file, sha256, records
+//!   read and kept, skipped by reason, non-standard count) or null, `library` (package, source, version, URL, sdist
+//!   sha256, path, retrieval date, licence, the key of the compact cache, and the warnings of the cache build);
+//! * `options`: the scoring options as run, and `scoring_mode` in words
+//!   ([`ScoringMode::description`](crate::percentile::ScoringMode::description));
+//! * `counts`: `sites` (read, used, unused with reasons, scored by family, encode failures, scored sites with no
+//!   link), `links` (evaluated, kept, dropped by reason, written, kept with no percentile), `edges` (written, not
+//!   written by reason), `matrices` (per family: total, canonical, non-canonical, scored);
+//! * `outputs`: file, rows, bytes and sha256 of every file written (what `ptmlink check` verifies);
+//! * `licences`: the Kinase Library licence (CC BY-NC-SA 3.0) and the licences of other inputs passed in, in the
+//!   shape of ptmweave's `licences` block (`licences`, `non_commercial`, `no_redistribution`, `notes`);
+//! * `citations`: the two Kinase Library papers ([`CITATIONS`]).
+//!
+//! Sum identities (checked by the writer and by `ptmlink check`): `sites.read = used + unused`,
+//! `used = scored_serthr + scored_tyr + encode_failed`, `links.evaluated = kept + dropped.total`,
+//! `links.kept = links.written`, `edges.written + sum(edges.not_written) = links.written`.
+
+use super::writer::{BundleSpec, Counters};
+use super::{GIT_COMMIT, KL_LICENCE, MANIFEST_FORMAT};
+use crate::data::Kind;
+use crate::links::ScoreStats;
+use crate::percentile::ScoringMode;
+use crate::sites::Shape;
+use serde_json::{Map, Value, json};
+
+/// A paper to cite, as in `CITATION.cff` (spec section 3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Citation {
+    /// Authors, as `Family, Given, et al.`.
+    pub authors: &'static str,
+    /// Title.
+    pub title: &'static str,
+    /// Journal.
+    pub journal: &'static str,
+    /// Year.
+    pub year: u32,
+    /// Volume.
+    pub volume: u32,
+    /// First and last page.
+    pub pages: &'static str,
+    /// DOI.
+    pub doi: &'static str,
+}
+
+/// The two papers behind the Kinase Library matrices. Titles, volumes and pages as in `CITATION.cff`; the DOIs are those
+/// of spec section 3.
+pub const CITATIONS: [Citation; 2] = [
+    Citation {
+        authors: "Johnson, Jared L., et al.",
+        title: "An atlas of substrate specificities for the human serine/threonine kinome",
+        journal: "Nature",
+        year: 2023,
+        volume: 613,
+        pages: "759-766",
+        doi: "10.1038/s41586-022-05575-3",
+    },
+    Citation {
+        authors: "Yaron-Barir, Tomer M., et al.",
+        title: "The intrinsic substrate specificity of the human tyrosine kinome",
+        journal: "Nature",
+        year: 2024,
+        volume: 629,
+        pages: "1174-1181",
+        doi: "10.1038/s41586-024-07407-y",
+    },
+];
+
+/// `reference` of every edge: the DOIs in ptmweave's `doi:...;doi:...` form.
+pub(crate) fn edge_reference() -> String {
+    CITATIONS
+        .iter()
+        .map(|c| format!("doi:{}", c.doi))
+        .collect::<Vec<_>>()
+        .join(";")
+}
+
+fn reasons(items: &[(String, usize)]) -> Value {
+    let mut m = Map::new();
+    for (k, n) in items {
+        if *n > 0 {
+            m.insert(k.clone(), json!(n));
+        }
+    }
+    Value::Object(m)
+}
+
+fn shape_name(s: Shape) -> &'static str {
+    match s {
+        Shape::Columns => "columns",
+        Shape::SiteId => "site_id",
+        Shape::Window => "window",
+        Shape::Entities => "entities",
+    }
+}
+
+fn kind_value(k: Option<Kind>) -> Value {
+    k.map_or(Value::Null, |k| json!(k.dir_name()))
+}
+
+/// Build the manifest. `outputs` are `(file, rows, bytes, sha256)`.
+pub(crate) fn build(
+    spec: &BundleSpec<'_>,
+    stats: &ScoreStats,
+    counters: &Counters,
+    timings: &[(String, f64)],
+    outputs: &[(String, u64, u64, String)],
+) -> Value {
+    let report = &spec.sites.report;
+    let o = &spec.options;
+    let mut matrices = Map::new();
+    for kind in [Kind::SerThr, Kind::Tyrosine] {
+        if let Some(kc) = spec.cache.kind(kind) {
+            let total = kc.kinases().len();
+            let canonical = kc.kinases().iter().filter(|k| k.is_canonical()).count();
+            matrices.insert(
+                kind.dir_name().into(),
+                json!({
+                    "total": total,
+                    "canonical": canonical,
+                    "non_canonical": total - canonical,
+                    "scored": if o.include_noncanonical { total } else { canonical },
+                }),
+            );
+        }
+    }
+    let timings: Map<String, Value> = if spec.deterministic {
+        Map::new()
+    } else {
+        timings.iter().map(|(k, v)| (k.clone(), json!(v))).collect()
+    };
+    let dropped_total =
+        stats.dropped_min_percentile + stats.dropped_no_percentile + stats.dropped_top_k;
+    let warnings: Vec<Value> = spec
+        .cache
+        .warnings()
+        .iter()
+        .map(|w| json!({"kind": kind_value(w.kind), "subject": w.subject, "reason": w.reason}))
+        .collect();
+    let lib = &spec.library;
+    let mut licences = vec![KL_LICENCE.to_string()];
+    for l in &spec.input_licences {
+        if !licences.contains(&l.licence) {
+            licences.push(l.licence.clone());
+        }
+    }
+    let seq = spec.sequences.as_ref().map_or(Value::Null, |s| {
+        json!({
+            "file": s.file.path,
+            "sha256": s.file.sha256,
+            "records_read": s.records_read,
+            "records_kept": s.records_kept,
+            "skipped": reasons(&s.skipped),
+            "nonstandard": s.nonstandard,
+        })
+    });
+    json!({
+        "format": MANIFEST_FORMAT,
+        "ptmlink": {"version": crate::VERSION, "git_commit": GIT_COMMIT},
+        "created": spec.created,
+        "timings_recorded": !spec.deterministic,
+        "timings": timings,
+        "inputs": {
+            "sites": {
+                "file": spec.sites_file,
+                "sha256": spec.sites.source_sha256,
+                "rows": report.input_rows,
+                "shape": shape_name(report.shape),
+                "ptm_assumed": report.ptm_assumed,
+            },
+            "sequences": seq,
+            "library": {
+                "package": lib.package,
+                "source": lib.source,
+                "version": lib.version,
+                "url": lib.url,
+                "sdist_sha256": lib.sdist_sha256,
+                "path": lib.path,
+                "retrieved": lib.retrieved,
+                "licence": KL_LICENCE,
+                "cache_key": crate::data::cache::hex(spec.cache.source_sha256()),
+                "warnings": warnings,
+            },
+        },
+        "options": {
+            "parity": o.parity,
+            "score_decimals": o.score_decimals,
+            "percentile_decimals": o.percentile_decimals,
+            "min_percentile": o.min_percentile,
+            "top_k": o.top_k,
+            "include_noncanonical": o.include_noncanonical,
+            "scoring_mode": ScoringMode::from_options(o).description(),
+        },
+        "counts": {
+            "sites": {
+                "read": report.input_rows,
+                "used": report.used,
+                "unused": report.unused_total(),
+                "unused_by_reason": reasons(&report.unused),
+                "scored_serthr": stats.sites_scored_serthr,
+                "scored_tyr": stats.sites_scored_tyr,
+                "encode_failed": stats.sites_encode_failed,
+                "zero_links": stats.sites_zero_links,
+            },
+            "links": {
+                "evaluated": stats.links_evaluated,
+                "kept": stats.links_kept,
+                "dropped": {
+                    "min_percentile": stats.dropped_min_percentile,
+                    "no_percentile": stats.dropped_no_percentile,
+                    "top_k": stats.dropped_top_k,
+                    "total": dropped_total,
+                },
+                "written": counters.links,
+                "missing_percentile": counters.missing_percentile,
+            },
+            "edges": {
+                "written": counters.edges,
+                "not_written": reasons(&[
+                    ("no_enzyme_id".to_string(), counters.edges_no_enzyme as usize),
+                    ("no_site_id".to_string(), counters.edges_no_site as usize),
+                ]),
+            },
+            "matrices": matrices,
+        },
+        "outputs": outputs.iter().map(|(f, r, b, s)| json!({"file": f, "rows": r, "bytes": b, "sha256": s})).collect::<Vec<_>>(),
+        "licences": {
+            "licences": licences,
+            "non_commercial": true,
+            "no_redistribution": false,
+            "notes": [
+                "links.parquet, links.csv, edges.parquet and sites.csv hold scores derived from the Kinase Library (CC BY-NC-SA 3.0: attribution, non-commercial use, share alike). Cite both papers in `citations`.",
+                "ptmlink's own code is BSD-3-Clause; the outputs are not covered by that licence.",
+            ],
+            "inputs": spec.input_licences.iter()
+                .map(|l| json!({"name": l.name, "licence": l.licence, "note": l.note}))
+                .collect::<Vec<_>>(),
+        },
+        "citations": CITATIONS.iter().map(|c| json!({
+            "authors": c.authors, "title": c.title, "journal": c.journal, "year": c.year,
+            "volume": c.volume, "pages": c.pages, "doi": c.doi,
+        })).collect::<Vec<_>>(),
+    })
+}

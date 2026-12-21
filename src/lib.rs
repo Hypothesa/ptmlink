@@ -13,6 +13,8 @@ pub mod data;
 #[cfg(feature = "fetch")]
 pub mod fetch;
 pub mod ids;
+#[cfg(feature = "parquet")]
+pub mod io;
 pub mod links;
 pub mod percentile;
 pub mod score;

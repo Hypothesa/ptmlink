@@ -23,13 +23,21 @@ cli = ["fetch"]
 # Download the Kinase Library sdist from PyPI (blocking HTTPS client, rustls). The only code that uses the network is
 # `src/fetch.rs`. Off in a bare library build (`default-features = false`); the CLI and the Python bindings enable it.
 fetch = ["dep:ureq", "dep:rustls", "dep:flate2", "dep:tar", "dep:serde_json"]
-# Read and write .parquet files.
-parquet = ["dep:parquet", "dep:arrow-array", "dep:arrow-schema"]
+# Read and write .parquet files, and the result bundle writer `ptmlink::io` (links, edges).
+parquet = ["dep:parquet", "dep:arrow-array", "dep:arrow-schema", "dep:serde_json"]
 
 [[bin]]
 name = "ptmlink"
 path = "src/bin/ptmlink/main.rs"
 required-features = ["cli"]
+
+[[example]]
+name = "write_fixture_bundle"
+required-features = ["parquet"]
+
+[[test]]
+name = "bundle"
+required-features = ["parquet"]
 
 [[bench]]
 name = "score"
@@ -54,6 +62,7 @@ rayon = "1.12.0"
 tempfile = "3.27.0"
 proptest = "1.11"
 criterion = "0.5.1"
+jsonschema = { version = "0.67.0", default-features = false }
 
 [profile.release]
 codegen-units = 1

@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://bibymaths.github.io/ptmlink/schema/links.schema.json",
+  "title": "ptmlink links table (ptmlink-links/1): one row of links.parquet",
+  "description": "One row of links.parquet (and links.csv), as a JSON object: one site x enzyme pair kept by the run. `required` lists the columns in file order. Each property carries `x-arrow-type`, the Arrow type of the parquet column, which the tests compare with the written file. A value that does not exist is null (an enzyme without a UniProt accession, a score or percentile that could not be computed, a rank that could not be taken), never zero. The values come from the Kinase Library (CC BY-NC-SA 3.0): see the manifest for the licence.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["site_id", "enzyme_id", "enzyme_gene", "matrix", "kin_type", "log2_score", "percentile",
+               "rank_percentile", "rank_score", "input_row"],
+  "properties": {
+    "site_id": {
+      "type": ["string", "null"], "x-arrow-type": "Utf8",
+      "pattern": "^[A-Z0-9]+-[A-Z]-[1-9][0-9]*-[a-z]+$",
+      "description": "ptmweave site id UNIPROT-RESIDUE-POSITION-PTM; null for an input row that has no site id (window only)"
+    },
+    "enzyme_id": {
+      "type": ["string", "null"], "x-arrow-type": "Utf8",
+      "description": "UniProt accession of the kinase; null when the kinome table has none"
+    },
+    "enzyme_gene": { "type": ["string", "null"], "x-arrow-type": "Utf8", "description": "gene symbol; null when unknown" },
+    "matrix": { "type": "string", "x-arrow-type": "Utf8", "description": "matrix name of the kinase" },
+    "kin_type": { "enum": ["ser_thr", "tyrosine"], "x-arrow-type": "Utf8" },
+    "log2_score": { "type": ["number", "null"], "x-arrow-type": "Float64", "description": "log2 score; rounded in parity mode (see the manifest)" },
+    "percentile": { "type": ["number", "null"], "minimum": 0, "maximum": 100, "x-arrow-type": "Float64", "description": "percentile against the scored reference phosphoproteome of the kinase's type; null when it could not be computed" },
+    "rank_percentile": { "type": ["integer", "null"], "minimum": 1, "x-arrow-type": "UInt32", "description": "rank by percentile among the kinases scored for the site (1 is best); null when not taken" },
+    "rank_score": { "type": ["integer", "null"], "minimum": 1, "x-arrow-type": "UInt32", "description": "rank by log2 score among the kinases scored for the site (1 is best); null when not taken" },
+    "input_row": { "type": "integer", "minimum": 1, "x-arrow-type": "UInt32", "description": "1-based data row of the input sites table; joins to sites.csv. Added by ptmlink to the columns of spec section 6 because a site given only by its window has no site_id" }
+  }
+}

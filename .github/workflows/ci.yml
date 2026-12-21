@@ -212,7 +212,7 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
       - run: python3 tools/check_release.py
       - run: >-
-          uvx --python ${{ matrix.python }} --with pytest --with pyarrow --with numpy --with pandas
+          uvx --python ${{ matrix.python }} --with pytest --with pyarrow --with numpy --with pandas --with jsonschema
           pytest -q tools/tests
 
   # The v0.1 gate (spec section 9): ptmlink against kinase-library==1.8.0, exact equality of the rounded scores,
