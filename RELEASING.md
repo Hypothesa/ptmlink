@@ -101,7 +101,7 @@ The release date is the owner's. This release uses 2026-12-21. If the tag is cut
 ## 4. Merge and tag (owner)
 
 ```sh
-gh pr view <PR> --json statusCheckRollup,mergeStateStatus      # every check green, including the parity job
+gh pr view <PR> --json statusCheckRollup,mergeStateStatus      # every check green, including the parity job (also re-run on the tag, section 5)
 gh pr merge <PR> --merge                                        # keeps the Conventional Commits
 git switch main && git pull --ff-only
 git tag -a vX.Y.Z -m "ptmlink X.Y.Z"                            # on the merge commit of main, annotated
@@ -121,8 +121,15 @@ gh release edit vX.Y.Z --draft=false                            # publish: relea
 ```
 
 `release.yml` and `publish.yml` run on the **published** release, not on the draft. Once published, `release.yml` runs the
-strict metadata check, the wheels, the GitHub assets and PyPI; `publish.yml` runs the tag check, the tests and the
-crates.io publish.
+strict metadata check, then `ci.yml` and `checks.yml` on the tag, then the wheels, the GitHub assets and PyPI;
+`publish.yml` runs the tag check, `ci.yml` and `checks.yml` on the tag, the tests and the crates.io publish.
+
+**The release gate is automatic.** Both workflows call `ci.yml` and `checks.yml` as reusable workflows (`workflow_call`) on
+the tag, so the whole suite, the parity gate against `kinase-library==1.8.0` included, runs again on the tagged commit.
+The wheel builds, PyPI, the GitHub assets and the crates.io publish all `need` those jobs: a red parity job, or any other
+red job, on the tag stops both publications. Nothing is checked from an earlier pull request run, because a merge or a
+squash can change the commit. The cost is that the suite runs once more per workflow (the tag push itself also starts
+`ci.yml` and `checks.yml`). If the gate fails, fix it on `main` and cut a new version; never move the tag.
 
 ## 6. One-time setup (owner, before the first release)
 
@@ -137,7 +144,7 @@ These are accounts and settings. Nothing in the repository does them.
 - **Zenodo.** Turn on the GitHub integration for `bibymaths/ptmlink` in Zenodo's GitHub settings. Zenodo archives each
   published release and reads `.zenodo.json`. After the first record exists, add its version DOI and the concept DOI to
   `CITATION.cff` (and the README badge) in a follow-up commit.
-- **GitHub Pages.** Settings → Pages → Source: GitHub Actions. `docs-deploy.yml` deploys the site on pushes to `main`
+- **GitHub Pages.** (Until this is done every `bibymaths.github.io/ptmlink` link in the README and docs is dead.) Settings → Pages → Source: GitHub Actions. `docs-deploy.yml` deploys the site on pushes to `main`
   and skips itself until Pages is enabled.
 
 ## 7. After the release (verification)

@@ -1,6 +1,8 @@
 # Release on a published GitHub release v<version>. Nothing here runs until the owner publishes a release.
 #   check:          the tag is v<version> of Cargo.toml, and tools/check_release.py --strict-release passes (one version
 #                   everywhere, a dated CHANGELOG heading, CITATION.cff, .zenodo.json).
+#   gate:           ci.yml and checks.yml run again as reusable workflows on the tag, the parity gate included; the wheels,
+#                   the GitHub assets and PyPI all wait for them.
 #   wheels:         the reusable wheels workflow (.github/workflows/wheels.yml): every wheel, the sdist, the smoke tests
 #                   and the distribution checks. Publishing waits for all of them.
 #   github-assets:  the wheels and the sdist are attached to the GitHub release.
@@ -43,9 +45,19 @@ jobs:
       - name: Release metadata agrees (strict)
         run: python3 tools/check_release.py --strict-release
 
+  ci:
+    name: ci on the tag
+    needs: check
+    uses: ./.github/workflows/ci.yml
+
+  checks:
+    name: checks on the tag
+    needs: check
+    uses: ./.github/workflows/checks.yml
+
   wheels:
     name: wheels
-    needs: check
+    needs: [check, ci, checks]
     uses: ./.github/workflows/wheels.yml
 
   github-assets:
