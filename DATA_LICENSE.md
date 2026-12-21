@@ -23,7 +23,18 @@ Consequences:
 
 ## Networks, expression and curated pairs (v0.2)
 
-You supply them (for example from ptmweave, which records each source's licence). ptmlink copies a ptmweave
-manifest's licence block into its own manifest and adds nothing to it.
+You supply them. ptmlink copies a ptmweave manifest's licence block into its own manifest and adds nothing to it.
+
+- **OmniPath** interactions, through ptmweave: each resource keeps its own licence, as ptmweave records it.
+- **STRING v12**: CC BY 4.0. STRING asks to be credited and for changes to be indicated (string-db.org/cgi/access,
+  read 2026-12-21); ptmlink's manifest states the changes it makes (score threshold, mapping to UniProt, use as
+  random-walk features).
+
+## The published calibration (v0.2)
+
+The fitted `calibration.json` is derived from Kinase Library scores and curated pairs, so it is **not** BSD: it is
+released under CC BY-NC-SA 3.0 (or stricter if an input requires it), as a separate asset on each GitHub release and
+its own Zenodo record, with its own licence and attribution files. It is never inside the code, the crate or the
+wheels. `ptmlink fetch calibration` downloads it; you can also fit your own with `ptmlink calibrate`.
 
 This is not legal advice.

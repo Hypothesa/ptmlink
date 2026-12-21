@@ -28,7 +28,11 @@ Build ptmlink v0.1.0 and v0.2.0 end to end, in this session, at release quality.
 5. Monitor yourself: after each phase, post a short status (done, evidence, next, risks) as a PR comment once the
    PR exists, and keep `docs/superpowers/plans/…` ticked. If CI fails on the pushed branch, read the logs and fix it
    before moving on.
-6. Stop and ask me only for the decisions marked **open** in the spec, for a real dataset for the benchmark (plan
-   10.2), or if a hard rule in `CLAUDE.md` would otherwise be broken. Never push to `main`, tag, publish or deploy.
+6. Decided, do not ask again: network context uses **both** OmniPath (via ptmweave) and STRING v12 as separate
+   features; the fitted calibration is **published separately** under CC BY-NC-SA 3.0 as a GitHub release asset and
+   its own Zenodo record, never inside the BSD crate, wheels or repository (spec 5.4). Stop and ask me only for the
+   remaining **open** decision (which curated-pair resources go into the published calibration, from
+   `benchmarks/reports/CURATED_SOURCES.md`), for a real dataset for the benchmark (plan 10.2), or if a hard rule in
+   `CLAUDE.md` would otherwise be broken. Never push to `main`, tag, publish or deploy.
 7. Finish with a final report: what shipped in each PR, the parity and benchmark results with their numbers, speed,
    what was not run, open questions, and the commands for me to merge, tag `v0.1.0` and `v0.2.0`, and publish.

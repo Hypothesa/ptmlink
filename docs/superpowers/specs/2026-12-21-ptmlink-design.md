@@ -48,8 +48,9 @@ score, evidence_class, source_db, db_version, reference, licence`; ptmweave `src
 
 ### v0.2.0: context, calibration, benchmark
 
-5. Network context: random walk with restart from each kinase on a user-supplied protein–protein network (for example
-   ptmweave's `protein-protein` edges from OmniPath, or STRING v12).
+5. Network context from **two networks, both used**: OmniPath interactions (ptmweave's `protein-protein` edges) and
+   STRING v12. Random walk with restart from each kinase on each network gives two context features per link
+   (section 5.2).
 6. Expression gate: optional table of proteins detected or expressed in the sample.
 7. Calibration: one logistic model on motif and context features, fitted on curated kinase–substrate pairs with whole
    kinases held out, giving a probability per link.
@@ -60,8 +61,10 @@ score, evidence_class, source_db, db_version, reference, licence`; ptmweave `src
 
 - Re-implementing NetPhorest models or NetworKIN's STRING v9 best paths. (pynetworkin output may be read for the
   benchmark only.)
-- Downloading networks, UniProt or OmniPath: ptmweave's connectors do that. ptmlink's only network access is
-  `ptmlink fetch kinase-library` (section 4), and it can be skipped by pointing at an installed package.
+- Downloading networks, UniProt or OmniPath: ptmweave's connectors do that, and STRING files are downloaded by the
+  user from the STRING download page (a ptmweave STRING connector is a proposal in docs/INTEGRATION.md). ptmlink's
+  only network access is `ptmlink fetch kinase-library` and `ptmlink fetch calibration` (sections 4 and 5.4), both
+  skippable by pointing at local files.
 - Kinase activity inference, ODE modelling, time series: other repositories.
 - Non-kinase enzymes in v0.x. The data model names them `enzyme` so that other matrix sets can be added later.
 
@@ -81,7 +84,8 @@ score, evidence_class, source_db, db_version, reference, licence`; ptmweave `src
     manifest's licence summary, as ptmweave does;
   - this is not legal advice; the owner decides anything unclear.
 - Networks and curated pairs keep their own source terms; ptmlink copies the licence block of a ptmweave manifest when
-  one is given.
+  one is given. **STRING: CC BY 4.0**, with the request to credit STRING and indicate changes (string-db.org/cgi/access,
+  read 2026-12-21). OmniPath: per resource, as recorded by ptmweave.
 
 ## 4. Kinase Library data
 
@@ -147,7 +151,20 @@ of percentiles.
 
 ### 5.2 Network context (v0.2)
 
-- Input: an undirected weighted protein–protein network (edge list with UniProt accessions and a weight in (0, 1]).
+Both networks are used, side by side; neither replaces the other. OmniPath is curated and literature-based (smaller,
+directed, signed where known); STRING combines many evidence channels, including text mining and co-expression
+(larger, undirected, scored). Their biases differ, which is the reason to keep both.
+
+- Inputs:
+  - **OmniPath**: a ptmweave network directory; its `protein-protein` edges (UniProt ids already), treated as
+    undirected, weight 1 unless ptmweave gives a score.
+  - **STRING v12**: the human protein links file and the aliases file as downloaded from STRING (read the exact file
+    names and columns from the STRING download page and the files; do not assume them). Edges filtered by
+    `combined_score` ≥ a threshold (a parameter, default chosen on training folds), weight = combined_score / 1000.
+    STRING protein ids are mapped to UniProt accessions through the aliases file; unmapped or ambiguous ids are counted
+    by reason, never guessed. The STRING version and file sha256s are recorded.
+- Per network, an undirected weighted protein–protein network (edge list with UniProt accessions and a weight in
+  (0, 1]).
 - For each kinase k present in the network: random walk with restart (personalised PageRank) with restart probability
   `r` from k, by power iteration on the column-normalised sparse matrix until the L1 change is below `tol`; the
   stationary probability at substrate protein s is the raw context `c(k, s)`.
@@ -155,7 +172,10 @@ of percentiles.
   favours hubs. Which enters the model is chosen on training folds (5.4) and recorded.
 - `r`, `tol` and the maximum number of iterations are parameters with defaults chosen on the training folds of the
   benchmark, never by hand on test data; the chosen values and the fold they came from are recorded.
-- A kinase or substrate missing from the network gets no context value (null), never zero, and is counted.
+- A kinase or substrate missing from a network gets no context value for that network (null), never zero, and is
+  counted per network.
+- Output columns: `context_omnipath, context_omnipath_dc, context_string, context_string_dc` (`_dc` =
+  degree-corrected). Either network may be omitted at run time; its columns are then null and the manifest says so.
 
 ### 5.3 Expression gate (v0.2)
 
@@ -168,13 +188,26 @@ of percentiles.
   curated`, OmniPath resources that allow commercial use by default). Negatives: for each positive site, the scored
   kinases of the same type that are not curated for that site (the usual closed-world assumption; stated in the docs as
   a limitation).
-- Features: logit of the motif percentile, motif log2 score, context (5.2), gate flag, missing-context indicator.
+- Features: logit of the motif percentile, motif log2 score, context from OmniPath and from STRING (5.2, raw or
+  degree-corrected as chosen on folds), a missing-context indicator per network, gate flag.
 - Model: L2-regularised logistic regression (Newton / IRLS, exact gradients), fitted with **whole kinases held out**
   (grouped k-fold by kinase; a second split grouped by substrate protein is reported too). Optional isotonic step on
   out-of-fold predictions, chosen by the folds.
 - Output: probability per link, and the fitted model as `calibration.json` (coefficients, features, folds, metrics,
-  sha256 of every input). Whether a fitted calibration is published with releases is the **owner's decision**: it is
-  derived from non-commercial inputs. Until decided, users fit it locally with `ptmlink calibrate`.
+  network and matrix versions, sha256 of every input).
+- **Publication (owner decision 2026-12-21): published, separately from the code.** The fitted `calibration.json` is
+  derived from CC BY-NC-SA 3.0 material (Kinase Library scores) and from the curated pairs' own licences, so:
+  - it is released under **CC BY-NC-SA 3.0** (or stricter if an input requires it), with attribution to the Kinase
+    Library papers, STRING ("changes: thresholded, mapped to UniProt, used as RWR features") and every curated-pair
+    resource used;
+  - it is **never** inside the crate, the wheels or the git repository, all of which stay BSD-3-Clause and free of
+    non-commercial data; it is a separate asset on each GitHub release and its own Zenodo record (own DOI);
+  - its curated-pair training set uses only resources whose terms allow redistribution of derived models; any resource
+    that does not is listed and left out, and the release notes say which;
+  - `ptmlink fetch calibration [--version]` downloads it with a pinned sha256; `ptmlink score --calibration <file>`
+    refuses a calibration whose recorded matrix version, network versions or feature set do not match the run, and
+    says which;
+  - users can always fit their own with `ptmlink calibrate`.
 
 ### 5.5 Benchmark (v0.2)
 
@@ -267,5 +300,6 @@ release notes per version):
 | 2026-12-21 | Name `ptmlink`; Rust core, CLI, Python bindings (owner). |
 | 2026-12-21 | Kinase Library is the motif model; NetPhorest models not ported (owner). |
 | 2026-12-21 | No Kinase Library data in the repository or packages; fetched by the user (licence). |
-| open | Publishing a fitted calibration file with releases (owner). |
-| open | Default context network for docs examples: OmniPath interactions via ptmweave vs STRING v12 (owner). |
+| 2026-12-21 | Context from both OmniPath (via ptmweave) and STRING v12, as separate features (owner). |
+| 2026-12-21 | Fitted calibration published as a separate CC BY-NC-SA 3.0 asset (GitHub release + Zenodo), never inside the BSD code or packages (owner). |
+| open | Which curated-pair resources go into the published calibration, after checking each one's terms (owner, from the list the benchmark phase prepares). |
