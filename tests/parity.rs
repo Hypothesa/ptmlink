@@ -313,7 +313,7 @@ fn parity_with_kinase_library_1_8_0() {
     let mut by_design_odd_length = 0usize;
     let mut rejected_both = 0usize;
     // informational: ptmlink's score against the package's stored reference file, by family and priming
-    let mut stored_cells: HashMap<String, (usize, usize)> = HashMap::new();
+    let mut stored_cells: HashMap<String, (usize, usize, usize, usize)> = HashMap::new();
     let mut comparisons = 0usize;
     let mut compared_windows = 0usize;
     let mut matrices_seen: HashMap<&str, usize> = HashMap::new();
@@ -433,6 +433,9 @@ fn parity_with_kinase_library_1_8_0() {
                 });
                 continue;
             }
+            let s_row = ours.scores.row(i).unwrap();
+            let p_row = ours.pct.row(i).unwrap();
+            let units = exact_dot_units(kc, enc);
             if let Some(st) = stored.as_ref().and_then(|m| m.get(&w.id)) {
                 let e = stored_cells
                     .entry(format!(
@@ -443,13 +446,15 @@ fn parity_with_kinase_library_1_8_0() {
                 for (k, &v) in st {
                     if let Some(&c) = col_of.get(k) {
                         e.0 += 1;
-                        e.1 += usize::from(ours.scores.row(i).unwrap()[c] == v);
+                        let same = ours.scores.row(i).unwrap()[c] == v;
+                        e.1 += usize::from(same);
+                        if !same {
+                            e.2 += 1;
+                            e.3 += usize::from(units[c].rem_euclid(10) == 5);
+                        }
                     }
                 }
             }
-            let s_row = ours.scores.row(i).unwrap();
-            let p_row = ours.pct.row(i).unwrap();
-            let units = exact_dot_units(kc, enc);
 
             // The package's own scores and percentiles of this window, in matrix order, to feed the later stages.
             let theirs_s: Vec<f64> = by_col.iter().map(|r| r.unwrap().score).collect();
@@ -661,17 +666,21 @@ fn parity_with_kinase_library_1_8_0() {
     if stored.is_some() {
         let mut keys: Vec<_> = stored_cells.iter().collect();
         keys.sort();
-        let (mut n, mut eq) = (0usize, 0usize);
-        for &(key, &(cells, equal)) in &keys {
+        let (mut n, mut eq, mut df, mut dft) = (0usize, 0usize, 0usize, 0usize);
+        for &(key, &(cells, equal, differing, differing_tie)) in &keys {
             println!(
-                "STORED REFERENCE AGREEMENT (informational, not asserted) {key}: cells={cells} equal={equal} ({:.2} %)",
+                "STORED REFERENCE AGREEMENT (informational, not asserted) {key}: cells={cells} equal={equal} ({:.2} %) \
+                 differing={differing} of which half-way cells={differing_tie}",
                 100.0 * equal as f64 / cells.max(1) as f64
             );
             n += cells;
             eq += equal;
+            df += differing;
+            dft += differing_tie;
         }
         println!(
-            "STORED REFERENCE AGREEMENT (informational, not asserted) total: cells={n} equal={eq} ({:.2} %)",
+            "STORED REFERENCE AGREEMENT (informational, not asserted) total: cells={n} equal={eq} ({:.2} %) \
+             differing={df} of which half-way cells={dft}",
             100.0 * eq as f64 / n.max(1) as f64
         );
     } else {
