@@ -143,6 +143,32 @@ pub fn check_out_dir(out: &Path, overwrite: bool) -> Result<(), PipelineError> {
     }
 }
 
+/// Refuse an input (sites, sequences or the library folder) that lies inside the output folder. Paths are compared
+/// after resolving `..` and symlinks, so `out/sub/../sites.csv` is caught. Without this, `--overwrite` could replace
+/// the user's own `sites.csv` with ptmlink's, and the manifest would describe a file that no longer exists.
+pub fn check_inputs_outside_out(out: &Path, inputs: &[(&str, &Path)]) -> Result<(), PipelineError> {
+    let Ok(out_c) = std::fs::canonicalize(out) else {
+        // The folder does not exist yet, so nothing can be inside it.
+        return Ok(());
+    };
+    for (what, path) in inputs {
+        if let Ok(p) = std::fs::canonicalize(path) {
+            if p.starts_with(&out_c) {
+                return Err(PipelineError::new(
+                    ErrorKind::Bundle,
+                    format!(
+                        "the {what} {} is inside the output folder {}",
+                        path.display(),
+                        out.display()
+                    ),
+                )
+                .hint("write the bundle to a folder that holds none of the inputs; --overwrite replaces the bundle files of that folder (links.parquet, links.csv, edges.parquet, sites.csv, manifest.json)"));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// True when the first non-blank byte is `>` (a FASTA file).
 pub fn looks_like_fasta(head: &[u8]) -> bool {
     head.iter()
@@ -309,6 +335,12 @@ pub fn run_score(
     check_out_dir(&req.out, req.overwrite)?;
     let cache = cache_dir(req.cache.as_deref())?;
     let databases = resolve_library(req.library.as_deref(), &cache, &req.library_version)?;
+    let mut inputs: Vec<(&str, &Path)> =
+        vec![("sites file", &req.sites), ("library folder", &databases)];
+    if let Some(p) = &req.sequences {
+        inputs.push(("sequences file", p));
+    }
+    check_inputs_outside_out(&req.out, &inputs)?;
     let mut warnings = Vec::new();
 
     let t0 = Instant::now();

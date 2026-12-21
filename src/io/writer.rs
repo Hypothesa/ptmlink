@@ -49,6 +49,13 @@ pub enum BundleError {
         /// The folder.
         path: PathBuf,
     },
+    /// `overwrite` was asked for, but the folder's `manifest.json` is not a ptmlink manifest: the folder is not a
+    /// bundle, and nothing was removed.
+    #[error("{path} is not a ptmlink bundle manifest; refusing to overwrite in this folder")]
+    NotABundle {
+        /// The `manifest.json`.
+        path: PathBuf,
+    },
     /// The parquet or Arrow layer refused.
     #[error("{path}: {message}")]
     Parquet {
@@ -295,7 +302,9 @@ fn io_err(path: &Path) -> impl FnOnce(std::io::Error) -> BundleError + '_ {
 impl<'a> BundleWriter<'a> {
     /// Prepare `dir` (created when missing) and open `links.parquet`, `edges.parquet` and, with `spec.csv`,
     /// `links.csv`. Fails with [`BundleError::OutputNotEmpty`] when the folder holds anything and `spec.overwrite` is
-    /// off; with it on, the five bundle files are removed first and nothing else is touched.
+    /// off; with it on, exactly the five bundle files (`links.parquet`, `links.csv`, `edges.parquet`, `sites.csv`,
+    /// `manifest.json`) are removed first and nothing else is touched; a `manifest.json` that is not a ptmlink manifest
+    /// ([`BundleError::NotABundle`]) stops the run before anything is removed.
     pub fn create(dir: &Path, spec: BundleSpec<'a>) -> Result<Self, BundleError> {
         std::fs::create_dir_all(dir).map_err(io_err(dir))?;
         let busy = std::fs::read_dir(dir)
@@ -306,6 +315,20 @@ impl<'a> BundleWriter<'a> {
             return Err(BundleError::OutputNotEmpty {
                 path: dir.to_path_buf(),
             });
+        }
+        // `overwrite` removes the five bundle files and nothing else. A `manifest.json` that is not ptmlink's means the
+        // folder is someone else's: refuse before removing anything.
+        let m = dir.join("manifest.json");
+        if m.is_file() {
+            let ours = std::fs::read_to_string(&m)
+                .ok()
+                .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+                .is_some_and(|v| {
+                    v.get("format").and_then(|f| f.as_str()) == Some(super::MANIFEST_FORMAT)
+                });
+            if !ours {
+                return Err(BundleError::NotABundle { path: m });
+            }
         }
         for f in FILES {
             let p = dir.join(f);

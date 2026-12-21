@@ -97,3 +97,110 @@ fn a_bad_option_is_an_input_error() {
     assert_eq!(e.kind, ErrorKind::Input);
     assert!(e.message.contains("top_k"));
 }
+
+// ---- --overwrite never deletes an input (phase 4+5 review I4) ----
+
+/// A request whose inputs are copies placed in the folder that `--out` names, with `--overwrite` on.
+fn request_with_inputs_in(out: &std::path::Path, d: &std::path::Path) -> ScoreRequest {
+    std::fs::create_dir_all(out).unwrap();
+    let mut req = request(&d.join("cache"), out);
+    req.overwrite = true;
+    req
+}
+
+#[test]
+fn overwrite_refuses_a_sites_file_inside_the_output_folder() {
+    let d = tempfile::tempdir().unwrap();
+    let out = d.path().join("out");
+    let mut req = request_with_inputs_in(&out, d.path());
+    // The user's sites file has the name of a bundle file.
+    std::fs::copy(fixture("sites/shape1.csv"), out.join("sites.csv")).unwrap();
+    req.sites = out.join("sites.csv");
+    let before = std::fs::read(out.join("sites.csv")).unwrap();
+    let e = run_score(&req, &ptmlink::progress::NoProgress).unwrap_err();
+    assert_eq!(e.kind, ErrorKind::Bundle);
+    assert!(
+        e.message.contains("inside the output folder"),
+        "{}",
+        e.message
+    );
+    assert_eq!(
+        std::fs::read(out.join("sites.csv")).unwrap(),
+        before,
+        "the input is untouched"
+    );
+}
+
+#[test]
+fn overwrite_refuses_sequences_and_a_library_inside_the_output_folder_and_through_dot_dot() {
+    let d = tempfile::tempdir().unwrap();
+    let out = d.path().join("out");
+    let mut req = request_with_inputs_in(&out, d.path());
+    std::fs::copy(fixture("seq/invented.fasta"), out.join("links.csv")).unwrap();
+    req.sequences = Some(out.join("links.csv"));
+    let e = run_score(&req, &ptmlink::progress::NoProgress).unwrap_err();
+    assert!(
+        e.message.contains("inside the output folder"),
+        "{}",
+        e.message
+    );
+    assert!(out.join("links.csv").exists());
+
+    // A path that reaches the same file with `..` is the same file.
+    let mut req = request_with_inputs_in(&out, d.path());
+    std::fs::create_dir_all(out.join("sub")).unwrap();
+    std::fs::copy(fixture("sites/shape1.csv"), out.join("manifest.json")).unwrap();
+    req.sites = out.join("sub/../manifest.json");
+    let e = run_score(&req, &ptmlink::progress::NoProgress).unwrap_err();
+    assert!(
+        e.message.contains("inside the output folder"),
+        "{}",
+        e.message
+    );
+    assert!(out.join("manifest.json").exists());
+
+    // The library folder inside the output folder.
+    let lib = out.join("lib");
+    std::fs::create_dir_all(&lib).unwrap();
+    let mut req = request_with_inputs_in(&out, d.path());
+    req.library = Some(lib);
+    let e = run_score(&req, &ptmlink::progress::NoProgress).unwrap_err();
+    assert!(
+        e.message.contains("inside the output folder"),
+        "{}",
+        e.message
+    );
+}
+
+#[test]
+fn overwrite_replaces_only_a_ptmlink_bundle() {
+    let d = tempfile::tempdir().unwrap();
+    let out = d.path().join("out");
+    run_score(
+        &request(&d.path().join("cache"), &out),
+        &ptmlink::progress::NoProgress,
+    )
+    .unwrap();
+    std::fs::write(out.join("notes.txt"), "mine").unwrap();
+    let mut req = request(&d.path().join("cache"), &out);
+    req.overwrite = true;
+    run_score(&req, &ptmlink::progress::NoProgress).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(out.join("notes.txt")).unwrap(),
+        "mine"
+    );
+
+    // A folder with someone else's manifest.json is not a ptmlink bundle: nothing is deleted.
+    let other = d.path().join("other");
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::write(other.join("manifest.json"), "{\"name\": \"not ptmlink\"}").unwrap();
+    let mut req = request(&d.path().join("cache"), &other);
+    req.overwrite = true;
+    let e = run_score(&req, &ptmlink::progress::NoProgress).unwrap_err();
+    assert_eq!(e.kind, ErrorKind::Bundle);
+    assert!(e.message.contains("not a ptmlink bundle"), "{}", e.message);
+    assert_eq!(
+        std::fs::read_to_string(other.join("manifest.json")).unwrap(),
+        "{\"name\": \"not ptmlink\"}"
+    );
+}

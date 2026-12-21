@@ -264,6 +264,31 @@ fn check_fails_on_a_manifest_count_and_names_the_code() {
         .stdout(predicate::str::contains("[counts.rows]"));
 }
 
+#[test]
+fn overwrite_with_the_sites_file_inside_out_fails_and_keeps_the_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("bundle");
+    fs::create_dir_all(&out).unwrap();
+    let sites = out.join("sites.csv");
+    fs::copy(fixture("sites/shape1.csv"), &sites).unwrap();
+    let before = read(&sites);
+    ptmlink()
+        .args(["score", "--sites"])
+        .arg(&sites)
+        .arg("--library")
+        .arg(fake_library())
+        .arg("--cache")
+        .arg(dir.path().join("cache"))
+        .arg("--out")
+        .arg(&out)
+        .arg("--overwrite")
+        .assert()
+        .failure()
+        .code(1)
+        .stderr(predicate::str::contains("inside the output folder"));
+    assert_eq!(read(&sites), before, "the user's file was not replaced");
+}
+
 // (7) progress: JSON lines on stderr, nothing that breaks stdout; --quiet prints nothing; no bars when not a tty.
 
 #[test]

@@ -165,7 +165,7 @@ pub struct ScoreArgs {
     /// Do not reproduce the batch route's rounding (default: reproduce it, the parity mode).
     #[arg(long)]
     pub no_parity: bool,
-    /// Replace the files of an earlier bundle in a non-empty output folder.
+    /// Replace the five files of an earlier bundle (links.parquet, links.csv, edges.parquet, sites.csv, manifest.json) in a non-empty output folder; nothing else is deleted, and no input may lie inside it.
     #[arg(long)]
     pub overwrite: bool,
     /// Re-hash every Kinase Library file instead of trusting the cache stamp (slower).
