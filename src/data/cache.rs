@@ -312,6 +312,77 @@ impl Cache {
         }
     }
 
+    /// An INVENTED library of a chosen size, for the speed benchmark (`benches/score.rs`) and the real-size timing
+    /// example. Not part of the API. It exists because the benchmark must measure scoring at the size of the real
+    /// library (311 Ser/Thr and 93 Tyr matrices) without any Kinase Library value: every number here comes from a
+    /// seeded xorshift generator. It is built in memory rather than written as files and read back, because the
+    /// scorer only sees a `Cache`; the reader and the cache build are timed separately, on the real library, by
+    /// `examples/speed_real.rs`. Reference scores are `n_ref` per kinase, sorted ascending.
+    #[doc(hidden)]
+    pub fn invented_for_benches(n_serthr: usize, n_tyr: usize, n_ref: usize, seed: u64) -> Cache {
+        let mut x = seed | 1;
+        let mut next = move || {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            (x >> 11) as f64 / (1u64 << 53) as f64
+        };
+        let mut make = |kind: Kind, positions: Vec<i32>, n: usize| {
+            let kinases: Vec<KinaseMeta> = (0..n)
+                .map(|i| KinaseMeta {
+                    matrix_name: format!("INV{i}"),
+                    kinase: format!("INV{i}"),
+                    gene_name: format!("INV{i}"),
+                    uniprot_id: format!("Q{i:05}"),
+                    family: "invented".into(),
+                    subtype: "invented".into(),
+                    uniprot_entry_name: format!("INV{i}_INVENTED"),
+                    pdb_id: None,
+                    kl_library: "invented".into(),
+                    dual_specificity: false,
+                    display_name: format!("INV{i}"),
+                })
+                .collect();
+            let matrix: Vec<f64> = (0..positions.len() * N_RES * n)
+                .map(|_| next() * 4.0 - 2.0)
+                .collect();
+            let favorability = if kind == Kind::SerThr {
+                (0..n).map(|_| (0.1 + next(), 0.1 + next())).collect()
+            } else {
+                Vec::new()
+            };
+            let reference: Vec<f64> = (0..n)
+                .flat_map(|_| {
+                    let mut r: Vec<f64> = (0..n_ref)
+                        .map(|_| (next() + next() + next() - 1.5) * 4.0)
+                        .collect();
+                    r.sort_by(f64::total_cmp);
+                    r
+                })
+                .collect();
+            KindCache {
+                kind,
+                positions,
+                kinases,
+                matrix,
+                favorability,
+                n_ref,
+                reference,
+            }
+        };
+        let st = make(Kind::SerThr, vec![-5, -4, -3, -2, -1, 1, 2, 3, 4], n_serthr);
+        let ty = make(
+            Kind::Tyrosine,
+            vec![-5, -4, -3, -2, -1, 1, 2, 3, 4, 5],
+            n_tyr,
+        );
+        Cache {
+            source_sha256: [0; 32],
+            kinds: vec![st, ty],
+            warnings: Vec::new(),
+        }
+    }
+
     /// The digest of the source files this cache was built from.
     pub fn source_sha256(&self) -> &[u8; 32] {
         &self.source_sha256

@@ -87,7 +87,7 @@ rebased onto `main`). The owner reviews, merges and tags; the agent never pushes
   is `#[ignore]` unless `PTMLINK_PARITY_DIR` is set. CI job `parity`: setup-python 3.13, pip install, fetch, make
   reference, `cargo test --release --test parity -- --include-ignored`. Pass criteria: spec 9. Settle every open
   point of spec 4 here and record the answer in `docs/method.md`.
-- [ ] **3.5 Speed**: criterion bench `benches/score.rs` (invented library of realistic size: 311 × 9 × 23 and
+- [x] **3.5 Speed**: criterion bench `benches/score.rs` (invented library of realistic size: 311 × 9 × 23 and
   93 × 10 × 23, 10^4–10^6 sites); record sites/s in `benchmarks/reports/SPEED.md` with machine details. Compare with
   `kinase-library` on the same windows in the parity job (time only, reported, not gated).
 
