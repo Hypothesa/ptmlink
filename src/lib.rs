@@ -9,6 +9,7 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+pub mod context;
 pub mod data;
 #[cfg(feature = "fetch")]
 pub mod fetch;

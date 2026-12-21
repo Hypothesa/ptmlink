@@ -134,7 +134,7 @@ rebased onto `main`). The owner reviews, merges and tags; the agent never pushes
 
 ## Phase 8: network context
 
-- [ ] **8.1** Network readers: ptmweave format v1 directory (`protein-protein` edges, OmniPath) and STRING v12
+- [x] **8.1** Network readers: ptmweave format v1 directory (`protein-protein` edges, OmniPath) and STRING v12
   native files (links + aliases; names and columns checked against the STRING download page and real headers, mapping
   to UniProt with unmapped/ambiguous ids counted); generic edge list. CSR sparse matrix, column normalisation,
   isolated nodes counted. Invented fixtures in both layouts.

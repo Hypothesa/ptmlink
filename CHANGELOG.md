@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `ptmlink::context`: network readers and the sparse graph for v0.2 network context (task 8.1). Readers for a ptmweave
+  network directory (`ptmweave-network/1`, the OmniPath network), the STRING v12 human links and aliases files (names
+  and columns checked against the real files on 2026-12-21; STRING ids mapped to UniProt through the `UniProt_AC`
+  aliases, with unmapped and ambiguous ids counted and never guessed; no default `combined_score` threshold until the
+  calibration phase chooses one) and a generic `a, b[, weight]` edge list. Symmetric CSR graph, column-normalised
+  matrix, isolated nodes counted, every row not used counted with its reason, input hashes and licence provenance
+  (STRING: CC BY 4.0, changes stated). Network files are never downloaded by ptmlink.
+- Cargo feature `gzip` (default on) for reading `.gz` network files; `fetch` enables it.
+
 ## [0.1.0] - 2026-12-21
 
 First release. ptmlink v0.1 links each PTM site to the kinases likely to modify it, from Kinase Library motif scores

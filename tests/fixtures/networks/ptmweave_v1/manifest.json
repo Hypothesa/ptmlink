@@ -1,0 +1,31 @@
+{
+  "counts": {
+    "edges": 12,
+    "nodes": 8
+  },
+  "created": "2026-12-21T00:00:00+00:00",
+  "format": "ptmweave-network/1",
+  "licences": {
+    "licences": [
+      "invented"
+    ],
+    "no_redistribution": false,
+    "non_commercial": false,
+    "notes": [
+      "invented fixture"
+    ]
+  },
+  "ptmweave_version": "invented",
+  "sources": {
+    "invented": {
+      "licence": "invented",
+      "licence_url": "https://example.invalid/invented",
+      "no_redistribution": false,
+      "non_commercial": false,
+      "status": "on",
+      "title": "Invented network",
+      "version": "invented-1"
+    }
+  },
+  "unmapped": []
+}

@@ -216,9 +216,9 @@ const WANTED: [&str; 8] = [
 ];
 
 /// A table as text cells; a row with the wrong number of cells is `None` (counted as `bad_row`).
-struct RawTable {
-    header: Vec<String>,
-    rows: Vec<Option<Vec<String>>>,
+pub(crate) struct RawTable {
+    pub(crate) header: Vec<String>,
+    pub(crate) rows: Vec<Option<Vec<String>>>,
 }
 
 fn io_err(path: &Path, source: std::io::Error) -> SitesError {
@@ -235,13 +235,17 @@ fn sha256_hex(bytes: &[u8]) -> String {
         .collect()
 }
 
-fn is_parquet(path: &Path) -> bool {
+pub(crate) fn is_parquet(path: &Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| e.eq_ignore_ascii_case("parquet"))
 }
 
-fn read_text(path: &Path, bytes: Vec<u8>, options: &SiteOptions) -> Result<RawTable, SitesError> {
+pub(crate) fn read_text(
+    path: &Path,
+    bytes: Vec<u8>,
+    options: &SiteOptions,
+) -> Result<RawTable, SitesError> {
     let text = String::from_utf8(bytes).map_err(|_| SitesError::NotText {
         path: path.to_path_buf(),
     })?;
@@ -333,6 +337,13 @@ fn parquet_cell(arr: &dyn arrow_array::Array, i: usize) -> Option<String> {
 
 #[cfg(feature = "parquet")]
 fn read_parquet(path: &Path) -> Result<RawTable, SitesError> {
+    read_parquet_columns(path, &WANTED)
+}
+
+/// Read the named columns of a parquet file as text cells (see [`parquet_cell`]); columns the file lacks are absent
+/// from the header.
+#[cfg(feature = "parquet")]
+pub(crate) fn read_parquet_columns(path: &Path, wanted: &[&str]) -> Result<RawTable, SitesError> {
     use arrow_array::{Array, RecordBatch};
     use parquet::arrow::ProjectionMask;
     use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
@@ -349,7 +360,7 @@ fn read_parquet(path: &Path) -> Result<RawTable, SitesError> {
         .fields()
         .iter()
         .map(|f| f.name().clone())
-        .filter(|n| WANTED.contains(&n.as_str()))
+        .filter(|n| wanted.contains(&n.as_str()))
         .collect();
     let mask = ProjectionMask::columns(builder.parquet_schema(), header.iter().map(String::as_str));
     let reader = builder
@@ -385,6 +396,11 @@ fn read_parquet(path: &Path) -> Result<RawTable, SitesError> {
 
 #[cfg(not(feature = "parquet"))]
 fn read_parquet(path: &Path) -> Result<RawTable, SitesError> {
+    read_parquet_columns(path, &[])
+}
+
+#[cfg(not(feature = "parquet"))]
+pub(crate) fn read_parquet_columns(path: &Path, _wanted: &[&str]) -> Result<RawTable, SitesError> {
     Err(SitesError::ParquetDisabled {
         path: path.to_path_buf(),
     })
