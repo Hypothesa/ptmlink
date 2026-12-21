@@ -15,6 +15,9 @@ release. The data are not shipped: the user installs `kinase-library==1.8.0` or 
 
 ### Added
 
+- The `score` summary line says what each filter removed ("removed: by min-percentile N, by no percentile N, by top-k N").
+- CI: an always-on `checks.yml` (public-safe, release check, tools tests, strict docs build); releases wait for `ci.yml` and `checks.yml` on the tag.
+- Crate, wheel and Zenodo metadata describe v0.1 (motif scores, percentiles, ranks); `ptmlink-py/LICENSE` ships in the wheel.
 - **Scoring.** Per (site, kinase) links: the Kinase Library log2 score (position-wise matrix sum, plus the favorability
   term for Ser/Thr acceptors), the percentile of that score among the kinase's scored reference sites, and the rank of
   the kinase by score and by percentile within the site. 311 Ser/Thr and 93 Tyr matrices; the default kinase set is the
