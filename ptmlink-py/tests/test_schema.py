@@ -11,7 +11,7 @@ import pytest
 import ptmlink
 
 # The Arrow type each schema property names in its x-arrow-type.
-ARROW_TYPES = {"Utf8": pa.string(), "Float64": pa.float64(), "UInt32": pa.uint32()}
+ARROW_TYPES = {"Utf8": pa.string(), "Float64": pa.float64(), "UInt32": pa.uint32(), "Boolean": pa.bool_()}
 
 
 def expected_nullable(prop: dict) -> bool:
@@ -20,11 +20,18 @@ def expected_nullable(prop: dict) -> bool:
     return isinstance(t, list) and "null" in t
 
 
-def assert_matches_schema(table: pa.Table, schema: dict, context: bool = False) -> None:
-    """The required columns, plus the optional context columns (listed in ``x-context-columns``) when ``context``."""
-    expected = schema["required"] + (schema["x-context-columns"] if context else [])
+def assert_matches_schema(table: pa.Table, schema: dict, context: bool = False, gate: bool = False) -> None:
+    """The required columns, plus the optional context columns (``x-context-columns``) when ``context`` and the optional
+    ``gate`` column (``x-gate-columns``, last) when ``gate``."""
+    expected = (
+        schema["required"]
+        + (schema["x-context-columns"] if context else [])
+        + (schema["x-gate-columns"] if gate else [])
+    )
     assert table.schema.names == expected
-    assert set(schema["properties"]) == set(schema["required"]) | set(schema["x-context-columns"])
+    assert set(schema["properties"]) == (
+        set(schema["required"]) | set(schema["x-context-columns"]) | set(schema["x-gate-columns"])
+    )
     for name in expected:
         prop = schema["properties"][name]
         field = table.schema.field(name)

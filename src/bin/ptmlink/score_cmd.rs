@@ -95,6 +95,24 @@ pub fn mode_line(no_parity: bool, version: Option<&str>, verified: bool) -> Stri
     )
 }
 
+/// The gate lines of the summary.
+pub fn gate_summary(g: &ptmlink::expression::GateCounts) -> String {
+    let mut s = String::new();
+    let _ = writeln!(
+        s,
+        "gate: links with the kinase detected {}, not detected {}, unknown (null) {}; kinases of the kinome detected {}, not {} (a flag, no link is dropped)",
+        g.links_true,
+        g.links_false,
+        g.links_null_total(),
+        g.kinases_detected,
+        g.kinases_not_detected,
+    );
+    for (reason, n) in &g.links_null {
+        let _ = writeln!(s, "  null gate: {n:>6}  {reason}");
+    }
+    s
+}
+
 /// The context lines of the summary, per network.
 pub fn context_summary(counts: &ptmlink::context::ContextCounts) -> String {
     let mut s = String::new();
@@ -157,6 +175,8 @@ pub fn run(a: &ScoreArgs, reporter: &Reporter, quiet: bool) -> Result<(), Fail> 
         overwrite: a.overwrite,
         verify: a.verify,
         context,
+        expressed: a.expressed.clone(),
+        expressed_label: None,
     };
     let done = run_score(&req, reporter)?;
     tracing::info!(library = %done.databases.display(), "Kinase Library read");
@@ -187,6 +207,9 @@ pub fn run(a: &ScoreArgs, reporter: &Reporter, quiet: bool) -> Result<(), Fail> 
         let mut text = text;
         if let Some(c) = &done.summary.context {
             text.push_str(&context_summary(c));
+        }
+        if let Some(g) = &done.summary.gate {
+            text.push_str(&gate_summary(g));
         }
         crate::util::out(&text)
             .map_err(|f| f.hint("the bundle was written; only the summary could not be printed"))?;
@@ -222,6 +245,7 @@ mod tests {
                 edges_not_written: 0,
                 edges_collapsed: 0,
                 context: None,
+                gate: None,
             },
             "scoring: x",
             &[("read".into(), 0.5)],

@@ -209,7 +209,7 @@ fn thread_pool(py: Python<'_>, threads: Option<usize>) -> PyResult<Option<rayon:
 #[pyo3(signature = (
     sites, sites_label, sequences, sequences_label, library, library_version, cache, out,
     min_percentile, top_k, include_noncanonical, parity, csv, overwrite, verify, threads, progress,
-    omnipath, string_links, string_aliases, string_threshold, rwr
+    omnipath, string_links, string_aliases, string_threshold, rwr, expressed, expressed_label
 ))]
 #[allow(clippy::too_many_arguments)]
 fn run_score<'py>(
@@ -236,6 +236,8 @@ fn run_score<'py>(
     string_aliases: Option<PathBuf>,
     string_threshold: Option<u32>,
     rwr: Option<(f64, f64, usize)>,
+    expressed: Option<PathBuf>,
+    expressed_label: Option<String>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let context = context_options(
         py,
@@ -264,6 +266,8 @@ fn run_score<'py>(
         overwrite,
         verify,
         context,
+        expressed,
+        expressed_label,
     };
     let reporter = PyProgress::new(progress);
     let pool = thread_pool(py, threads)?;
@@ -301,7 +305,33 @@ fn run_score<'py>(
     }
     d.set_item("timings", t)?;
     d.set_item("context", context_dict(py, done.summary.context.as_ref())?)?;
+    d.set_item("gate", gate_dict(py, done.summary.gate.as_ref())?)?;
     Ok(d)
+}
+
+/// The gate counts of a run as a dict, or `None` when no expression list was given.
+fn gate_dict<'py>(
+    py: Python<'py>,
+    counts: Option<&ptmlink::expression::GateCounts>,
+) -> PyResult<Option<Bound<'py, PyDict>>> {
+    let Some(g) = counts else {
+        return Ok(None);
+    };
+    let d = PyDict::new(py);
+    d.set_item("links_true", g.links_true)?;
+    d.set_item("links_false", g.links_false)?;
+    d.set_item("links_null", g.links_null_total())?;
+    let reasons = PyDict::new(py);
+    for (k, v) in &g.links_null {
+        reasons.set_item(k, v)?;
+    }
+    d.set_item("links_null_by_reason", reasons)?;
+    d.set_item("kinases_in_kinome", g.kinases_in_kinome)?;
+    d.set_item("kinases_detected", g.kinases_detected)?;
+    d.set_item("kinases_not_detected", g.kinases_not_detected)?;
+    d.set_item("kinases_without_accession", g.kinases_without_accession)?;
+    d.set_item("kinases_invalid_accession", g.kinases_invalid_accession)?;
+    Ok(Some(d))
 }
 
 /// The per-network counts of a run as a dict (`omnipath` and `string`, each a dict or `None` when omitted).

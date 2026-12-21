@@ -1,15 +1,19 @@
 //! The streaming bundle writer (see the [module docs](super)).
 
 use super::dedup::{Cand, beats};
-use super::tables::{SITES_COLUMNS, edges_schema, links_schema};
+use super::tables::{GATE_COLUMN, SITES_COLUMNS, edges_schema, links_schema};
 use super::{EDGE_SCORE_KIND, EDGE_SOURCE_DB, KL_LICENCE, csvw, manifest};
 use crate::context::{CONTEXT_COLUMNS, ContextCounts, ContextTable};
+use crate::data::Kind;
 use crate::data::cache::{Cache, hex};
+use crate::expression::{ExpressionTable, GateCounts};
 use crate::links::{Links, LinksChunk, ScoreStats};
 use crate::score::Options;
 use crate::seq::{ReadReport, SequenceStore};
 use crate::sites::{SiteStatus, SiteTable};
-use arrow_array::builder::{Float64Builder, Int8Builder, StringBuilder, UInt32Builder};
+use arrow_array::builder::{
+    BooleanBuilder, Float64Builder, Int8Builder, StringBuilder, UInt32Builder,
+};
 use arrow_array::{ArrayRef, RecordBatch};
 use parquet::arrow::ArrowWriter;
 use parquet::basic::Compression;
@@ -247,6 +251,8 @@ pub struct BundleSummary {
     pub edges_not_written: u64,
     /// The counts of the network context (per network, null links by reason), when the run had context.
     pub context: Option<ContextCounts>,
+    /// The counts of the expression gate (links by value, kinases detected), when the run had one.
+    pub gate: Option<GateCounts>,
     /// Links that share an (enzyme, site) with a better link and so are not an edge of their own.
     pub edges_collapsed: u64,
 }
@@ -309,6 +315,7 @@ pub struct BundleWriter<'a> {
     reference: String,
     write_time: f64,
     context: Option<(ContextTable, ContextCounts)>,
+    gate: Option<(ExpressionTable, GateCounts)>,
 }
 
 fn io_err(path: &Path) -> impl FnOnce(std::io::Error) -> BundleError + '_ {
@@ -335,6 +342,18 @@ impl<'a> BundleWriter<'a> {
         dir: &Path,
         spec: BundleSpec<'a>,
         context: Option<ContextTable>,
+    ) -> Result<Self, BundleError> {
+        Self::create_with(dir, spec, context, None)
+    }
+
+    /// As [`BundleWriter::create_with_context`], with the expression gate of the run: `links.parquet` (and `links.csv`)
+    /// then have the nullable boolean `gate` column, last, and the manifest has the `gate` block. The kinome counts
+    /// of the block are those of the matrices this run scores (canonical ones unless `include_noncanonical`).
+    pub fn create_with(
+        dir: &Path,
+        spec: BundleSpec<'a>,
+        context: Option<ContextTable>,
+        gate: Option<ExpressionTable>,
     ) -> Result<Self, BundleError> {
         std::fs::create_dir_all(dir).map_err(io_err(dir))?;
         let busy = std::fs::read_dir(dir)
@@ -366,7 +385,10 @@ impl<'a> BundleWriter<'a> {
                 std::fs::remove_file(&p).map_err(io_err(&p))?;
             }
         }
-        let links = Pq::create(&dir.join("links.parquet"), links_schema(context.is_some()))?;
+        let links = Pq::create(
+            &dir.join("links.parquet"),
+            links_schema(context.is_some(), gate.is_some()),
+        )?;
         let edges = Pq::create(&dir.join("edges.parquet"), edges_schema())?;
         let csv = if spec.csv {
             let p = dir.join("links.csv");
@@ -375,12 +397,30 @@ impl<'a> BundleWriter<'a> {
             if context.is_some() {
                 header.extend(CONTEXT_COLUMNS);
             }
+            if gate.is_some() {
+                header.push(GATE_COLUMN);
+            }
             csvw::row(&mut w, &header).map_err(io_err(&p))?;
             Some(w)
         } else {
             None
         };
         let n = spec.sites.records.len();
+        let gate = gate.map(|t| {
+            let o = &spec.options;
+            let ids = [Kind::SerThr, Kind::Tyrosine]
+                .into_iter()
+                .filter_map(|k| spec.cache.kind(k))
+                .flat_map(|kc| {
+                    kc.kinases()
+                        .iter()
+                        .filter(|k| o.include_noncanonical || k.is_canonical())
+                        .map(|k| Some(k.uniprot_id.as_str()))
+                })
+                .collect::<Vec<_>>();
+            let counts = GateCounts::for_kinome(&t, ids);
+            (t, counts)
+        });
         Ok(BundleWriter {
             dir: dir.to_path_buf(),
             spec,
@@ -396,6 +436,7 @@ impl<'a> BundleWriter<'a> {
                 let c = t.counts();
                 (t, c)
             }),
+            gate,
         })
     }
 
@@ -491,6 +532,7 @@ impl<'a> BundleWriter<'a> {
             .map(|_| Float64Builder::new())
             .collect();
         let mut e_kind = StringBuilder::new();
+        let mut gate_col = BooleanBuilder::new();
         let mut csv_line: Vec<String> = Vec::new();
         let version = self.spec.library.version.as_deref();
         let mut edges_in_chunk = 0u64;
@@ -524,6 +566,14 @@ impl<'a> BundleWriter<'a> {
                 for (b, v) in ctx_cols.iter_mut().zip(values) {
                     b.append_option(*v);
                 }
+            }
+            let gate: Option<Option<bool>> = self.gate.as_mut().map(|(t, counts)| {
+                let g = t.gate(eid);
+                counts.count_link(g);
+                g.ok()
+            });
+            if let Some(g) = gate {
+                gate_col.append_option(g);
             }
             if p.is_none() {
                 self.counters.missing_percentile += 1;
@@ -575,6 +625,9 @@ impl<'a> BundleWriter<'a> {
                             .map(|v| v.map_or(String::new(), |x| x.to_string())),
                     );
                 }
+                if let Some(g) = gate {
+                    csv_line.push(g.map_or(String::new(), |x| x.to_string()));
+                }
                 let refs: Vec<&str> = csv_line.iter().map(String::as_str).collect();
                 csvw::row(w, &refs).map_err(io_err(&self.dir.join("links.csv")))?;
             }
@@ -599,14 +652,18 @@ impl<'a> BundleWriter<'a> {
                     .map(|b| Arc::new(b.finish()) as ArrayRef),
             );
         }
+        if self.gate.is_some() {
+            cols.push(Arc::new(gate_col.finish()));
+        }
         let lp = self.dir.join("links.parquet");
-        let batch =
-            RecordBatch::try_new(links_schema(self.context.is_some()), cols).map_err(|e| {
-                BundleError::Parquet {
-                    path: lp.clone(),
-                    message: e.to_string(),
-                }
-            })?;
+        let batch = RecordBatch::try_new(
+            links_schema(self.context.is_some(), self.gate.is_some()),
+            cols,
+        )
+        .map_err(|e| BundleError::Parquet {
+            path: lp.clone(),
+            message: e.to_string(),
+        })?;
         self.links.write(&lp, &batch)?;
         if edges_in_chunk > 0 {
             let cols: Vec<ArrayRef> = vec![
@@ -752,7 +809,13 @@ impl<'a> BundleWriter<'a> {
         if let Some((t, _)) = &self.context {
             all_timings.extend(t.timings());
         }
+        if let Some((_, c)) = &self.gate {
+            if c.links_true + c.links_false + c.links_null_total() != self.counters.links {
+                return bad("gate counts differ from the links written".into());
+            }
+        }
         let ctx = self.context.as_ref().map(|(t, c)| (t, c));
+        let gate = self.gate.as_ref().map(|(t, c)| (t, c));
         let m = manifest::build(
             &self.spec,
             stats,
@@ -760,6 +823,7 @@ impl<'a> BundleWriter<'a> {
             &all_timings,
             &outputs,
             ctx,
+            gate,
         );
         let mp = dir.join("manifest.json");
         // `to_string_pretty` cannot fail on a `Value`.
@@ -773,6 +837,7 @@ impl<'a> BundleWriter<'a> {
             sites: self.spec.sites.records.len(),
             edges_not_written,
             context: self.context.map(|(_, counts)| counts),
+            gate: self.gate.map(|(_, counts)| counts),
             edges_collapsed: self.counters.edges_collapsed,
         })
     }

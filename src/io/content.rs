@@ -10,7 +10,8 @@ use super::{EDGE_SCORE_KIND, EDGE_SOURCE_DB, KL_LICENCE};
 use crate::ids::{Accession, SiteId};
 use crate::percentile::{ScoringMode, round_half_even};
 use arrow_array::{
-    Array, Float64Array, Int8Array, RecordBatch, StringArray, UInt32Array, cast::AsArray,
+    Array, BooleanArray, Float64Array, Int8Array, RecordBatch, StringArray, UInt32Array,
+    cast::AsArray,
 };
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -160,6 +161,21 @@ pub(super) struct LinksAcc<'a> {
     pub rows: usize,
     /// The manifest has a `context` block, so the four context columns are expected.
     context: bool,
+    /// The manifest has a `gate` block, so the `gate` column is expected (last).
+    gate: bool,
+    /// What the `gate` column holds, counted from the rows.
+    pub gate_seen: GateSeen,
+}
+
+/// The `gate` column as read from `links.parquet`: counts by value, nulls by the reason the row's enzyme gives, and
+/// the value per distinct enzyme accession (a kinase has one gate: a second value is a finding).
+#[derive(Default)]
+pub(super) struct GateSeen {
+    pub true_links: u64,
+    pub false_links: u64,
+    pub null_by_reason: BTreeMap<&'static str, u64>,
+    pub true_enzymes: BTreeSet<String>,
+    pub false_enzymes: BTreeSet<String>,
 }
 
 impl<'a> LinksAcc<'a> {
@@ -168,9 +184,12 @@ impl<'a> LinksAcc<'a> {
         facts: Facts,
         csv: Option<&'a [Vec<String>]>,
         context: bool,
+        gate: bool,
     ) -> Self {
         LinksAcc {
             context,
+            gate,
+            gate_seen: GateSeen::default(),
             csv,
             rows: 0,
             sites,
@@ -193,6 +212,48 @@ impl<'a> LinksAcc<'a> {
     pub(super) fn finish(&mut self) -> Vec<u8> {
         self.flush_group();
         std::mem::take(&mut self.hash).finalize().to_vec()
+    }
+
+    /// One row of the `gate` column: null exactly when the row's enzyme has no canonical accession, and one value per
+    /// enzyme.
+    fn gate_row(&mut self, g: &BooleanArray, i: usize, enzyme: Option<&str>, row: u32) {
+        let canonical = enzyme.filter(|e| canonical_accession(e));
+        let value = (!g.is_null(i)).then(|| g.value(i));
+        match (value, canonical, enzyme) {
+            (Some(v), Some(e), _) => {
+                if v {
+                    self.gate_seen.true_links += 1;
+                    self.gate_seen.true_enzymes.insert(e.to_string());
+                } else {
+                    self.gate_seen.false_links += 1;
+                    self.gate_seen.false_enzymes.insert(e.to_string());
+                }
+                let other = if v {
+                    &self.gate_seen.false_enzymes
+                } else {
+                    &self.gate_seen.true_enzymes
+                };
+                if other.contains(e) {
+                    self.issues.add("links.values", "gate_enzyme", || {
+                        format!("enzyme {e} has both gate true and gate false (input_row {row})")
+                    });
+                }
+            }
+            (None, None, enzyme) => {
+                let reason = if enzyme.is_none() {
+                    "no_enzyme_id"
+                } else {
+                    "enzyme_id_not_accession"
+                };
+                *self.gate_seen.null_by_reason.entry(reason).or_insert(0) += 1;
+            }
+            (Some(_), None, _) => self.issues.add("links.values", "gate_null_rule", || {
+                format!("gate has a value for a link without an enzyme accession (input_row {row})")
+            }),
+            (None, Some(e), _) => self.issues.add("links.values", "gate_null_rule", || {
+                format!("gate is null for enzyme {e}, which has an accession (input_row {row})")
+            }),
+        }
     }
 
     pub(super) fn batch(&mut self, b: &RecordBatch) {
@@ -219,6 +280,13 @@ impl<'a> LinksAcc<'a> {
             (f64s(5), f64s(6), u32s(7), u32s(8), u32s(9))
         else {
             return;
+        };
+        let gate_col: Option<&BooleanArray> = if self.gate {
+            b.columns()
+                .get(if self.context { 14 } else { 10 })
+                .and_then(|c| c.as_any().downcast_ref::<BooleanArray>())
+        } else {
+            None
         };
         let ctx_cols: Option<Vec<&Float64Array>> = if self.context {
             let cols: Vec<&Float64Array> = (10..14).filter_map(f64s).collect();
@@ -255,6 +323,9 @@ impl<'a> LinksAcc<'a> {
                     want.extend((0..4).map(|c| {
                         text((!cols[c].is_null(i)).then(|| cols[c].value(i).to_string()))
                     }));
+                }
+                if let Some(g) = gate_col {
+                    want.push(text((!g.is_null(i)).then(|| g.value(i).to_string())));
                 }
                 if csv.get(self.rows).is_none_or(|r| r.as_slice() != want) {
                     let at = self.rows + 1;
@@ -293,6 +364,9 @@ impl<'a> LinksAcc<'a> {
                             });
                     }
                 }
+            }
+            if let Some(g) = gate_col {
+                self.gate_row(g, i, eid, row);
             }
             self.rows += 1;
             // The row's place in sites.csv.

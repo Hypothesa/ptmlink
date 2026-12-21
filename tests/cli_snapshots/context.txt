@@ -65,7 +65,8 @@ EXAMPLE:
   ptmlink context --links links/ --omnipath omnipath-net/ --rwr-restart R --rwr-tol T --rwr-max-iter
   N --out links-ctx/
 
-The bundle given is never changed. There is no default for the walk parameters or for the STRING
-threshold: they are chosen on training folds in the calibration phase, so you give them. ptmlink
-never downloads a network: bring a ptmweave network folder (OmniPath) and/or the STRING v12 human
-links and aliases files. STRING is CC BY 4.0: the manifest credits it and lists the changes made.
+The bundle given is never changed (an expression `gate` column it has is kept, last). There is no
+default for the walk parameters or for the STRING threshold: they are chosen on training folds in
+the calibration phase, so you give them. ptmlink never downloads a network: bring a ptmweave network
+folder (OmniPath) and/or the STRING v12 human links and aliases files. STRING is CC BY 4.0: the
+manifest credits it and lists the changes made.

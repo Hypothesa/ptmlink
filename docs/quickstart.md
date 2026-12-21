@@ -116,6 +116,22 @@ the kinase or the site's protein is not in the network, or the site has no UniPr
 give has null columns. The summary and `manifest.json` count each reason per network. STRING is CC BY 4.0: the
 manifest credits it and lists the changes ptmlink made. See [Method](method.md) and [Formats](formats.md).
 
+## 7. Flag the kinases your study detected (v0.2)
+
+The gate marks each link by whether its **kinase** is in a list of the proteins detected in your study. The list is one
+column, `uniprot`, of UniProt accessions (the header is exactly `uniprot`; `.csv`, `.tsv`, `.txt` or `.parquet`):
+
+```bash
+head -3 proteome.csv      # uniprot / P04637 / Q9Y243 ...
+ptmlink score --sites sites.csv --sequences human.fasta --out links/ --expressed proteome.csv
+```
+
+`gate` is `true` when the kinase is in the list, `false` when it is not, and null when the link has no kinase accession.
+**Detected phosphosites are not evidence that the kinase is expressed**: the list must be proteins detected in the study
+(for example a total proteome), not the proteins of your sites table. The gate is a flag, not a filter: every link stays
+in the table. Any other column or an accession that is not canonical stops the run with the line numbers. See
+[Method](method.md).
+
 ## The same in Python
 
 ```python
@@ -128,7 +144,9 @@ print(ptmlink.check("links/").ok, ptmlink.read("links/").manifest["counts"]["sit
 
 `ptmlink.fetch()` does what `ptmlink fetch kinase-library` does. With a network,
 `ptmlink.score(..., omnipath="omnipath-net/", rwr=(R, T, M))` returns the links with the context columns, and
-`ptmlink.context("links/", omnipath=..., rwr=...)` adds them to an existing bundle. See [Python](python.md).
+`ptmlink.context("links/", omnipath=..., rwr=...)` adds them to an existing bundle, and
+`ptmlink.score(..., expressed=detected_accessions)` adds the `gate` column (a path, a list or a pandas Series of the
+proteins detected in the study). See [Python](python.md).
 
 ## Licence of the outputs
 

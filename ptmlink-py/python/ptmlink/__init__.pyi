@@ -1,5 +1,5 @@
 import os
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
@@ -45,6 +45,7 @@ _Sites = _PathLike | pa.Table | pa.RecordBatch | _DataFrame
 _Sequences = _PathLike | Mapping[str, str] | pa.Table | _DataFrame | Any
 _Progress = Callable[[dict[str, Any]], None]
 _Rwr = tuple[float, float, int] | Mapping[str, float]
+_Expressed = _PathLike | Iterable[str] | pa.Array | pa.ChunkedArray
 
 def score(
     sites: _Sites,
@@ -68,6 +69,7 @@ def score(
     string_aliases: _PathLike | None = None,
     string_threshold: int | None = None,
     rwr: _Rwr | None = None,
+    expressed: _Expressed | None = None,
 ) -> pa.Table: ...
 def context(
     bundle: _PathLike,

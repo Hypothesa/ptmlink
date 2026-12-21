@@ -91,6 +91,19 @@ network, when the kinase has no accession, or the site has none (a site given on
 given has both its columns null on every link. A raw value of 0 is real: the protein is in another connected component
 than the kinase. The manifest counts every reason per network (below). `links.csv` has the same columns.
 
+With an expression list (v0.2) one more column follows (after the context columns, when there are any): `gate`, boolean
+and nullable. It is present exactly when the manifest has a `gate` block, and the schema lists it as optional
+(`x-gate-columns`); the format stays `ptmlink-links/1` (additive). `gate` is `true` when `enzyme_id` is in the list of
+proteins detected in the study, `false` when it is not, and null when the link has no kinase accession (unknown, not
+"not detected"). It is a flag, not a filter: no link is removed. **Detected phosphosites are not evidence that the
+kinase is expressed**: the list must be proteins detected in the study (for example a total proteome), not the proteins
+whose sites were detected. `links.csv` writes `true`, `false` or an empty cell.
+
+The input is one column, `uniprot`: a text file (`.csv`, `.tsv`, `.txt`) whose first non-blank line is exactly `uniprot`
+followed by one canonical UniProt accession per line, or a parquet file with the single string column `uniprot`. Any
+other column, another header, an invalid accession (the error lists the lines) or an empty list is an error; duplicates
+are merged and counted.
+
 The meaning of the values is in [Method](method.md). `input_row` is an addition to the columns of the design (a site
 given only by its window has no id).
 
@@ -147,6 +160,7 @@ gene name; that is ptmweave's job (it owns id resolution), and no consumer shoul
 | `outputs` | each file with rows, bytes and sha256 |
 | `licences` | `licences`, `non_commercial`, `no_redistribution`, `notes`, `inputs` (licence blocks of other inputs) |
 | `citations` | the two Kinase Library papers with DOIs |
+| `gate` | only with an expression list: `rule` and `note` (fixed text; the caveat above), `expressed` (`file`, `sha256`, `rows_read`, `accessions`, `duplicates`, `invalid`: always 0, since a list with an invalid accession is refused), `links` (`true`, `false`, `null`, `null_by_reason`: `no_enzyme_id`, `enzyme_id_not_accession`) and `kinases` (`in_kinome`, `detected`, `not_detected`, `without_accession`, `invalid_accession`, of the kinome the run scored) |
 | `context` | only with network context: `rwr` (`restart`, `tol`, `max_iter`), `degree_correction` (in words), `networks.omnipath` and `networks.string` (null when the network was not given), `parent` (set by `ptmlink context`) |
 
 `context.networks.<name>` records `kind`, the input `files` with sha256, `format` (a ptmweave folder) or `source_version`
@@ -182,7 +196,12 @@ The counts obey identities that `check` verifies: `sites.read = used + unused = 
 invalid_accession`; `substrates.distinct = present + missing`; and the nulls in each context column of
 `links.parquet` equal the manifest's counts (a network that was not given has only nulls). `check` also requires the
 context columns to be present exactly when `context` is, raw values to be in [0, 1], degree-corrected values to be
->= 0, and a degree-corrected value to have a raw one.
+>= 0, and a degree-corrected value to have a raw one. With a gate: the `gate` column is present exactly when `gate`
+is; `expressed.rows_read = accessions + duplicates + invalid` with `invalid = 0` and `accessions >= 1`; `links.true +
+false + null = counts.links.written` and `links.null = sum(null_by_reason)`; `kinases.in_kinome = detected +
+not_detected`; the counts equal those of the column in `links.parquet`, a link has a null gate exactly when it has no
+canonical kinase accession, and one kinase has one value. (The bundle does not contain the list, so `check` cannot tell
+whether it was the one named: its sha256 is recorded.)
 
 ## Schemas and `check`
 

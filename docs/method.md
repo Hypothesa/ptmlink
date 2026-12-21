@@ -256,6 +256,32 @@ by the benchmark, not by this page.
 any number of threads, before the links are written; the table holds 8 bytes times kinases times nodes per network. A
 link is then two table lookups.
 
+## Expression gate (v0.2)
+
+The gate says whether the **kinase** of a link was detected in your study. You give one list of UniProt accessions, the
+proteins detected in the study (a total proteome, or the proteins of a ptmweave network or a phoskintime study), and
+every link gets `gate`: `true` when its `enzyme_id` is in the list, `false` when it is not, and **null** when the link
+has no kinase accession (`enzyme_id` null or not a canonical accession): the kinase is unknown, which is not the same as
+not detected. The nulls are counted by reason in the manifest.
+
+**Detected phosphosites are not evidence of expression of the kinase.** A phosphosite seen on a substrate says nothing
+about the kinase that may modify it being expressed: a kinase can be absent from a phosphoproteome and present in the
+cell, and the other way round. The list must therefore be proteins detected in the study (for example a total
+proteome), not the proteins whose sites were detected: do not pass the proteins of your sites table.
+
+**A flag, not a filter.** A link whose kinase is not in the list keeps its row with `gate = false`; nothing is dropped
+(a test compares the links with and without a list), so a model that uses the links can see the flag as a feature and
+the user can filter on it. The edges are not changed by the gate in this version.
+
+**Strict input.** One column, `uniprot` (the header is exactly that), of canonical accessions (`-1` is accepted and
+stripped, any other isoform is refused); `.csv`, `.tsv`, `.txt` or `.parquet` (one string column `uniprot`). Any other
+column, a header with another name, an accession that is not canonical (the error lists the lines), or a list with no
+accession is an error, never ignored: a typo would otherwise turn a detected kinase into "not detected". Duplicates are
+merged and counted. The manifest's `gate` block records the file and its sha256, the rows read, the distinct
+accessions, the duplicates, the links with `gate` true, false and null, and how many kinases of the scored kinome
+(distinct accessions) are in the list. A run warns when no kinase of the kinome is in the list, which usually means the
+wrong list.
+
 ## Speed
 
 On the machine of this run (48 hardware threads), the package's batch route took 10.6 s for the 3 951 windows

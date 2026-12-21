@@ -25,6 +25,11 @@
 //!   statement, the changes ptmlink made, the graph and mapping reports, and the counts of kinases, substrates and
 //!   links with null context by reason (see [`crate::context`]). `context.parent` is set for a bundle written by
 //!   `ptmlink context` from another bundle. Additive: the format stays `ptmlink-links/1`.
+//! * `gate` (only when the run had an expression list): the rule and the caveat in words, `expressed` (the input file,
+//!   its sha256, rows read, distinct accessions, duplicates merged, invalid rows: always 0, since a file with an invalid
+//!   accession is refused), `links` (counts of `gate` true, false and null, the nulls by reason) and `kinases` (distinct
+//!   accessions of the scored kinome, detected, not detected, kinases without an accession, ids that are not
+//!   accessions). Additive: the format stays `ptmlink-links/1`.
 //!
 //! Paths are recorded as given (`inputs.*.file`, `inputs.library.path`): the sha256 identifies the file, the path is
 //! provenance and can reveal a folder layout, so remove it before sharing a bundle if that matters (review M3).
@@ -39,6 +44,7 @@ use super::writer::{BundleSpec, Counters};
 use super::{EDGE_SCORE_KIND, EDGE_SOURCE_DB, GIT_COMMIT, KL_LICENCE, MANIFEST_FORMAT};
 use crate::context::{ContextCounts, ContextTable};
 use crate::data::Kind;
+use crate::expression::{ExpressionTable, GateCounts};
 use crate::links::ScoreStats;
 use crate::percentile::ScoringMode;
 use crate::sites::Shape;
@@ -147,6 +153,7 @@ pub(crate) fn build(
     timings: &[(String, f64)],
     outputs: &[(String, u64, u64, String)],
     context: Option<(&ContextTable, &ContextCounts)>,
+    gate: Option<(&ExpressionTable, &GateCounts)>,
 ) -> Value {
     let report = &spec.sites.report;
     let o = &spec.options;
@@ -299,6 +306,9 @@ pub(crate) fn build(
     });
     if let Some((table, counts)) = context {
         manifest["context"] = table.manifest_block(counts, None);
+    }
+    if let Some((table, counts)) = gate {
+        manifest["gate"] = crate::expression::manifest_block(table, counts);
     }
     manifest
 }

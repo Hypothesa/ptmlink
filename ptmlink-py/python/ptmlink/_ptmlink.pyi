@@ -52,6 +52,8 @@ def run_score(
     string_aliases: str | None,
     string_threshold: int | None,
     rwr: tuple[float, float, int] | None,
+    expressed: str | None,
+    expressed_label: str | None,
 ) -> dict[str, Any]: ...
 def run_context(
     bundle: str,

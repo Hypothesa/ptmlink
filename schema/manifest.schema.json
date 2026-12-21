@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://bibymaths.github.io/ptmlink/schema/manifest.schema.json",
   "title": "ptmlink manifest.json, format ptmlink-links/1",
-  "description": "The manifest of a ptmlink result directory. Counts obey sum identities that a schema cannot state and `ptmlink check` verifies: sites.read = sites.used + sites.unused = sum(sites.unused_by_reason); sites.used = scored_serthr + scored_tyr + encode_failed; links.evaluated = links.kept + links.dropped.total; links.kept = links.written; edges.links_with_ids = edges.written + edges.collapsed; edges.links_with_ids + sum(edges.not_written) = links.written. The licence block mirrors the shape of ptmweave's (`licences`, `non_commercial`, `no_redistribution`, `notes`; ptmweave `schema/network-v1.schema.json`, read 2026-12-21). Adding optional keys keeps the format at 1: `context` (v0.2) is the first, present only when the run had network context.",
+  "description": "The manifest of a ptmlink result directory. Counts obey sum identities that a schema cannot state and `ptmlink check` verifies: sites.read = sites.used + sites.unused = sum(sites.unused_by_reason); sites.used = scored_serthr + scored_tyr + encode_failed; links.evaluated = links.kept + links.dropped.total; links.kept = links.written; edges.links_with_ids = edges.written + edges.collapsed; edges.links_with_ids + sum(edges.not_written) = links.written. The licence block mirrors the shape of ptmweave's (`licences`, `non_commercial`, `no_redistribution`, `notes`; ptmweave `schema/network-v1.schema.json`, read 2026-12-21). Adding optional keys keeps the format at 1: `context` (v0.2) is the first, present only when the run had network context; `gate` (v0.2) is the second, present only when the run had an expressed list. The `gate` block obeys: expressed.rows_read = accessions + duplicates + invalid (invalid is 0: a list with an invalid accession is refused); links.true + false + null = counts.links.written; links.null = sum(null_by_reason); kinases.in_kinome = detected + not_detected; the counts equal those of the gate column of links.parquet.",
   "type": "object",
   "additionalProperties": false,
   "required": ["format", "generator", "edges", "created", "timings_recorded", "timings", "inputs", "options", "counts",
@@ -190,6 +190,40 @@
               }
             }
           ]
+        }
+      }
+    },
+    "gate": {
+      "type": "object", "additionalProperties": false, "required": ["rule", "note", "expressed", "links", "kinases"],
+      "description": "optional (v0.2): present exactly when links.parquet has the `gate` column. The gate is a flag, not a filter: no link is removed. Detected phosphosites are not evidence of expression of the kinase.",
+      "properties": {
+        "rule": { "type": "string", "description": "how gate is decided (fixed text of ptmlink; `ptmlink check` compares it)" },
+        "note": { "type": "string", "description": "the caveat: the list must be proteins detected in the study, not the proteins whose sites were detected" },
+        "expressed": {
+          "type": "object", "additionalProperties": false, "required": ["file", "sha256", "rows_read", "accessions", "duplicates", "invalid"],
+          "properties": {
+            "file": { "type": "string", "description": "the input as given (a label for an in-memory list)" },
+            "sha256": { "$ref": "#/$defs/sha256" },
+            "rows_read": { "type": "integer", "minimum": 0, "description": "data rows read" },
+            "accessions": { "type": "integer", "minimum": 0, "description": "distinct accessions (at least 1: `ptmlink check` verifies it, as a list with no accession is refused)" },
+            "duplicates": { "type": "integer", "minimum": 0, "description": "rows that repeat an accession (merged)" },
+            "invalid": { "type": "integer", "minimum": 0, "description": "rows that are not canonical accessions: always 0 (`ptmlink check` verifies it), since such a list is refused" }
+          }
+        },
+        "links": {
+          "type": "object", "additionalProperties": false, "required": ["true", "false", "null", "null_by_reason"],
+          "properties": {
+            "true": { "type": "integer", "minimum": 0 }, "false": { "type": "integer", "minimum": 0 }, "null": { "type": "integer", "minimum": 0 },
+            "null_by_reason": { "$ref": "#/$defs/reasons", "description": "no_enzyme_id, enzyme_id_not_accession" }
+          }
+        },
+        "kinases": {
+          "type": "object", "additionalProperties": false, "required": ["in_kinome", "detected", "not_detected", "without_accession", "invalid_accession"],
+          "description": "the kinome the run scored (canonical matrices unless include_noncanonical): distinct accessions, and how many are in the list",
+          "properties": {
+            "in_kinome": { "type": "integer", "minimum": 0 }, "detected": { "type": "integer", "minimum": 0 }, "not_detected": { "type": "integer", "minimum": 0 },
+            "without_accession": { "type": "integer", "minimum": 0, "description": "kinases (matrices) with no UniProt id" }, "invalid_accession": { "type": "integer", "minimum": 0, "description": "distinct ids that are not canonical accessions" }
+          }
         }
       }
     },

@@ -2,12 +2,13 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://bibymaths.github.io/ptmlink/schema/links.schema.json",
   "title": "ptmlink links table (ptmlink-links/1): one row of links.parquet",
-  "description": "One row of links.parquet (and links.csv), as a JSON object: one site x enzyme pair kept by the run. `required` lists the columns in file order. Each property carries `x-arrow-type`, the Arrow type of the parquet column, which the tests compare with the written file. A value that does not exist is null (an enzyme without a UniProt accession, a score or percentile that could not be computed, a rank that could not be taken), never zero. The four context_* columns are optional (v0.2): they are present, in this order, exactly when the manifest has a `context` block (`x-context-columns` lists them; they are not in `required`); a network that was not given at run time has its two columns null on every link. The values come from the Kinase Library (CC BY-NC-SA 3.0): see the manifest for the licence.",
+  "description": "One row of links.parquet (and links.csv), as a JSON object: one site x enzyme pair kept by the run. `required` lists the columns in file order. Each property carries `x-arrow-type`, the Arrow type of the parquet column, which the tests compare with the written file. A value that does not exist is null (an enzyme without a UniProt accession, a score or percentile that could not be computed, a rank that could not be taken), never zero. The four context_* columns are optional (v0.2): they are present, in this order, exactly when the manifest has a `context` block (`x-context-columns` lists them; they are not in `required`); a network that was not given at run time has its two columns null on every link. The `gate` column is optional too (v0.2, expression gate): present, last, exactly when the manifest has a `gate` block (`x-gate-columns`). The values come from the Kinase Library (CC BY-NC-SA 3.0): see the manifest for the licence.",
   "type": "object",
   "additionalProperties": false,
   "required": ["site_id", "enzyme_id", "enzyme_gene", "matrix", "kin_type", "log2_score", "percentile",
                "rank_percentile", "rank_score", "input_row"],
   "x-context-columns": ["context_omnipath", "context_omnipath_dc", "context_string", "context_string_dc"],
+  "x-gate-columns": ["gate"],
   "properties": {
     "site_id": {
       "type": ["string", "null"], "x-arrow-type": "Utf8",
@@ -29,6 +30,7 @@
     "context_omnipath": { "type": ["number", "null"], "minimum": 0, "maximum": 1, "x-arrow-type": "Float64", "description": "v0.2, optional: random walk with restart from the kinase (enzyme_id) to the site's protein in the OmniPath network (a ptmweave network): a probability. Null when the kinase or the protein is not a node of the network, the site has no UniProt accession, or the network was not given; 0 is a real zero (another connected component)" },
     "context_omnipath_dc": { "type": ["number", "null"], "minimum": 0, "x-arrow-type": "Float64", "description": "v0.2, optional: context_omnipath divided by the stationary probability of the walk without restart at the site's protein (degree correction, see the manifest's context.degree_correction); null as context_omnipath, and when the protein has no edge" },
     "context_string": { "type": ["number", "null"], "minimum": 0, "maximum": 1, "x-arrow-type": "Float64", "description": "v0.2, optional: as context_omnipath for the STRING v12 network (CC BY 4.0; the manifest carries the credit and the changes made)" },
-    "context_string_dc": { "type": ["number", "null"], "minimum": 0, "x-arrow-type": "Float64", "description": "v0.2, optional: degree-corrected context_string" }
+    "context_string_dc": { "type": ["number", "null"], "minimum": 0, "x-arrow-type": "Float64", "description": "v0.2, optional: degree-corrected context_string" },
+    "gate": { "type": ["boolean", "null"], "x-arrow-type": "Boolean", "description": "v0.2, optional (expression gate): true when enzyme_id is in the list of proteins detected in the study, false when it is not, null when the link has no enzyme accession (enzyme_id null or not a canonical UniProt accession): unknown, not 'not detected'. A flag, not a filter: no link is removed. Detected phosphosites are not evidence that the kinase is expressed; the list must be proteins detected in the study (for example a total proteome)" }
   }
 }

@@ -11,6 +11,7 @@ use crate::data::cache::{
     Origin, cache_dir as default_cache_dir, load_or_build_verified, load_or_build_with_progress,
 };
 use crate::data::{DataError, KinaseLibrary};
+use crate::expression::{ExpressionError, ExpressionTable};
 use crate::io::BundleError;
 use crate::io::{BundleSpec, BundleSummary, BundleWriter, LibraryInfo, SequenceInfo, utc_now};
 use crate::links::{ScoreControl, ScoreStats, StreamError, score_stream};
@@ -282,6 +283,13 @@ pub fn context_err(e: crate::context::ContextError) -> PipelineError {
     PipelineError::new(ErrorKind::Input, e.to_string()).hint(hint)
 }
 
+/// An [`ExpressionError`] as a pipeline error: the expression list is input.
+pub fn expression_err(e: ExpressionError) -> PipelineError {
+    PipelineError::new(ErrorKind::Input, e.to_string()).hint(
+        "the expressed list is one column `uniprot` of canonical UniProt accessions, the proteins detected in the study (for example a total proteome; detected phosphosites are not evidence that the kinase is expressed): .csv, .tsv, .txt or .parquet",
+    )
+}
+
 /// The network files of `options` as `(what, path)` for [`check_inputs_outside_out`].
 pub fn context_inputs(options: &ContextOptions) -> Vec<(&'static str, &Path)> {
     let mut v: Vec<(&'static str, &Path)> = Vec::new();
@@ -329,6 +337,13 @@ pub struct ScoreRequest {
     /// columns. With a network, the restart probability, tolerance and iteration limit and, for STRING, the
     /// threshold are required (there are no defaults).
     pub context: ContextOptions,
+    /// Expression gate (v0.2): a file with one column `uniprot` of the proteins detected in the study (`.csv`, `.tsv`,
+    /// `.txt` or `.parquet`; see [`crate::expression`]). `None`: no `gate` column. The list is read strictly; detected
+    /// phosphosites are not evidence of expression of the kinase.
+    pub expressed: Option<PathBuf>,
+    /// Recorded in the manifest (and named in errors) instead of the expressed path, for a list given in memory and
+    /// written to a temporary file.
+    pub expressed_label: Option<String>,
 }
 
 /// What a finished run returns.
@@ -419,8 +434,22 @@ pub fn run_score(
         inputs.push(("sequences file", p));
     }
     inputs.extend(context_inputs(&req.context));
+    if let Some(p) = &req.expressed {
+        inputs.push(("expressed list", p));
+    }
     check_inputs_outside_out(&req.out, &inputs)?;
     let mut warnings = Vec::new();
+    // The expression list is read first: a malformed list is refused before any heavy work.
+    let expressed = match &req.expressed {
+        Some(p) => {
+            let label = req
+                .expressed_label
+                .clone()
+                .unwrap_or_else(|| p.display().to_string());
+            Some(ExpressionTable::read_labeled(p, &label).map_err(expression_err)?)
+        }
+        None => None,
+    };
 
     let t0 = Instant::now();
     let lib = KinaseLibrary::open(&databases).map_err(|e: DataError| {
@@ -538,10 +567,11 @@ pub fn run_score(
         created: utc_now(),
         deterministic: false,
     };
-    let mut writer = BundleWriter::create_with_context(&req.out, spec, context).map_err(|e| {
-        PipelineError::new(ErrorKind::Bundle, e.to_string())
-            .hint("the --out folder must be writable and empty (or pass --overwrite)")
-    })?;
+    let mut writer =
+        BundleWriter::create_with(&req.out, spec, context, expressed).map_err(|e| {
+            PipelineError::new(ErrorKind::Bundle, e.to_string())
+                .hint("the --out folder must be writable and empty (or pass --overwrite)")
+        })?;
     let control = ScoreControl {
         progress,
         ..ScoreControl::default()
@@ -578,6 +608,14 @@ pub fn run_score(
         PipelineError::new(ErrorKind::Bundle, e.to_string())
             .hint("the output folder holds no manifest.json and is not a complete bundle")
     })?;
+    if let Some(g) = &summary.gate {
+        if g.kinases_detected == 0 {
+            warnings.push(
+                "gate: no kinase of the kinome is in the expressed list, so every gate is false (or null); the list must be the proteins detected in the study, for example a total proteome, in canonical UniProt accessions"
+                    .to_string(),
+            );
+        }
+    }
     Ok(ScoreOutcome {
         table,
         stats,
@@ -725,6 +763,8 @@ mod tests {
             overwrite: false,
             verify: false,
             context: ContextOptions::default(),
+            expressed: None,
+            expressed_label: None,
         };
         let e = run_score(&req, &crate::progress::NoProgress).unwrap_err();
         assert_eq!(e.kind, ErrorKind::Bundle);

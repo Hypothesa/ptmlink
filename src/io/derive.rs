@@ -14,9 +14,13 @@
 //! same networks and parameters (a test compares them), because a walk depends only on the network, the kinase and the
 //! parameters.
 //!
+//! A parent with the expression gate (`ptmlink score --expressed`) keeps it: the context columns are inserted before the
+//! `gate` column and the manifest's `gate` block is carried over unchanged. `ptmlink context` does not itself take an
+//! expression list.
+//!
 //! A parent that fails [`check_bundle`], or that already has context columns, is refused.
 
-use super::tables::links_schema;
+use super::tables::{GATE_COLUMN, links_schema};
 use super::writer::{Pq, digest_file};
 use super::{GIT_COMMIT, MANIFEST_FORMAT, check_bundle, csvw, utc_now};
 use crate::context::{CONTEXT_COLUMNS, ContextCounts, ContextTable, KinaseSet};
@@ -27,7 +31,8 @@ use crate::pipeline::{
 };
 use crate::progress::{Progress, ProgressUpdate, Stage};
 use arrow_array::{
-    Array, ArrayRef, Float64Array, RecordBatch, StringArray, UInt32Array, builder::Float64Builder,
+    Array, ArrayRef, BooleanArray, Float64Array, RecordBatch, StringArray, UInt32Array,
+    builder::Float64Builder,
 };
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 use serde_json::{Value, json};
@@ -38,6 +43,9 @@ use std::io::{BufWriter, Write};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
+
+/// Columns of the links table before the optional ones (`input_row` is the last).
+const LINKS_COLUMNS_LEN: usize = super::LINKS_COLUMNS.len();
 
 fn input(message: impl Into<String>) -> PipelineError {
     PipelineError::new(ErrorKind::Input, message)
@@ -73,6 +81,9 @@ fn csv_cell(a: &ArrayRef, i: usize) -> String {
     }
     if let Some(u) = a.as_any().downcast_ref::<UInt32Array>() {
         return u.value(i).to_string();
+    }
+    if let Some(b) = a.as_any().downcast_ref::<BooleanArray>() {
+        return b.value(i).to_string();
     }
     String::new()
 }
@@ -165,6 +176,8 @@ pub fn derive_context_bundle(
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
+    // A parent with the expression gate keeps its `gate` column last: the context columns go in before it.
+    let parent_has_gate = parent_manifest.get("gate").is_some_and(|g| !g.is_null());
     let parent_has_csv = parent_outputs
         .iter()
         .any(|o| o.get("file").and_then(Value::as_str) == Some("links.csv"));
@@ -250,12 +263,16 @@ pub fn derive_context_bundle(
         }
     }
     let out_links = out.join("links.parquet");
-    let mut pq = Pq::create(&out_links, links_schema(true)).map_err(|e| bundle(e.to_string()))?;
+    let mut pq = Pq::create(&out_links, links_schema(true, parent_has_gate))
+        .map_err(|e| bundle(e.to_string()))?;
     let mut csv = if parent_has_csv {
         let p = out.join("links.csv");
         let mut w = BufWriter::new(File::create(&p).map_err(|e| io(&p, e))?);
         let mut header: Vec<&str> = super::LINKS_COLUMNS.to_vec();
         header.extend(CONTEXT_COLUMNS);
+        if parent_has_gate {
+            header.push(GATE_COLUMN);
+        }
         csvw::row(&mut w, &header).map_err(|e| io(&p, e))?;
         Some((p, w))
     } else {
@@ -295,23 +312,27 @@ pub fn derive_context_bundle(
             }
             values.push(v);
         }
-        let mut cols: Vec<ArrayRef> = batch.columns().to_vec();
+        // The parent's own columns are the ten of the links table, then (with a gate) `gate`.
+        let own = LINKS_COLUMNS_LEN;
+        let mut cols: Vec<ArrayRef> = batch.columns()[..own].to_vec();
         cols.extend(
             builders
                 .iter_mut()
                 .map(|b| Arc::new(b.finish()) as ArrayRef),
         );
+        cols.extend(batch.columns()[own..].iter().cloned());
         if let Some((p, w)) = csv.as_mut() {
             for (i, v) in values.iter().enumerate() {
-                let mut line: Vec<String> = (0..batch.num_columns())
-                    .map(|c| csv_cell(batch.column(c), i))
-                    .collect();
+                let mut line: Vec<String> =
+                    (0..own).map(|c| csv_cell(batch.column(c), i)).collect();
                 line.extend(v.iter().map(|x| x.map_or(String::new(), |y| y.to_string())));
+                line.extend((own..batch.num_columns()).map(|c| csv_cell(batch.column(c), i)));
                 let refs: Vec<&str> = line.iter().map(String::as_str).collect();
                 csvw::row(w, &refs).map_err(|e| io(p, e))?;
             }
         }
-        let new = RecordBatch::try_new(links_schema(true), cols).map_err(|e| io(&out_links, e))?;
+        let new = RecordBatch::try_new(links_schema(true, parent_has_gate), cols)
+            .map_err(|e| io(&out_links, e))?;
         pq.write(&out_links, &new)
             .map_err(|e| bundle(e.to_string()))?;
         rows += new.num_rows() as u64;

@@ -58,7 +58,7 @@ mod tables;
 mod writer;
 
 pub use check::{CheckReport, Finding, Severity, check_bundle};
-pub use tables::{EDGE_COLUMNS, LINKS_COLUMNS};
+pub use tables::{EDGE_COLUMNS, GATE_COLUMN, LINKS_COLUMNS};
 pub use writer::{
     BundleError, BundleSpec, BundleSummary, BundleWriter, InputFile, InputLicence, LibraryInfo,
     SequenceInfo, write_bundle,

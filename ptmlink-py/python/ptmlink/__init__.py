@@ -3,7 +3,9 @@
 Version 0.1 scores sites against the Kinase Library motif matrices and writes a result bundle (links, edges, sites,
 manifest). Version 0.2 adds network context: with a network (OmniPath through a ptmweave network folder, and/or STRING
 v12) every link also gets the context columns of a random walk with restart from the kinase to the site's protein
-(:func:`score` with ``omnipath=...``, or :func:`context` on an existing bundle). The scoring runs in Rust with the GIL released; this module converts inputs, forwards progress and reads
+(:func:`score` with ``omnipath=...``, or :func:`context` on an existing bundle), and an expression gate: with
+``expressed=...`` (the proteins detected in the study; detected phosphosites are not evidence of expression of the
+kinase) every link also gets a ``gate`` flag. The scoring runs in Rust with the GIL released; this module converts inputs, forwards progress and reads
 the results back as pyarrow tables.
 
 How the tables reach Python. The Rust side always writes a normal bundle (``links.parquet`` and the other files, into
@@ -166,6 +168,7 @@ def score(
     string_aliases: str | _os.PathLike[str] | None = None,
     string_threshold: int | None = None,
     rwr: tuple[float, float, int] | Mapping[str, float] | None = None,
+    expressed: Any = None,
 ) -> "pa.Table":
     """Score PTM sites against the Kinase Library and return the links.
 
@@ -221,6 +224,14 @@ def score(
     rwr : tuple (restart, tol, max_iter) or dict with those keys, optional
         The random walk with restart: restart probability in (0, 1], L1 tolerance, and the most iterations. No
         defaults, for the same reason as the threshold. Required with a network.
+    expressed : str, os.PathLike, iterable of str, pandas.Series or pyarrow.Array, optional
+        The expression gate: the proteins **detected in the study** (for example a total proteome), as UniProt
+        accessions: a file with one column ``uniprot`` (``.csv``, ``.tsv``, ``.txt`` or ``.parquet``), or the
+        accessions in memory. Adds the nullable boolean column ``gate`` (below). **Detected phosphosites are not
+        evidence of expression of the kinase**: do not pass the proteins of the sites table. The input is strict:
+        every accession must be canonical (``-1`` accepted), a file with any other column is an error, a list
+        with an invalid accession is refused with its lines, duplicates are merged and counted, and an empty list is
+        refused. The gate is a flag, not a filter: no link is dropped.
 
     Returns
     -------
@@ -232,7 +243,9 @@ def score(
         ``context_string``, ``context_string_dc`` (the random-walk probability from the kinase to the site's protein,
         and the same divided by the protein's stationary probability; null where the kinase or the protein is not in
         the network or the site has no UniProt accession, and null in both columns of a network that was not given;
-        the manifest counts each reason per network). The run's ``manifest.json`` text is in
+        the manifest counts each reason per network). With ``expressed``, a last nullable boolean column ``gate``
+        follows: true when the link's ``enzyme_id`` is in the list, false when it is not, null when the link has no
+        kinase accession (the manifest's ``gate`` block counts all three). The run's ``manifest.json`` text is in
         ``table.schema.metadata[b"ptmlink.manifest"]``. Use ``.to_pandas()`` for a DataFrame.
 
     Raises
@@ -265,6 +278,7 @@ def score(
         tmp = _Path(tmp_name)
         sites_path, sites_label = _prepare_sites(sites, tmp)
         seq_path, seq_label = _prepare_sequences(sequences, tmp)
+        expressed_path, expressed_label = _prepare_expressed(expressed, tmp)
         bundle = _Path(out) if out is not None else tmp / "bundle"
         info = _ptmlink.run_score(
             str(sites_path),
@@ -285,6 +299,8 @@ def score(
             threads,
             progress,
             *_network_args(omnipath, string_links, string_aliases, string_threshold, rwr),
+            None if expressed_path is None else str(expressed_path),
+            expressed_label,
         )
         try:
             table = pq.read_table(bundle / "links.parquet", memory_map=False)
@@ -296,6 +312,42 @@ def score(
     table = table.replace_schema_metadata(metadata)
     _warn_about(info)
     return table
+
+
+def _prepare_expressed(expressed: Any, tmp: _Path) -> tuple[_Path | None, str | None]:
+    """The path of the expressed list and the label for the manifest (None: the path itself).
+
+    A path is used as it is (the Rust reader is strict about its layout). Accessions in memory (an iterable of strings,
+    a pandas Series, a pyarrow Array) are written as the one-column file the reader wants; anything that is not a plain
+    sequence of strings is refused here, so that a table of several columns is never silently cut to one.
+    """
+    if expressed is None:
+        return None, None
+    if isinstance(expressed, (str, _os.PathLike)):
+        return _Path(expressed), None
+    if hasattr(expressed, "columns") or hasattr(expressed, "column_names"):
+        raise InputError(
+            "expressed: a table has several columns; pass the one column of accessions (for example df['uniprot']), "
+            "or a file with a single column `uniprot`"
+        )
+    if isinstance(expressed, Mapping):
+        raise InputError("expressed: expected a path or an iterable of UniProt accessions, got a mapping")
+    try:
+        items = list(expressed.to_pylist() if hasattr(expressed, "to_pylist") else expressed)
+    except TypeError as e:
+        raise InputError(
+            f"expressed: expected a path or an iterable of UniProt accessions, got {type(expressed).__name__}"
+        ) from e
+    path = tmp / "expressed.txt"
+    with open(path, "w", encoding="utf-8", newline="") as fh:
+        fh.write("uniprot\n")
+        for i, acc in enumerate(items, start=1):
+            if not isinstance(acc, str):
+                raise InputError(f"expressed: item {i} is {acc!r}, not a UniProt accession string")
+            if "," in acc or "\t" in acc or "\n" in acc or "\r" in acc:
+                raise InputError(f"expressed: item {i} ({acc!r}) is not a UniProt accession")
+            fh.write(acc + "\n")
+    return path, f"in-memory accessions ({type(expressed).__name__})"
 
 
 def _rwr_tuple(rwr: Any) -> tuple[float, float, int] | None:

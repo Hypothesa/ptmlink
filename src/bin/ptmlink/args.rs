@@ -87,7 +87,7 @@ pub enum Command {
     Score(Box<ScoreArgs>),
     /// Add network context (OmniPath, STRING) to the links of an existing bundle; the result is a new bundle.
     #[command(
-        after_help = "EXAMPLE:\n  ptmlink context --links links/ --omnipath omnipath-net/ --rwr-restart R --rwr-tol T --rwr-max-iter N --out links-ctx/\n\nThe bundle given is never changed. There is no default for the walk parameters or for the STRING threshold: they are chosen on training folds in the calibration phase, so you give them. ptmlink never downloads a network: bring a ptmweave network folder (OmniPath) and/or the STRING v12 human links and aliases files. STRING is CC BY 4.0: the manifest credits it and lists the changes made."
+        after_help = "EXAMPLE:\n  ptmlink context --links links/ --omnipath omnipath-net/ --rwr-restart R --rwr-tol T --rwr-max-iter N --out links-ctx/\n\nThe bundle given is never changed (an expression `gate` column it has is kept, last). There is no default for the walk parameters or for the STRING threshold: they are chosen on training folds in the calibration phase, so you give them. ptmlink never downloads a network: bring a ptmweave network folder (OmniPath) and/or the STRING v12 human links and aliases files. STRING is CC BY 4.0: the manifest credits it and lists the changes made."
     )]
     Context(Box<ContextArgs>),
     /// Validate a result bundle (manifest, schema, sizes, sha256, row counts); exit 1 on errors.
@@ -256,6 +256,13 @@ pub struct ScoreArgs {
     /// Network context columns (v0.2): give a network and the walk parameters.
     #[command(flatten)]
     pub network: NetworkArgs,
+    /// Expression gate (v0.2): a file with one column `uniprot` (header exactly `uniprot`; .csv, .tsv, .txt or
+    /// .parquet) of the proteins DETECTED IN THE STUDY, for example a total proteome. Adds a `gate` column: true when
+    /// the kinase is in the list, false when not, null when the link has no kinase accession. A flag, not a filter:
+    /// no link is dropped. Detected phosphosites are NOT evidence that the kinase is expressed: do not give the
+    /// proteins of the sites table here. Any other column, or an accession that is not canonical, is an error.
+    #[arg(long, value_name = "FILE", help_heading = "Expression gate")]
+    pub expressed: Option<PathBuf>,
 }
 
 /// `--string-threshold`: an integer from 0 to 1000 (STRING's combined_score scale).

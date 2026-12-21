@@ -8,6 +8,18 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Expression gate (task 9.1): `ptmlink score --expressed FILE` (Python `score(..., expressed=...)`, a path or accessions in
+  memory) adds the nullable boolean column `gate` to the links: true when the link's kinase is in the list of proteins
+  detected in the study, false when it is not, null when the link has no kinase accession (counted by reason). A flag,
+  not a filter: no link is dropped, and the edges are unchanged. The input is strict: one column `uniprot` (exactly that
+  header) of canonical UniProt accessions, as `.csv`, `.tsv`, `.txt` or `.parquet`; another column, an invalid accession
+  (the error lists the lines) or an empty list is an error, duplicates are merged and counted. **Detected phosphosites are
+  not evidence of expression of the kinase**; the list must be proteins detected in the study (a warning is given when no
+  kinase of the kinome is in it). Manifest `gate` block (file and sha256, rows, accessions, duplicates, links true, false
+  and null, kinases of the kinome detected and not); `ptmlink check` verifies the column, the block, the counts and one
+  value per kinase; links and manifest schemas additive, format stays `ptmlink-links/1`. `ptmlink context` keeps the
+  `gate` column of its parent bundle (the context columns go in before it); it does not take an expression list.
+
 - Speed of network context (task 8.4): `benches/context.rs` (criterion), `examples/speed_context.rs` (peak memory) and the
   doc-hidden seeded generator `ptmlink::context::invented` for an invented 2 x 10^4-node, 5 x 10^5-edge graph, with the
   report `benchmarks/reports/SPEED_CONTEXT.md` (graph build 246 ms, one walk 15 to 22 ms, 300 walks 5.8 s on 1 thread and

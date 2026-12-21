@@ -63,6 +63,22 @@ protein is not in the network or the site has no UniProt accession, and a networ
 The manifest (in the table's metadata) counts every reason per network. There are no defaults for `rwr` and
 `string_threshold`: a call with a network and without them raises `InputError`, with a hint.
 
+### Expression gate
+
+```python
+links = ptmlink.score(sites, sequences, expressed=detected)     # detected: a path, an iterable of accessions, a Series
+```
+
+`expressed` is the list of proteins **detected in the study** (for example a total proteome), as UniProt accessions: a
+file with one column `uniprot` (`.csv`, `.tsv`, `.txt`, `.parquet`), or the accessions in memory (a list, a set, a
+generator, a pandas `Series`, a pyarrow `Array`; a table with several columns is refused). The table gets a last
+nullable boolean column `gate`: true when the link's `enzyme_id` is in the list, false when it is not, null when the
+link has no kinase accession. **Detected phosphosites are not evidence of expression of the kinase**: do not pass the
+proteins of the sites table. The gate is a flag, not a filter: no link is dropped. The input is strict: an invalid
+accession (the `InputError` names the lines), another column or an empty list is an error; duplicates are merged and
+counted in the manifest's `gate` block. `ptmlink.context(bundle, ...)` keeps the `gate` column of a bundle that has one
+(the context columns go in before it); it does not take an expression list.
+
 ```python
 ctx = ptmlink.context(bundle, *, omnipath=None, string_links=None, string_aliases=None, string_threshold=None,
                       rwr=None, out=None, overwrite=False, progress=None, threads=None) -> pyarrow.Table

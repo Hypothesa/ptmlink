@@ -10,6 +10,10 @@ was not run is listed at the end. The limits of v0.2 (context, calibration) are 
   structure, or the interaction network. A high percentile says the sequence fits the kinase's motif better than most
   of the reference phosphoproteome does; it does **not** say the kinase modifies the site. Network context, an
   expression gate and a calibrated probability are planned for v0.2.
+- **The expression gate is a flag from a list you bring, not a measurement of the kinase.** `gate` says whether the
+  kinase's accession is in a list of proteins you give. Detected phosphosites are not evidence that the kinase is
+  expressed, so the list must be proteins detected in the study (for example a total proteome); a list of the proteins
+  of the sites table would say nothing about the kinases. A kinase without a UniProt accession has a null gate.
 - **A percentile is a rank against a reference, not a probability.** It is taken against the package's scored
   reference phosphoproteome of the kinase's type. Different reference sets would give different percentiles.
 - **Kinases only.** The data model says `enzyme`, but v0.1 has the 311 Ser/Thr and 93 tyrosine matrices of the

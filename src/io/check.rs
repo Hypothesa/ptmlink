@@ -187,23 +187,25 @@ impl Checks {
         let facts = Facts::from_manifest(&manifest);
         // The context columns are in the tables if and only if the manifest has a `context` block.
         let has_ctx = manifest.get("context").is_some_and(|c| !c.is_null());
+        // The `gate` column is in the tables if and only if the manifest has a `gate` block (it is the last column).
+        let has_gate = manifest.get("gate").is_some_and(|c| !c.is_null());
         let sites = self.check_sites(dir, &declared);
         let mut content = Issues::default();
         let site_info: Option<Vec<SiteRow>> =
             sites.as_ref().map(|s| site_rows(&s.rows, &mut content));
-        let csv_rows = self.read_links_csv(dir, &declared, has_ctx);
+        let csv_rows = self.read_links_csv(dir, &declared, has_ctx, has_gate);
         // The rows of both tables are visited while they are decoded; the content checks need sites.csv, so they
         // are skipped when it cannot be read (reported already).
         let mut links_acc = site_info
             .as_deref()
-            .map(|s| LinksAcc::new(s, facts.clone(), csv_rows.as_deref(), has_ctx));
+            .map(|s| LinksAcc::new(s, facts.clone(), csv_rows.as_deref(), has_ctx, has_gate));
         let mut edges_acc = EdgesAcc::new(facts.clone());
         let links = self.check_table(
             dir,
             "links.parquet",
             LINKS_SCHEMA,
             &declared,
-            has_ctx,
+            (has_ctx, has_gate),
             &mut |b| {
                 if let Some(a) = links_acc.as_mut() {
                     a.batch(b);
@@ -215,7 +217,7 @@ impl Checks {
             "edges.parquet",
             EDGES_SCHEMA,
             &declared,
-            false,
+            (false, false),
             &mut |b| {
                 edges_acc.batch(b);
             },
@@ -294,6 +296,7 @@ impl Checks {
                 }
             }
             self.check_links_vs_sites(&acc, site_info, &manifest);
+            self.check_gate(&manifest, &acc, links.as_ref());
             if let Some(w) = count(&manifest, "counts.edges.links_with_ids") {
                 if w != acc.edgeable {
                     self.error(
@@ -344,6 +347,7 @@ impl Checks {
         dir: &Path,
         declared: &BTreeMap<String, u64>,
         context: bool,
+        gate: bool,
     ) -> Option<Vec<Vec<String>>> {
         let p = dir.join("links.csv");
         if !p.is_file() {
@@ -367,6 +371,9 @@ impl Checks {
         let mut want: Vec<&str> = super::LINKS_COLUMNS.to_vec();
         if context {
             want.extend(crate::context::CONTEXT_COLUMNS);
+        }
+        if gate {
+            want.push(super::GATE_COLUMN);
         }
         if header.iter().map(String::as_str).collect::<Vec<_>>() != want
             || rows.iter().any(|r| r.len() != want.len())
@@ -540,7 +547,7 @@ impl Checks {
         file: &str,
         schema_text: &str,
         declared: &BTreeMap<String, u64>,
-        context: bool,
+        optional: (bool, bool),
         visit: &mut dyn FnMut(&RecordBatch),
     ) -> Option<Table> {
         let p = dir.join(file);
@@ -557,7 +564,7 @@ impl Checks {
                 return None;
             }
         };
-        for problem in column_problems(&table.columns, &schema, context) {
+        for problem in column_problems(&table.columns, &schema, optional) {
             self.error("parquet.columns", format!("{file}: {problem}"));
         }
         if let Some(d) = declared.get(file) {
@@ -741,6 +748,138 @@ impl Checks {
             },
             "inputs.sites.rows = counts.sites.read",
         );
+    }
+
+    /// The `gate` block against the links: the column is there exactly when the block is (checked with the columns), the
+    /// counts of true, false and null links equal the manifest's, the nulls are those of the links without an enzyme
+    /// accession, a kinase has one value, and the block's own sums agree. What the bundle cannot show is whether the
+    /// expressed list was the one named: the file's sha256 is recorded, not checkable here.
+    fn check_gate(&mut self, m: &Value, acc: &super::content::LinksAcc<'_>, links: Option<&Table>) {
+        let Some(g) = m.get("gate").filter(|c| !c.is_null()) else {
+            return;
+        };
+        let mut identity = |ok: Option<bool>, what: &str| {
+            if ok == Some(false) {
+                self.findings.push(Finding {
+                    severity: Severity::Error,
+                    code: "counts.identity",
+                    message: format!("gate: {what} does not hold"),
+                });
+            }
+        };
+        let get = |p: &str| count(g, p);
+        let written = count(m, "counts.links.written");
+        identity(
+            match (
+                get("expressed.rows_read"),
+                get("expressed.accessions"),
+                get("expressed.duplicates"),
+                get("expressed.invalid"),
+            ) {
+                (Some(r), Some(a), Some(d), Some(i)) => Some(r == a + d + i),
+                _ => None,
+            },
+            "expressed.rows_read = accessions + duplicates + invalid",
+        );
+        identity(
+            get("expressed.accessions").map(|a| a >= 1),
+            "expressed.accessions >= 1 (a list with no accession is refused)",
+        );
+        identity(
+            get("expressed.invalid").map(|i| i == 0),
+            "expressed.invalid = 0 (a list with an invalid accession is refused, so none is recorded)",
+        );
+        identity(
+            match (
+                get("links.true"),
+                get("links.false"),
+                get("links.null"),
+                written,
+            ) {
+                (Some(t), Some(f), Some(n), Some(w)) => Some(t + f + n == w),
+                _ => None,
+            },
+            "links.true + false + null = counts.links.written",
+        );
+        identity(
+            sum_map(g, "links.null_by_reason")
+                .zip(get("links.null"))
+                .map(|(a, b)| a == b),
+            "links.null = sum(null_by_reason)",
+        );
+        identity(
+            match (
+                get("kinases.in_kinome"),
+                get("kinases.detected"),
+                get("kinases.not_detected"),
+            ) {
+                (Some(k), Some(d), Some(n)) => Some(k == d + n),
+                _ => None,
+            },
+            "kinases.in_kinome = detected + not_detected",
+        );
+        identity(
+            get("kinases.detected")
+                .zip(get("expressed.accessions"))
+                .map(|(d, a)| d <= a),
+            "kinases.detected <= expressed.accessions",
+        );
+        // The rows.
+        let s = &acc.gate_seen;
+        let null_rows: u64 = s.null_by_reason.values().sum();
+        for (what, rows, want) in [
+            ("true", s.true_links, get("links.true")),
+            ("false", s.false_links, get("links.false")),
+            ("null", null_rows, get("links.null")),
+        ] {
+            if want.is_some_and(|w| w != rows) {
+                self.error(
+                    "counts.rows",
+                    format!(
+                        "{rows} links have gate {what} in links.parquet, the manifest says {}",
+                        want.unwrap_or(0)
+                    ),
+                );
+            }
+        }
+        if let Some(n) = links.and_then(|t| t.nulls.get("gate").copied()) {
+            if n != null_rows {
+                self.error(
+                    "counts.rows",
+                    format!("{n} null gates in links.parquet, but {null_rows} links lack a kinase accession"),
+                );
+            }
+        }
+        for (reason, rows) in &s.null_by_reason {
+            let want = g
+                .pointer(&format!("/links/null_by_reason/{reason}"))
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
+            if want != *rows {
+                self.error(
+                    "counts.rows",
+                    format!("{rows} links have a null gate for {reason} in links.parquet, the manifest says {want}"),
+                );
+            }
+        }
+        // Kinases seen on links are some of the kinome's.
+        for (what, seen, key) in [
+            ("detected", s.true_enzymes.len() as u64, "kinases.detected"),
+            (
+                "not detected",
+                s.false_enzymes.len() as u64,
+                "kinases.not_detected",
+            ),
+        ] {
+            if get(key).is_some_and(|k| seen > k) {
+                self.error(
+                    "counts.identity",
+                    format!(
+                        "gate: links.parquet has {seen} distinct kinases {what}, more than the manifest's {key}"
+                    ),
+                );
+            }
+        }
     }
 
     /// The `context` block against the tables: nulls per context column equal the manifest's counts (a network that was
@@ -1015,7 +1154,11 @@ fn guarded<T>(f: impl FnOnce() -> T) -> Result<T, String> {
 }
 
 /// Differences between the table's columns and a schema's `required` list, types and nullability.
-fn column_problems(found: &[(String, String, bool)], schema: &Value, context: bool) -> Vec<String> {
+fn column_problems(
+    found: &[(String, String, bool)],
+    schema: &Value,
+    (context, gate): (bool, bool),
+) -> Vec<String> {
     let mut out = Vec::new();
     let mut want: Vec<&str> = schema
         .get("required")
@@ -1024,6 +1167,9 @@ fn column_problems(found: &[(String, String, bool)], schema: &Value, context: bo
         .unwrap_or_default();
     if context {
         want.extend(crate::context::CONTEXT_COLUMNS);
+    }
+    if gate {
+        want.push(super::GATE_COLUMN);
     }
     let names: Vec<&str> = found.iter().map(|c| c.0.as_str()).collect();
     if names != want {
@@ -1409,6 +1555,40 @@ static CONTEXT: T = T::Obj(&[
     ),
     ("parent", &T::Opt(&CONTEXT_PARENT)),
 ]);
+static GATE: T = T::Obj(&[
+    ("rule", &T::Const(crate::expression::GATE_RULE)),
+    ("note", &T::Const(crate::expression::GATE_NOTE)),
+    (
+        "expressed",
+        &T::Obj(&[
+            ("file", &T::Str),
+            ("sha256", &T::Sha),
+            ("rows_read", &T::Int),
+            ("accessions", &T::Int),
+            ("duplicates", &T::Int),
+            ("invalid", &T::Int),
+        ]),
+    ),
+    (
+        "links",
+        &T::Obj(&[
+            ("true", &T::Int),
+            ("false", &T::Int),
+            ("null", &T::Int),
+            ("null_by_reason", &T::Map(&T::Int)),
+        ]),
+    ),
+    (
+        "kinases",
+        &T::Obj(&[
+            ("in_kinome", &T::Int),
+            ("detected", &T::Int),
+            ("not_detected", &T::Int),
+            ("without_accession", &T::Int),
+            ("invalid_accession", &T::Int),
+        ]),
+    ),
+]);
 static MANIFEST: T = T::Obj(&[
     ("format", &T::Const(MANIFEST_FORMAT)),
     (
@@ -1460,13 +1640,19 @@ static MANIFEST: T = T::Obj(&[
 /// Empty when the manifest has the shape.
 pub fn manifest_errors(m: &Value) -> Vec<String> {
     let mut errs = Vec::new();
-    // `context` is the one optional key (additive in format 1): checked on its own, present or not.
+    // `context` and `gate` are the optional keys (additive in format 1): each is checked on its own, present or not.
     match m.as_object() {
-        Some(o) if o.contains_key("context") => {
+        Some(o) if o.contains_key("context") || o.contains_key("gate") => {
             let mut rest = o.clone();
-            let ctx = rest.remove("context").unwrap_or(Value::Null);
+            let ctx = rest.remove("context");
+            let gate = rest.remove("gate");
             walk(&MANIFEST, &Value::Object(rest), "", &mut errs);
-            walk(&CONTEXT, &ctx, "/context", &mut errs);
+            if let Some(ctx) = ctx {
+                walk(&CONTEXT, &ctx, "/context", &mut errs);
+            }
+            if let Some(gate) = gate {
+                walk(&GATE, &gate, "/gate", &mut errs);
+            }
         }
         _ => walk(&MANIFEST, m, "", &mut errs),
     }

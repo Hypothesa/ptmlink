@@ -97,6 +97,15 @@ Network context:
       --rwr-max-iter <N>
           Most iterations of the walk (at least 1). No default
 
+Expression gate:
+      --expressed <FILE>
+          Expression gate (v0.2): a file with one column `uniprot` (header exactly `uniprot`; .csv,
+          .tsv, .txt or .parquet) of the proteins DETECTED IN THE STUDY, for example a total
+          proteome. Adds a `gate` column: true when the kinase is in the list, false when not, null
+          when the link has no kinase accession. A flag, not a filter: no link is dropped. Detected
+          phosphosites are NOT evidence that the kinase is expressed: do not give the proteins of
+          the sites table here. Any other column, or an accession that is not canonical, is an error
+
 EXAMPLE:
   ptmlink score --sites sites.csv --sequences human.fasta --out links/ --top-k 10
 

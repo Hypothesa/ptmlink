@@ -11,6 +11,7 @@
 
 pub mod context;
 pub mod data;
+pub mod expression;
 #[cfg(feature = "fetch")]
 pub mod fetch;
 pub mod ids;
