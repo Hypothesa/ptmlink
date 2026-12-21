@@ -805,6 +805,14 @@ fn schemas_reject_what_they_should() {
 
 #[test]
 fn packaged_schema_copies_are_identical() {
+    // The copies live in the repository's ptmlink-py package, which the crate does not ship (Cargo.toml exclude).
+    // Inside the crate this check is skipped; in the repository tools/check_release.py enforces it in CI.
+    if !root().join("ptmlink-py").is_dir() {
+        eprintln!(
+            "skipped: ptmlink-py/ is not part of the crate; tools/check_release.py checks the copies"
+        );
+        return;
+    }
     for f in [
         "links.schema.json",
         "edges.schema.json",

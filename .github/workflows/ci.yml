@@ -149,8 +149,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: package contents
-        run: cargo package --locked --list -p ptmlink
+      - name: package contents (no development files, no Kinase Library data; tools/check_package.py)
+        run: cargo package --locked --list -p ptmlink | python3 tools/check_package.py -
+      # Builds the packaged crate (cargo's own verification), then runs its tests from the unpacked copy: the tests
+      # that read fixtures must pass from what crates.io will hold, not only from the repository.
+      - name: packaged crate builds and its tests pass
+        run: |
+          cargo package --locked -p ptmlink
+          cargo test --locked --all-features --no-fail-fast --manifest-path target/package/ptmlink-0.1.0/Cargo.toml
       # --dry-run only: this workflow never publishes.
       - run: cargo publish --locked --dry-run -p ptmlink
 
