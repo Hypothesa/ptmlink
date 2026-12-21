@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- API stability test (`ptmlink-py/tests/test_ptmweave_contract.py`) pins the Python API that ptmweave 0.2.0 uses (built
+  against 604dc15); it passes on 604dc15 and on feat/v0.2. "API stability" sections in `docs/python.md` and `RELEASING.md`:
+  for 0.1.x the signatures are frozen, later versions only add. I-2 written in `docs/INTEGRATION.md` (task 11.2 stays open).
+
 - Expression gate (task 9.1): `ptmlink score --expressed FILE` (Python `score(..., expressed=...)`, a path or accessions in
   memory) adds the nullable boolean column `gate` to the links: true when the link's kinase is in the list of proteins
   detected in the study, false when it is not, null when the link has no kinase accession (counted by reason). A flag,

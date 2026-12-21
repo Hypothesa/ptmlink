@@ -167,6 +167,15 @@ The calibration that v0.2 fits is published separately, under CC BY-NC-SA 3.0 (i
 from curated resources), as a GitHub release asset with its own Zenodo record. It is never inside the crate, the wheels
 or the repository. A release of ptmlink must not contain it.
 
+## 9. API stability (the contract test)
+
+ptmweave 0.2.0 was built against the v0.1.0 code (604dc15). For 0.1.x the Python calls it uses are frozen: `fetch`,
+`score` (`sites`, `sequences`, `library`, `min_percentile`, `out`, `cache`), `check`, `read`, the edge columns (format v1
+plus `score_kind`), the link and site columns and the manifest keys listed in `docs/python.md` ("API stability"). Later
+versions may only add keyword arguments, columns and manifest keys; never remove, rename or retype one. Before a
+release: `pytest ptmlink-py/tests/test_ptmweave_contract.py` passes (it is part of the normal `pytest -q`). If it fails,
+the release is blocked; fix the code additively, never the test.
+
 ## Never
 
 - Publish or tag from a dirty tree, or from a branch other than `main`.

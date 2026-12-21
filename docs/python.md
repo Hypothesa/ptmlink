@@ -104,6 +104,28 @@ report = ptmlink.check("links/")     # CheckReport: .ok, .findings (Finding: sev
   unreadable file or another format. It does not validate; use `check` for that.
 - `check` never raises for a malformed bundle: that is a finding. It is the same validation as `ptmlink check`.
 
+## API stability
+
+ptmweave 0.2.0 calls `ptmlink.score` and was built against ptmlink commit 604dc15 (the v0.1.0 code). **For 0.1.x these
+are frozen:**
+
+- `ptmlink.fetch(version=, cache=, from_installed=)` returns a dict with the keys `databases`, `package`, `version`,
+  `url`, `sha256`, `retrieved`, `licence`, `ptmlink_version`.
+- `ptmlink.score(sites, sequences=, library=, *, min_percentile=, out=, cache=)` (a `site_id` DataFrame, a dict of
+  sequences, the `databases` folder, a float, a `Path`, a folder) returns a `pyarrow.Table`.
+- `ptmlink.check(out)` returns an object with `.ok` and `.findings`, each finding with `.message`.
+- `ptmlink.read(out)` returns `.links`, `.edges`, `.sites` (pyarrow tables, `.to_pandas()` works) and `.manifest`.
+  `edges` has the ten columns of ptmweave's format v1 in order plus `score_kind`, with `score_kind` equal to
+  `percentile`, `source_db` equal to `kinase_library` and one edge per (`source_id`, `target_id`); `links` has
+  `enzyme_id` and `enzyme_gene`; `sites` has `status` (`unused` for a site not used) and `reason`; the manifest keys
+  `generator.version`, `generator.git_commit`, `inputs.library.sdist_sha256`, `inputs.library.version`,
+  `options.parity_library_verified` and `citations[].doi`.
+
+Later versions may only **add** keyword arguments, columns and manifest keys, never remove, rename or retype one. The v0.2
+additions (`omnipath`, `string_*`, `rwr`, `expressed`, the `context_*` columns, `gate`) are additive. The guard is
+`ptmlink-py/tests/test_ptmweave_contract.py`, which runs in CI on every change and passes on 604dc15 and on feat/v0.2
+(2026-12-22). A change that fails it is a breaking change: fix the code, not the test.
+
 ## Errors and warnings
 
 | class | when |
