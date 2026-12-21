@@ -28,15 +28,17 @@
 //! * **Acceptor.** The centre must be S, T or Y in either case, else the package raises. Here: [`WindowError::NotAcceptor`];
 //!   a `_` centre is its own reason, [`WindowError::CentrePad`]. A Tyr centre in a Ser/Thr scoring, or the reverse,
 //!   is a type mismatch there; here the acceptor chooses the type, so it cannot arise ([`Acceptor::kind`]).
-//! * **Alphabet.** The package accepts the 20 amino acids, `s t y`, `X x - _ *` (after upper-casing) and refuses
-//!   anything else (`U`, `B`, `Z`, `J`, `O`, digits). Here those are [`WindowError::InvalidResidue`] by default;
+//! * **Alphabet.** The batch route (`PhosphoProteomics(..., drop_invalid_subs=True)`, the parity target) accepts the
+//!   20 upper-case amino acids, `s t y`, `X x - _ *` and refuses anything else, **including every other lower-case
+//!   letter** (`valid_aa` is case-sensitive; the per-site route upper-cased them: the parity gate found 20 windows
+//!   in lower case that the batch route drops), `U`, `B`, `Z`, `J`, `O` and digits. Here those are [`WindowError::InvalidResidue`] by default;
 //!   [`Unrecognised::Ignore`] maps them to [`OTHER`] instead (an option the package does not have).
 //! * **Zero contribution.** Probed: a window of only `X`, only `-`, or only `_` around S scores exactly like the
 //!   others and adds nothing but the centre term; a pad or `X` at a matrix position contributes 0 to the log2 score,
 //!   it does not use a column, and is not a penalty. Positions outside the matrices (-7, -6, 5..7) are ignored the
 //!   same way.
-//! * **Case.** Letters are upper-cased, so `aaaaaaasaaaaaaa` equals the upper-case window. The centre is always
-//!   taken as the unprimed acceptor. A lower-case `s t y` off-centre is a primed phospho-residue (matrix columns
+//! * **Case.** Only `s t y` (and `x`) may be lower case off-centre; `aaaaaaasaaaaaaa` is refused. The centre may be
+//!   lower case (`s`, `t`, `y`) and is always taken as the unprimed acceptor. A lower-case `s t y` off-centre is a primed phospho-residue (matrix columns
 //!   `s t y`) only when the package is asked for `pp=True`; by default (`pp=False`) it is upper-cased to S, T, Y.
 //!   [`EncodeOptions::priming`] is that switch and defaults to the package default, off.
 //! * **Length.** The package takes the middle of any odd-length string (and refuses even ones), trimming or padding
@@ -249,7 +251,10 @@ fn flank_code(c: char, priming: bool) -> Option<u8> {
         '_' => Some(PAD),
         'X' | 'x' | '-' | '*' => Some(OTHER),
         's' | 't' | 'y' if priming => residue_index(c),
-        c if c.is_ascii_alphabetic() => residue_index(c.to_ascii_uppercase()),
+        // `s t y` without priming are the unmodified S, T, Y; every other lower-case letter is outside the
+        // batch route's alphabet.
+        's' | 't' | 'y' => residue_index(c.to_ascii_uppercase()),
+        c if c.is_ascii_uppercase() => residue_index(c),
         _ => None,
     }
 }
@@ -313,12 +318,21 @@ mod tests {
     #[test]
     fn example_lowercase_centre_and_flanks() {
         let up = encode("AAAAAAASAAAAAAA").unwrap();
+        // The batch route refuses lower-case letters other than s t y x (its alphabet is case-sensitive); the
+        // per-site route upper-cased them. ptmlink follows the batch route (parity gate, 20 windows).
         assert_eq!(
-            encode("aaaaaaasaaaaaaa").unwrap(),
-            up,
-            "lower case is upper-cased"
+            encode("aaaaaaasaaaaaaa").unwrap_err(),
+            WindowError::InvalidResidue {
+                found: 'a',
+                offset: -7
+            }
         );
-        assert_eq!(encode("AAAAAAAsAAAAAAA").unwrap(), up);
+        assert_eq!(
+            encode("AAAAAAAsAAAAAAA").unwrap(),
+            up,
+            "a lower-case acceptor is the acceptor"
+        );
+        assert_eq!(encode("AAAAAAAsAAAAAAx").unwrap()[14], OTHER);
         // a lower-case s/t/y in a flank is an unprimed S (package default pp=False) ...
         let off = encode("AAAAAAsSAAAAAAA").unwrap();
         assert_eq!(off[6], 15);
