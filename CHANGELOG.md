@@ -9,6 +9,7 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 
 - `tools/check_public_safe.py` (phase 0 review): scans archive members (gzip, bz2, xz, zip, tar, nested) and the raw bytes of binary files for the matrix header; flags archives and data containers outside `tests/fixtures/` by extension whatever their size; also flags the 23 column names in any order outside fixtures (the real-order header is forbidden everywhere); `--history` scans `git log -p --all` and every committed file name; the README "invented" test is a whole-word match in the last cell.
+- `tools/check_release.py`: a malformed `.zenodo.json` or TOML file is a `release check: FAIL` line naming the file, not a traceback.
 
 ### Added
 

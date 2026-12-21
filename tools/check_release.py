@@ -36,16 +36,27 @@ PACKAGED_SCHEMA_DIR = "ptmlink-py/python/ptmlink/schema"
 HEADING = re.compile(r"(?m)^## \[(\d+\.\d+\.\d+|Unreleased)\](?:\s+-\s+(\S+))?\s*$")
 
 
+class ParseError(Exception):
+    """A metadata file could not be parsed; the message names the file."""
+
+
+def _toml(path: Path) -> dict:
+    try:
+        return tomllib.loads(path.read_text(encoding="utf-8"))
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as e:
+        raise ParseError(f"{path} is not valid TOML: {e}") from e
+
+
 def _semver(text: str) -> tuple[int, ...]:
     return tuple(int(x) for x in text.split("."))
 
 
 def _cargo_version(path: Path, root: Path) -> str | None:
     """The [package].version of a Cargo.toml, following `version.workspace = true` to the root workspace."""
-    package = tomllib.loads(path.read_text(encoding="utf-8")).get("package", {})
+    package = _toml(path).get("package", {})
     version = package.get("version")
     if isinstance(version, dict) and version.get("workspace") is True:
-        ws = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))
+        ws = _toml(root / "Cargo.toml")
         return ws.get("workspace", {}).get("package", {}).get("version")
     return version if isinstance(version, str) else None
 
@@ -80,7 +91,7 @@ def check(root: Path, strict: bool) -> tuple[list[str], list[str], list[str]]:
     versions: dict[str, str | None] = {
         "ptmlink-py/Cargo.toml": _cargo_version(py_cargo, root),
     }
-    project = tomllib.loads(pyproject.read_text(encoding="utf-8")).get("project", {})
+    project = _toml(pyproject).get("project", {})
     if "version" in project:
         versions["ptmlink-py/pyproject.toml"] = project["version"]
     elif "version" in project.get("dynamic", []):
@@ -104,7 +115,11 @@ def check(root: Path, strict: bool) -> tuple[list[str], list[str], list[str]]:
     if not zenodo_path.is_file():
         missing_metadata(".zenodo.json is missing (task 7.3 creates it)")
     else:
-        zenodo_version = json.loads(zenodo_path.read_text(encoding="utf-8")).get("version")
+        try:
+            zenodo_doc = json.loads(zenodo_path.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, UnicodeDecodeError) as e:
+            raise ParseError(f".zenodo.json is not valid JSON: {e}") from e
+        zenodo_version = zenodo_doc.get("version") if isinstance(zenodo_doc, dict) else None
         if zenodo_version is None:
             missing_metadata(".zenodo.json has no version key (task 7.3 adds it)")
         elif zenodo_version != crate:
@@ -160,7 +175,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--strict-release", action="store_true", help="also require the release metadata (see docstring)")
     parser.add_argument("--root", type=Path, default=ROOT, help="repository root (default: this repo)")
     args = parser.parse_args(argv)
-    failures, warnings, notes = check(args.root.resolve(), args.strict_release)
+    try:
+        failures, warnings, notes = check(args.root.resolve(), args.strict_release)
+    except ParseError as e:
+        print(f"release check: FAIL: {e}")
+        print("release check: 1 problem(s); nothing may be released")
+        return 1
     for note in notes:
         print(f"release check: note: {note}")
     for warning in warnings:

@@ -225,3 +225,20 @@ def test_workspace_inherited_version_is_followed(tmp_path):
     )
     proc = run_check(root)
     assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+def test_malformed_zenodo_json_is_a_clean_failure(tmp_path):
+    root = tree(tmp_path, **{".zenodo.json": "{not json"})
+    proc = subprocess.run([sys.executable, str(SCRIPT), "--root", str(root)], capture_output=True, text=True)
+    assert proc.returncode == 1
+    assert "release check: FAIL" in proc.stdout and ".zenodo.json" in proc.stdout
+    assert "Traceback" not in proc.stderr
+
+
+def test_malformed_toml_is_a_clean_failure(tmp_path):
+    for rel in ("Cargo.toml", "ptmlink-py/pyproject.toml"):
+        root = tree(tmp_path / rel.replace("/", "_"), **{rel: "[package\nversion = "})
+        proc = subprocess.run([sys.executable, str(SCRIPT), "--root", str(root)], capture_output=True, text=True)
+        assert proc.returncode == 1, rel
+        assert "release check: FAIL" in proc.stdout and rel in proc.stdout
+        assert "Traceback" not in proc.stderr
