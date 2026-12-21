@@ -1,5 +1,16 @@
 # Method
 
+> **Warning: the `kinase-library` package gives two different answers, and ptmlink reproduces one of them.**
+> The package has two routes: the per-site route (`Substrate`, one window at a time) and the batch route
+> (`PhosphoProteomics`, a whole table). With their default settings they disagree. On the 3 153 reference windows both
+> can score (842 589 window-kinase cells), the batch route differs from the per-site route in **90 percent of the
+> log2 scores** (759 848 cells; by at most 0.001) and in **38 percent of the percentiles** (319 211 cells). ptmlink
+> targets the **per-site route** and matches it with 0 mismatches. A user who scored a whole phosphoproteome with the
+> batch route and compares with ptmlink will see last-digit score differences in about nine cells in ten and
+> different percentiles in about four in ten; the size of the percentile differences and their effect on ranks were
+> not measured. These are not errors of either tool. Compare ptmlink with `Substrate`, not with `PhosphoProteomics`.
+> How the numbers were obtained is under "Two public paths of the package disagree" below.
+
 The full method page (the score, percentiles, selection, outputs) is written in task 7.1. This page already holds
 the part that task 3.4 settled: **how ptmlink agrees with `kinase-library==1.8.0`**, the rules that the parity gate
 established, and the aggregate result. It contains rules and counts only, no Kinase Library value.
@@ -81,11 +92,29 @@ rank. Matrix values are `f64` (the gate cannot be passed with `f32` storage, spe
 
 The package has a second route, `PhosphoProteomics.score` and `.percentile`, meant for a whole table. Its default
 rounds the matrix sum to 3 decimals before adding the favorability term and again after, and so differs from
-`Substrate.score` (4 decimals once) on most cells; on the 3 153 windows that both can score, the two paths gave
-different scores in 759 848 of 842 589 cells (the largest difference was 0.001) and different percentiles in 319 211.
-The numbers are in the `meta.json` that `make_reference.py` writes. ptmlink targets the single-site path, whose rules
-are in the documentation of `Substrate`; users who compare ptmlink with the batch route of the package should expect
-those rounding differences and not read them as errors in either tool.
+`Substrate.score` (4 decimals once). **How the percentages above were computed:** `make_reference.py` scores the same
+windows with both routes and writes the cell counts to `meta.json` (`batch_path_vs_substrate`); the numbers are the
+sums of its two families.
+
+| Family | Windows | Cells | Scores differing | Percentiles differing | Largest score difference |
+|---|---:|---:|---:|---:|---:|
+| Ser/Thr | 2 520 | 783 720 | 706 976 (90.2 %) | 303 154 (38.7 %) | 0.001 |
+| Tyr | 633 | 58 869 | 52 872 (89.8 %) | 16 057 (27.3 %) | 0.0005 |
+| Both | 3 153 | 842 589 | 759 848 (90.2 %) | 319 211 (37.9 %) | 0.001 |
+
+The comparison covers the windows that both routes can score; it was run on one reference of seeded windows
+(2026-12-21, `kinase-library==1.8.0`), and it counts cells that differ, not by how much a percentile or a rank moves.
+ptmlink targets the single-site route, whose rules are in the documentation of `Substrate`.
+
+## Open question for the owner
+
+Which of the two published behaviours of the package is "the" Kinase Library value is a choice, not a fact that the
+code can settle (CLAUDE.md rule 10 in spirit). The spec (section 9) names `kinase-library==1.8.0` as the parity
+target without saying which route; the implementation chose `Substrate` because it is documented per site and
+rounds once. Decision needed: **keep `Substrate` as the only parity target** (the current behaviour), or also offer a
+mode that reproduces the batch route (3-decimal pre-rounding) for users who scored with `PhosphoProteomics`. Until
+decided, ptmlink offers only the per-site route and the manifest records `parity with kinase-library 1.8.0`
+(`ScoringMode::description`) without naming the route.
 
 ## Speed
 
