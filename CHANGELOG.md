@@ -8,6 +8,17 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `docs/INTEGRATION.md` refreshed (task 11.2, 2026-12-22; every proposal marked proposal only, not applied, for the owner of
+  that repository): I-1 against ptmweave 0.3.0 (applied there, with the differences listed; `-1` sites refused) and I-2
+  against `feat/v0.2` as it is now: Q1 and Q2 answered (expression list = `expressed=`, one strict `uniprot` column; the whole
+  `protein-protein` layer), Q3 left to the owner with the note that format v1 has no context columns and that phoskintime
+  reads only `enzyme->site` edges with sign +1, weight 1, so no context reaches it; `score_kind` is `percentile` without a
+  calibration and `probability` only with `score --calibration`, and ptmweave must not enable calibrated scoring while it
+  refuses `probability`; the v0.2 benchmark facts (STRING helps slightly, OmniPath adds nothing once masked, unmasked numbers
+  are leaked and not to be quoted, walk parameters weakly determined and not defaults, none published: ptmweave passes them
+  explicitly); per-resource names for the calibration's curated pairs kept as a proposal. API statements were run on the
+  invented fixtures with a build of this tree. Not run: the real `ptmlink.fetch` download, anything on real data, ptmweave's
+  tests against this ptmlink.
 - Documentation for v0.2 (task 11.1; unreleased, written 2026-12-22): quick start (context, `--string-known`, the gate,
   `calibrate`, `--mask-curated`, `fetch calibration`, and a walk-through on the invented fixtures, run with a build of this
   tree), method (the calibration model's folds, the imputation before standardisation, the measured effect of the mask, the
