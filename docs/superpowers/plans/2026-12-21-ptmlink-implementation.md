@@ -170,7 +170,7 @@ rebased onto `main`). The owner reviews, merges and tags; the agent never pushes
 
 ## Phase 11: docs, release preparation v0.2.0
 
-- [ ] **11.1** Docs for context, gate, calibration, benchmark results and their limits (closed-world negatives, study
+- [x] **11.1** Docs for context, gate, calibration, benchmark results and their limits (closed-world negatives, study
   bias of curated pairs, hubs).
 - [ ] **11.2** Update `docs/INTEGRATION.md` (ptmweave can pass its `protein-protein` edges for context).
 - [ ] **11.3** CHANGELOG 0.2.0, release notes, versions; push `feat/v0.2`, open the PR with evidence and the release

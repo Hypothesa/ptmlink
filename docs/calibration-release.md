@@ -24,9 +24,21 @@ legal-code URL `https://creativecommons.org/licenses/by-nc-sa/3.0/legalcode` and
 
 ## Before you start
 
-- **Open decision (the owner's): which curated-pair resources are used.** A resource whose terms do not allow
-  redistribution of a derived model is left out of the curated file, and the release notes say which. `ptmlink calibrate`
-  records a resource without a licence as `unknown` and warns; resolve every `unknown` before publishing.
+- **Curated-pair resources (owner decision of 2026-12-22).** The calibration uses only resources whose terms were
+  verified at their source and allow redistribution of a derived model: **SIGNOR** (CC BY 4.0) so far. dbPTM is
+  unresolved (its licence is read differently by OmniPath and by ptmweave), text-mined and INDRA-derived pairs (the
+  ProtMapper family, KEA) are a sensitivity analysis only, and phosphoELM, HPRD, EPSD and every `sign = -1` pair are left
+  out (`benchmarks/reports/CURATED_SOURCES.md`, `benchmarks/reports/BENCHMARK_v0.2.md`). A resource whose terms do not
+  allow it is left out of the curated file, and the release notes say which. `ptmlink calibrate` records a resource
+  without a licence as `unknown` and warns; resolve every `unknown` before publishing.
+- **Open (the owner's), not decided by any document here:** the walk parameters and the STRING threshold of the files the
+  calibration is fitted on (v0.2.0 has no defaults; the benchmark's candidate values are weakly determined, see
+  [Benchmarks](benchmarks.md)), the lambda grid and the percentile clip (no defaults), and whether the fit uses the
+  leakage mask. Only `--mask-curated all` fits the stored model on masked context; `held-out` masks the evaluation and
+  stores a model fitted on unmasked context, whose context coefficients are then inflated by the leak (see
+  [Method](method.md)). `report.md` and `calibration.json` (`mask`) record which mode was used.
+- **Nothing has been published.** No calibration has been fitted for release, no asset exists, and `CALIBRATION_PINS`
+  is empty; this page is the procedure, not a record of a release.
 - Fit with a binary built from the commit you will release, whose `Cargo.toml` version is `X.Y.Z`, so that
   `generator.version` is `X.Y.Z`. The inputs (links bundles, curated pairs, networks, expression) stay outside the
   repository.
@@ -35,7 +47,8 @@ legal-code URL `https://creativecommons.org/licenses/by-nc-sa/3.0/legalcode` and
 
 1. **Fit locally.** Run `ptmlink calibrate --links ... --curated ... --out ~/calibration-X.Y.Z/ --lambda-min ...
    --lambda-max ... --lambda-n ... --percentile-clip ...` (see `ptmlink calibrate --help`; there are no defaults for the
-   grid or the clip, and the lambda and clip are chosen on training folds, recorded with the fold: hard rule 5).
+   grid or the clip; lambda is chosen by the inner folds on training rows from your grid and recorded per outer fold, hard
+   rule 5; `--mask-curated all` and the walk parameters of the bundles are the open points above).
 2. **Review `report.md`.** It holds aggregate metrics only (AUROC, AUPRC, Brier, log-loss, reliability, counts, the
    closed-world statement). Read the `licence.warnings` and `licence.curated_resources` of the JSON as well. No per-link
    score is in either file.

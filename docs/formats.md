@@ -123,19 +123,26 @@ can take them as predicted edges, plus one column of ptmlink's own, `score_kind`
 (`source_id`, `target_id`)**: a kinase accession can have several matrices, and the links of a pair collapse to one edge
 (below); `links.parquet` keeps one row per matrix.
 
-| column | value written by ptmlink v0.1 |
+| column | value written (without a calibration; with one, see below) |
 |---|---|
 | `source_id` | the kinase's UniProt accession |
 | `target_id` | the site id |
 | `edge_type` | `enzyme->site` |
 | `sign` | `1` (int8) |
-| `score` | the percentile (float64, null if none); what it is says `score_kind` |
+| `score` | the percentile (float64, null if none); with a calibration the probability; what it is says `score_kind` |
 | `evidence_class` | `predicted` |
 | `source_db` | `kinase_library`: the data source, the key ptmweave uses for `sources=` and `min_score=`. ptmlink's own name, version and commit are the manifest's `generator` |
 | `db_version` | the Kinase Library version (null if it could not be read) |
 | `reference` | `doi:10.1038/s41586-022-05575-3;doi:10.1038/s41586-024-07407-y` |
 | `licence` | `CC BY-NC-SA 3.0` |
-| `score_kind` | `percentile` in v0.1 (string; v0.2 will write `probability`). The column is ptmlink's addition to format v1, see [Integration](INTEGRATION.md) |
+| `score_kind` | `percentile` without a calibration (as in v0.1), `probability` only when `score --calibration` was used (string). The column is ptmlink's addition to format v1, see [Integration](INTEGRATION.md) |
+
+**With a calibration (v0.2, unreleased).** `edges.parquet` has the same columns, `score` is the probability in [0, 1] and
+`score_kind` is `probability`; the edge of an (enzyme, site) pair is then the link with the highest probability (ties: the
+higher log2 score, then the smaller matrix name), and the manifest's `edges.dedup_rule` says so. A bundle without a
+calibration never has `score_kind = probability` (`check` fails a bundle that has it without a `calibration` block). Per
+ptmweave's note of 2026-12-22, ptmweave refuses edges with `score_kind = probability` until it has built its
+side of the context proposal ([Integration](INTEGRATION.md)); `percentile` is what it reads today.
 
 **Which link becomes the edge.** Among the links of one (`enzyme_id`, `site_id`) pair (one per matrix of the accession),
 the link with the highest `score` (the percentile) wins; a tie goes to the higher `log2_score`, then to the smaller matrix
@@ -247,15 +254,16 @@ it is never part of the crate, the wheels or the repository**; it is released se
 |---|---|
 | `format`, `generator`, `created` | the format; ptmlink version and commit; UTC time (the only part that differs between two fits with the same inputs and seed) |
 | `requires` | what a run must match: `links_format`, `matrix` (`version`, `sdist_sha256`), `scoring`, `networks` (file sha256s, version, STRING threshold), `rwr`, `gate` |
-| `settings` | folds, inner folds, seed, the lambda grid and the percentile clip (`source: "user"`: no defaults), class weighting, isotonic mode |
+| `settings` | folds, inner folds, seed, the lambda grid and the percentile clip (`source: "user"`: no defaults), class weighting, isotonic mode, `allow_truncated`, the Newton settings, the reliability bins |
+| `mask` | `mode` (`off`, `held-out` or `all`, from `--mask-curated`), the leakage statement (always written, whatever the mode), and, when a mask was used, per outer fold and network the rows recomputed, the curated pairs and the edges removed |
 | `parameters` | the walk parameters and the STRING threshold, `source: "user"`, with the record they were read from (not tuned) |
 | `model` | `features` in order, each with `mean`, `sd` and `coefficient` (on the standardised feature), `intercept`, `percentile_clip`, `context` (the raw or `dc` column of each network), `gate`, the imputation convention, `lambda` (chosen value, its scores, what each outer fold chose), `isotonic` (used, the decision with its Brier and log-loss numbers, the blocks), `fit` (convergence) |
 | `context_selection` | the candidates, the chosen variant per network, and per split and outer fold the candidate chosen on the training rows with its scores |
 | `folds` | the outer fold of every kinase and of every protein, and the algorithm |
 | `metrics` | per split (`kinase`, `protein`): per fold and pooled AUROC, AUPRC, Brier, log-loss, and the reliability curve |
-| `data` | rows, positives, negatives, kinases, proteins, sites used and sites without a positive, links skipped by reason, rows with an imputed feature, the curated pairs used and not used by reason, and the closed-world statement |
+| `data` | rows, positives, negatives, kinases, proteins, sites used and sites without a positive, links skipped by reason, rows with an imputed feature, the curated pairs used and not used by reason, `truncated_bundles` (the bundles scored with `--min-percentile` or `--top-k`, only with `--allow-truncated`), and the closed-world statement |
 | `inputs` | each links bundle (manifest sha256, outputs with sha256, expressed-list sha256) and the curated file (sha256, rows, skipped by reason) |
-| `licence` | `CC BY-NC-SA 3.0`, the attribution (both Kinase Library papers with DOIs), the STRING credit and changes when STRING is used, the OmniPath licences block, every curated resource with its licence (or unknown), warnings, and the note that the file is not for the BSD crate |
+| `licence` | `CC BY-NC-SA 3.0`, the attribution (both Kinase Library papers with DOIs), the STRING credit and changes when STRING is used, the OmniPath licences block, every curated resource with its licence (or unknown), `no_redistribution` (true when a curated resource has no licence: a bundle scored with it gets `licences.no_redistribution = true`), warnings, and the note that the file is not for the BSD crate |
 
 `report.md`, next to it, repeats the aggregates in words and tables (no per-link Kinase Library value).
 
@@ -276,4 +284,19 @@ links), with the constants `source_db`, `score_kind` and the manifest's `generat
 `links.parquet`, and that `sites.csv` agrees with the links. It reports every problem it finds, each with a code
 (`manifest.schema`, `file.sha256`, `counts.identity`, `links.values`, ...), and an extra file in the folder is a warning.
 
+`ptmlink check <dir> --calibration FILE` (Python `check(dir, calibration=FILE)`) also compares the manifest's `calibration`
+block with the file: its sha256 and the facts the manifest copied from it. Without the file that sha256 cannot be
+checked, and the bundle does not contain the calibration, so `check` cannot recompute the probabilities.
+
 `check` shows that a bundle is intact and consistent, not who wrote it: the manifest is not signed.
+
+## Exit codes
+
+All `ptmlink` commands use the same codes (checked with the built command on the invented fixtures, 2026-12-22, for
+`score`, `calibrate`, `check`, `inspect`, `fetch calibration` and an unknown option):
+
+| code | meaning |
+|---|---|
+| 0 | success (`check`: no error finding) |
+| 1 | a problem with the input, the output or the library; a calibration that does not match the run (nothing is written, the differences are listed on stderr); `check` found an error |
+| 2 | a wrong command line (an unknown or missing option) |

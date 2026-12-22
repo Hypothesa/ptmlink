@@ -7,8 +7,10 @@ only installs on Python 3.11 to 3.13 (its pinned dependencies), while ptmlink sc
 reads the package's files, which need no Python at all.
 
 !!! note "Not published yet"
-    Until the owner publishes 0.1.0, build the bindings from a checkout: `cd ptmlink-py && maturin develop --release`.
-    After the release: `pip install ptmlink` (it needs `pyarrow>=14`; `pip install "ptmlink[pandas]"` adds pandas).
+    ptmlink 0.1.0 is released; **v0.2 (this page's context, gate and calibration functions) is unreleased**. Until the owner
+    publishes it, build the bindings from a checkout of branch `feat/v0.2`: `cd ptmlink-py && maturin develop --release`.
+    `pip install ptmlink` (it needs `pyarrow>=14`; `pip install "ptmlink[pandas]"` adds pandas) gives the released 0.1.0
+    without them.
 
 ```python
 import ptmlink
@@ -25,7 +27,7 @@ ptmlink.score(sites, sequences=None, library=None, *, min_percentile=None, top_k
               include_noncanonical=False, parity=True, out=None, csv=False, overwrite=False,
               progress=None, threads=None, verify=False, cache=None, library_version="1.8.0",
               omnipath=None, string_links=None, string_aliases=None, string_threshold=None,
-              rwr=None) -> pyarrow.Table
+              rwr=None, string_known=None, expressed=None, calibration=None) -> pyarrow.Table
 ```
 
 | argument | meaning |
@@ -42,9 +44,13 @@ ptmlink.score(sites, sequences=None, library=None, *, min_percentile=None, top_k
 | `omnipath` | a ptmweave network folder (the OmniPath network); adds the context columns |
 | `string_links`, `string_aliases`, `string_threshold` | the STRING v12 human links and aliases files as downloaded (`.txt` or `.txt.gz`), and the `combined_score` threshold (0 to 1000, no default) |
 | `rwr` | `(restart, tol, max_iter)` or a dict with those keys; no default; required with any network |
+| `string_known` | a strict one-column (`uniprot`) list of UniProt accessions that resolves STRING ids with several accessions (see [Method](method.md)); needs STRING |
+| `expressed` | the list of proteins detected in the study: a path, a list, a set, a pandas `Series` or a pyarrow array of accessions; adds `gate` |
+| `calibration` | the path of a `calibration.json`; adds `probability` and makes the edge `score` the probability |
 
 It returns the links table with the columns of [Formats](formats.md) (`site_id, enzyme_id, enzyme_gene, matrix,
-kin_type, log2_score, percentile, rank_percentile, rank_score, input_row`); a value that does not exist is null. The
+kin_type, log2_score, percentile, rank_percentile, rank_score, input_row`, then the optional `context_*`, `gate` and
+`probability` columns when the call asked for them); a value that does not exist is null. The
 run's `manifest.json` text is attached in `table.schema.metadata[b"ptmlink.manifest"]` (the constant
 `ptmlink.MANIFEST_METADATA_KEY`), so the licence and the counts travel with the table. Sites that could not be scored
 raise a `PtmlinkWarning` with the reasons and counts; pass `out=` to keep `sites.csv`, which lists each one.
@@ -115,6 +121,11 @@ closed-world assumption (see [Method](method.md)): the probabilities are lower b
 the Kinase Library (CC BY-NC-SA 3.0) and from the curated pairs' licences: do not put it in a package or a repository of
 BSD code.** The API is additive: nothing that 0.1 or the context and gate functions accept has changed.
 
+`ptmlink.check(dir, calibration=None)` accepts the `calibration.json` a bundle was scored with and then compares the
+manifest's `calibration` block with it (sha256 included), as `ptmlink check --calibration` does. **`--mask-curated` of
+`ptmlink calibrate` is not exposed in Python** (`calibrate` has no `mask_curated` argument; the label-leakage guard is
+command line only in this version, see [Method](method.md)).
+
 `fetch_calibration(version=None, cache=None, sha256=None, from_file=None, force=False, progress=None)` is the Python form
 of `ptmlink fetch calibration`: it downloads the published `calibration-<version>.json` (a GitHub release asset of
 `bibymaths/ptmlink`, never part of the crate or the wheels), checks its sha256 against the one pinned in ptmlink (or
@@ -159,7 +170,8 @@ are frozen:**
   `options.parity_library_verified` and `citations[].doi`.
 
 Later versions may only **add** keyword arguments, columns and manifest keys, never remove, rename or retype one. The v0.2
-additions (`omnipath`, `string_*`, `rwr`, `expressed`, the `context_*` columns, `gate`) are additive. The guard is
+additions (`omnipath`, `string_*`, `rwr`, `expressed`, `calibration`, `ptmlink.context`, `ptmlink.calibrate`,
+`ptmlink.fetch_calibration`, `check(calibration=)`, the `context_*` columns, `gate`, `probability`) are additive. The guard is
 `ptmlink-py/tests/test_ptmweave_contract.py`, which runs in CI on every change and passes on 604dc15 and on feat/v0.2
 (2026-12-22). A change that fails it is a breaking change: fix the code, not the test.
 

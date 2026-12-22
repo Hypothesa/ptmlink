@@ -92,7 +92,13 @@ papers, the STRING credit and changes, and every curated-pair resource with the 
 or shipped (only its schema ships). The fitted calibration is derived from Kinase Library
 scores and from curated pairs, so it will be released **separately** from the code, under CC BY-NC-SA 3.0 (or stricter
 if an input requires it), as a GitHub release asset with its own Zenodo record, never inside the crate, the wheels or
-the repository. Which curated-pair resources go into it is still an open decision of the owner. The calibration is
+the repository. **No calibration is published**: none has been released, and the pin table is empty. For the curated pairs, the
+owner's decisions of 2026-12-22 are: the published calibration uses only resources whose licence was verified at their
+source and allows it, which is **SIGNOR** (CC BY 4.0) so far; dbPTM stays unresolved (OmniPath and ptmweave read its
+licence differently); text-mined and INDRA-derived pairs (the ProtMapper family, KEA) are a sensitivity analysis only;
+phosphoELM, HPRD, EPSD and every dephosphorylation (sign -1) pair are left out. `benchmarks/reports/CURATED_SOURCES.md`
+lists what could and could not be read at each resource, and the benchmark report applies the same rule to its label
+sets. The calibration is
 not in 0.1.0.
 
 `ptmlink fetch calibration` (`ptmlink.fetch_calibration`) is how a user gets the published file: it downloads

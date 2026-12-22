@@ -8,6 +8,20 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Documentation for v0.2 (task 11.1; unreleased, written 2026-12-22): quick start (context, `--string-known`, the gate,
+  `calibrate`, `--mask-curated`, `fetch calibration`, and a walk-through on the invented fixtures, run with a build of this
+  tree), method (the calibration model's folds, the imputation before standardisation, the measured effect of the mask, the
+  status of the defaults), formats (`mask`, `allow_truncated`, `truncated_bundles` and `no_redistribution` of
+  `calibration.json`, `edges.parquet` with a calibration, exit codes), Python (`expressed`, `calibration`, `string_known`,
+  `check(calibration=)`, what is command line only), limitations (closed-world negatives, study bias, hubs, heavy-tailed
+  context, label leakage and masking, weakly determined walk parameters with no default, one verified licence set,
+  text-mined pairs as sensitivity only, no expression list, numbers from the reports only, Windows and macOS not
+  benchmarked), benchmarks (the v0.2 results with masked and unmasked tables, fold intervals, the per-fold choices, the
+  candidate values as candidates, what did not help, A5 not run and A6 as reported; every number copied from
+  `benchmarks/results/*/results.json` through `BENCHMARK_v0.2.md`, which `make_report.py` regenerates identically), the
+  calibration-release page (resource and masking decisions, nothing published) and the README (0.1.0 released, 0.2.0
+  planned and unreleased). No defaults are claimed for the walk parameters or the STRING threshold, and no calibration is
+  claimed to be published. Not run: the documentation build on Windows or macOS; the external links were not checked.
 - First real-data benchmark (task 10.2, 2026-12-22): `benchmarks/reports/BENCHMARK_v0.2.md`, aggregate `results.json` of nine
   runs in `benchmarks/results/`, the pre-fixed grids (`GRIDS.toml`) and the data-preparation scripts in `benchmarks/prep/`
   (no data committed). On SIGNOR pairs with the held-out pairs' own network edges masked, only STRING context helps

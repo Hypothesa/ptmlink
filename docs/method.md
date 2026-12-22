@@ -1,7 +1,8 @@
 # Method
 
-What ptmlink v0.1 computes for a site, and **how it agrees with `kinase-library==1.8.0`**: the rules the parity gate
-settled and its aggregate results. The page contains rules and counts only, no Kinase Library value. The method is the
+What ptmlink computes for a site: the v0.1 motif score, and **how it agrees with `kinase-library==1.8.0`** (the rules the
+parity gate settled and its aggregate results), then the v0.2 parts (unreleased): network context, the expression gate
+and the calibration. The page contains rules and counts only, no Kinase Library value. The method is the
 Kinase Library's (Johnson et al. 2023, Yaron-Barir et al. 2024; see [Data and licences](data-and-licences.md)); ptmlink
 was written from the published method and from the conventions of the package's source (file layout, rounding,
 padding), and verified against the package's output, not translated from its code.
@@ -280,10 +281,13 @@ caller. `ptmlink calibrate` records the values of the bundles it reads and does 
 that gives a network and no parameters. Nothing here claims how good the context is: that is measured by the benchmark,
 not by this page.
 
-**Defaults.** *No default exists for the walk parameters or the STRING threshold until the v0.2 benchmark (task 10.2)
-chooses them on training folds.* They will be published in the v0.2 release notes together with the fold records they
-came from, and not before. Nobody, ptmlink included, picks them in advance: a value in an example or a test is an
-invented value for that test.
+**Defaults.** *There is no default for the walk parameters or the STRING threshold in v0.2.0, and none is claimed.* The
+v0.2 benchmark ran (2026-12-22, see [Benchmarks](benchmarks.md)) and chose a restart probability, a STRING threshold and
+a raw or degree-corrected variant inside each outer fold, on its training groups only. Its values are **candidates, and
+weakly determined**: the restart probability was the lower edge of the grid (0.1) in every fold of every context arm, an
+extended grid and another masking mode chose other values (0.01 to 0.7), and the inner scores of the candidates differ by
+about 5 percent. Defaults are the owner's to publish, with the fold records they came from, in the release notes; until then
+nobody, ptmlink included, picks them in advance, and a value in an example or a test is an invented value for that test.
 
 **Cost.** The walks of all kinases that are nodes of the network are computed once, in parallel and deterministically for
 any number of threads, before the links are written; the table holds 8 bytes times kinases times nodes per network. A
@@ -319,8 +323,8 @@ wrong list.
 
 A calibration turns the features of a link into a **probability** that the kinase modifies the site. `ptmlink calibrate`
 fits it from your links bundles and a table of curated kinase-site pairs; `ptmlink score --calibration FILE` applies
-it. ptmlink states no performance here: the numbers of a fit are in its own `report.md` and `calibration.json`, and the
-benchmark (a later task) measures them.
+it. This page states no performance: the numbers of a fit are in its own `report.md` and `calibration.json`, and the
+v0.2 benchmark ([Benchmarks](benchmarks.md)) measured the context arms with the leakage mask on and off.
 
 **Labels.** A link is a **positive** when its (kinase accession, site id) is a curated pair of your table. The
 **negatives** of a site are the *other* links of the same site and the same kinase type (Ser/Thr or Tyr): the scored
@@ -332,11 +336,14 @@ A site that occurs in two bundles is used once.
 score, per network the context (the raw column or the degree-corrected one, see below) with a missing indicator, and the
 gate with a missing indicator. A missing context is imputed 0 **and** the indicator is 1, so "no context" is a feature
 and never a silent zero; the same for a null gate. Features are standardised with the mean and sd of the training rows
-only, and both are stored.
+only, and both are stored (the imputed 0 enters before standardisation: it is `(0 - mean) / sd`, as the indicator is 1).
 
 **Model.** L2-regularised logistic regression (Newton / IRLS, exact gradient and Hessian, no penalty on the intercept),
 optionally followed by an isotonic step (pool-adjacent-violators), fitted with **whole groups held out**: the primary
-split holds out whole kinases, a second split whole substrate proteins; both are reported, with AUROC, AUPRC, Brier
+split holds out whole kinases, a second split whole substrate proteins. A group goes to exactly one fold: the groups are
+put in a seeded random order, stable-sorted by their number of rows, largest first, and each is given to the fold with the
+fewest rows so far (the longest-processing-time rule; the assignment of every kinase and every protein is stored in
+`calibration.json`, and a seed gives the same assignment again); both are reported, with AUROC, AUPRC, Brier
 score, log-loss and a reliability curve per fold and pooled. Everything that is chosen is chosen on the **training**
 groups of each outer fold by an inner grouped cross-validation, never on a held-out fold: lambda (from a log-spaced grid
 you give, no default), whether the raw or the degree-corrected context of each network enters (every combination is a
@@ -413,8 +420,14 @@ be reproduced, otherwise the run stops):
   is fitted on that context. The masked network does not depend on the fold, so it is built once.
 
 Indirect paths that come from the same literature (kinase to another substrate of the same protein complex and so on)
-remain: the mask removes the direct edge, not every trace of the curated record. Which mode is the headline of the
-benchmark is the owner's decision (`benchmarks/reports/CURATED_SOURCES.md`, question 7); ptmlink does not choose.
+remain: the mask removes the direct edge, not every trace of the curated record. The owner chose `held-out`
+for the headline of the v0.2 benchmark (2026-12-22, recorded in `benchmarks/reports/BENCHMARK_v0.2.md`), which also
+reports the unmasked run and a labelled `all` run. **Which mode, if any, the published calibration is fitted with is not
+decided here**: the stored model of `held-out` is trained on unmasked context, and only `all` fits it on masked context
+(see [Calibration release](calibration-release.md)).
+**Measured effect** (SIGNOR, held-out kinases, [Benchmarks](benchmarks.md)): with the OmniPath arm, AUPRC pooled is 0.0504
+without the mask and 0.0308 with it (motif only: 0.0305); with both networks, 0.0975 without and 0.0308 with it; OmniPath
+held a direct edge for 3,779 of the 3,794 curated pairs masked. STRING moves little (0.0369 without, 0.0348 with).
 **Cost:** a masked copy of the graph is one pass over the CSR arrays (`O(nodes + edges)`); the walks are those of the
 distinct kinases of the rows concerned (about one unmasked set in total for the held-out kinase split, up to `k` times
 that for the held-out protein split, one set for `all`). `calibration.json` records, per fold and network, the rows
@@ -427,7 +440,8 @@ recomputed, the curated pairs and the edges removed (`mask`).
   `c / pi`, is unbounded (hubs have a tiny `pi`). A few extreme rows can set the standardiser's sd and leave the rest
   near one value, so a linear coefficient on the raw or dc column may carry little. A monotone transform of the
   context (for example `log10(x + eps)`, with `eps` fixed from training rows) is **not** a candidate in this version;
-  it is a variant for the v0.2 benchmark to evaluate on the training folds (task 10.2), not something implemented here.
+  it is not implemented, and the v0.2 benchmark did **not** evaluate it (its grids only chose between the raw and the
+degree-corrected column), so nothing is known about whether it would help.
 - *Closed world.* Some of the negatives are true substrates that nobody has curated. The probabilities are therefore
   lower bounds on the truth for a link, and the metrics on held-out groups are pessimistic.
 - *Study bias.* Curated pairs come from the literature, which over-represents well-studied kinases, sites and proteins.

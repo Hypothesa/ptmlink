@@ -1,15 +1,16 @@
 # Limitations
 
-What v0.1 is, and is not. The list is drawn from the reports of the implementation and the review of each phase; what
-was not run is listed at the end. The limits of v0.2 (context, calibration) are added when it is written.
+What ptmlink is, and is not. v0.1.0 is released; the parts marked **(v0.2)** (network context, the expression gate, the
+calibration and the benchmark) are **unreleased**. The list is drawn from the reports of the implementation, the review of
+each phase and the v0.2 benchmark; what was not run is listed at the end.
 
 ## What the scores mean
 
-- **Sequence only.** v0.1 scores the 15 residues around a site against the Kinase Library's specificity matrices. It
+- **Sequence only (v0.1).** v0.1 scores the 15 residues around a site against the Kinase Library's specificity matrices. It
   knows nothing about the cell, the tissue, which kinases are expressed or active, localisation, scaffolds,
   structure, or the interaction network. A high percentile says the sequence fits the kinase's motif better than most
   of the reference phosphoproteome does; it does **not** say the kinase modifies the site. Network context, an
-  expression gate and a calibrated probability are planned for v0.2.
+  expression gate and a calibrated probability are added by v0.2 (unreleased), with the limits below.
 - **The expression gate is a flag from a list you bring, not a measurement of the kinase.** `gate` says whether the
   kinase's accession is in a list of proteins you give. Detected phosphosites are not evidence that the kinase is
   expressed, so the list must be proteins detected in the study (for example a total proteome); a list of the proteins
@@ -19,21 +20,74 @@ was not run is listed at the end. The limits of v0.2 (context, calibration) are 
 - **Kinases only.** The data model says `enzyme`, but v0.1 has the 311 Ser/Thr and 93 tyrosine matrices of the
   Kinase Library (78 of the tyrosine ones are canonical, scored by default). No phosphatases and no other enzymes.
 - **Phosphorylation of Ser, Thr and Tyr only.** Other residues and other modifications are counted as unused rows.
-- **Calibration (v0.2) assumes a closed world.** Nothing in v0.1 treats a kinase that is not listed as a non-substrate.
-  `ptmlink calibrate` does: the negatives of a site are the scored kinases not curated for it, although some are true
-  substrates nobody has curated, so its probabilities are lower bounds and its metrics pessimistic; the curated pairs
-  are study-biased and hubs are favoured by network context (see [Method](method.md)).
+## Network context, calibration and the benchmark (v0.2, unreleased)
 
-- **The context can encode the label (v0.2).** The OmniPath and STRING networks that give the context can contain the very
-  kinase-substrate edges that are the curated positives of `ptmlink calibrate` and of the benchmark. Until a mask is
-  used (`--mask-curated held-out` or `all`, opt-in, off by default), **AUROC and AUPRC of a model or an arm with
-  context are not clean estimates**, the context coefficient is inflated, and a novel pair with no edge is scored too
-  low. Holding out whole kinases does not help: the held-out kinase's edges are in the graph. The mask removes the
-  direct kinase-protein edge only; paths through other edges of the same literature remain. See
-  [Method](method.md).
-- **The context is heavy-tailed (v0.2).** The raw context spans many decades and the degree-corrected one is
-  unbounded for hubs, so a linear term can be dominated by a few rows. A log-transformed variant is a candidate for the
-  benchmark to evaluate, not implemented.
+What the first benchmark ([Benchmarks](benchmarks.md), 2026-12-22, curated SIGNOR pairs, whole kinases held out, the
+held-out pairs' own network edges masked) supports, in one place: **motif only is already a useful ranker** (AUROC 0.8131
+pooled, AUPRC 0.0305 against a prevalence of 0.0055); **STRING context helped by a little** (AUPRC 0.0348, AUROC 0.8316,
+better than motif only in 5 of 5 folds); **OmniPath context did not help** (AUPRC 0.0308, 1 of 5 folds better); **both
+networks did not beat STRING alone** (0.0308). Nothing else is claimed. The limits:
+
+- **Closed-world negatives.** `ptmlink calibrate` and the benchmark treat every scored kinase that is not curated for a
+  site as a non-substrate. Many are real substrates nobody curated, and in the benchmark's SIGNOR run the negatives include
+  pairs that other resources (PhosphoSitePlus, dbPTM, text mining) list and the owner excluded from the labels. So the
+  probabilities are **lower bounds**, the AUPRC is far below what a perfect ranker would show, and the metrics on held-out
+  groups are pessimistic.
+- **Study bias of the curated pairs.** The literature over-represents well-studied kinases, sites and proteins, and hub
+  kinases dominate the positives. A model fitted on them rewards what has been studied; holding out whole kinases tests
+  a kinase the model has not seen, it does not remove the bias. The results hold for well-studied sites, not for
+  unexplored ones.
+- **Hubs.** Network context favours hubs. The degree-corrected column is a candidate in the selection, not a cure, and a
+  well-connected protein is also better studied, so context and curation are entangled. The degree-corrected variant was
+  chosen for OmniPath in every headline fold of the benchmark.
+- **The context is heavy-tailed.** The raw context spans many decades and the degree-corrected one is unbounded for hubs,
+  so a linear term can be dominated by a few rows. A log-transformed variant is **not implemented and was not evaluated**
+  by the benchmark, so nothing is known about whether it would help.
+- **Label leakage and masking.** The OmniPath and STRING networks can contain the very kinase-substrate edges that are the
+  curated positives of `ptmlink calibrate` and of the benchmark. In the benchmark, OmniPath held a direct kinase-protein
+  edge for 3,779 of the 3,794 curated pairs it masked, and without the mask the OmniPath arm looked 1.6 times and the
+  both-networks arm 3.2 times better in AUPRC (0.0504 and 0.0975 against 0.0308 masked) while the gain was gone with it.
+  Holding out whole kinases does not help: the held-out kinase's edges are in the graph. `--mask-curated held-out|all`
+  (opt-in, **off by default**, command line only) removes the direct kinase-protein edge only; paths through other edges of
+  the same literature remain, and so does any overlap between the motif data's own validation sets and the labels (not
+  investigated). Without the mask, the AUROC and AUPRC of a model with context are **not clean estimates**, the context
+  coefficient is inflated, and a novel pair with no edge is scored too low. Any gain of a context arm over motif only that
+  was not measured with this mask should be read as at least partly this leak. With `held-out` the stored model is still
+  fitted on unmasked context.
+- **The walk parameters are weakly determined, and have no default.** The restart probability chosen in every fold of every
+  context arm was 0.1, the lower edge of the pre-fixed grid; an extended grid chose 0.01 to 0.03 and the `all` mask chose
+  0.3 to 0.7; the inner scores of the candidates differ by about 5 percent; the STRING threshold was 900 for one arm and 400
+  for another. The benchmark's values are **candidates, not defaults**; ptmlink 0.2.0 has none for the restart probability,
+  the tolerance, the iteration limit or the STRING threshold, and the owner has not published any.
+- **The expression gate was not benchmarked.** No defensible public expression list exists in this setting (the reviewed
+  proteome is not an expression list, and the proteins of the inputs are not one), so arm A5 was not run and nothing
+  supports a default for the gate. The gate is a flag from a list you bring: see above.
+- **No calibration is published.** None has been fitted for release, no asset exists and the pin table of
+  `ptmlink fetch calibration` is empty. When one is, its curated pairs are limited to resources whose licence was verified
+  at the source: **only one set, SIGNOR (CC BY 4.0), is verified** so far; dbPTM's licence is read differently by OmniPath and
+  by ptmweave, and most other resources could not be read (PhosphoSitePlus, HPRD, DEPOD, EPSD, KEA, Reactome: see
+  `benchmarks/reports/CURATED_SOURCES.md`). Whether a fitted model is an adaptation of the resources it was trained on is a
+  legal question this project has not answered. This is not legal advice.
+- **Text-mined pairs are a sensitivity analysis only.** The ProtMapper family and KEA are INDRA-derived or text-mined and
+  are weaker labels; they are reported separately in the benchmark and never merged into the headline. phosphoELM, HPRD,
+  EPSD and every dephosphorylation (sign -1) pair are excluded.
+- **One headline label set, five folds.** SIGNOR gives 6,465 usable positives, 4,293 sites and 389 kinases (1,096 of its
+  7,561 pairs have a kinase with no Kinase Library matrix); the fold spread of A1's AUPRC is 0.02 (sd) in the kinase split.
+  The spread is not a confidence interval. No repeated seeds, no bootstrap, no second dataset were run, and the three
+  label sets (SIGNOR, dbPTM, text-mined) are not comparable with each other.
+- **Per kinase family the picture is uneven.** The motif ranking is below chance on some tyrosine families (AUROC below 0.5
+  for EPHR, FGFR, FRK, PDGFR) and the STRING gain is absent or negative for several of them; families with few positives
+  have unstable values.
+- **Few sites get a confident probability.** In the masked headline run, the share of sites with a link at probability 0.5
+  or more is 0.0005 (motif only), 0.0035 (with STRING) and 0.0305 (both networks).
+- **pynetworkin is not a clean comparison.** It reports 0.19 percent of the benchmark rows and its training data overlaps
+  the labels; do not read the benchmark as a ranking of the two tools.
+- **One model for both kinase types.** Ser/Thr and Tyr links are pooled in one model (the percentile is within type).
+- **A probability for your data only if your data look like the training data.** The calibration records the library, the
+  networks and the scoring mode so that a mismatch is refused; it cannot know that your sites differ in other ways. A
+  link of a kinase that has no network node gets a null context, counted, with an imputed feature in the probability.
+- **Autophosphorylation.** A kinase that is its own substrate has a raw context of at least the restart probability by
+  construction; it is not special-cased ([Method](method.md)).
 
 ## Inputs
 
@@ -89,7 +143,16 @@ was not run is listed at the end. The limits of v0.2 (context, calibration) are 
 ## Speed and memory
 
 - One machine, one run of each figure: a 2 x 12-core Xeon with 48 hardware threads ([Benchmarks](benchmarks.md)).
-  Other hardware, and Windows and macOS, were not measured.
+  Other hardware, and **Windows and macOS, were not benchmarked**.
+- **CPU and memory figures of v0.2 come from the reports only** (`benchmarks/reports/SPEED_CONTEXT.md`: an invented
+  20,000-node graph, 300 walks in 5.84 s on 1 thread and 0.442 s on 16 threads, 104 to 121 MiB peak; `BENCHMARK_v0.2.md`:
+  the real-data harness runs, 4 to 44 minutes and 2.1 to 19.6 GB peak, and `ptmlink score` of 11,414 sites in 8.3 s and 0.86 GB). A
+  real network may be faster or slower per iteration, 48 threads were slower than 16 for the walks on that machine, and
+  `ptmlink context` end to end, reading OmniPath or STRING files, and the Python route were not measured. The table of
+  walks holds 8 bytes times kinases times nodes per network, so memory grows with both.
+- **The memory of `ptmlink calibrate` on real data was not measured.** The benchmark harness, a different program, peaked
+  at 10.4 GB on the 1.18 million-row SIGNOR run and 19.6 GB on the 2.85 million-row text-mined run, both with the masking
+  walks; the only `ptmlink calibrate` timing is on an invented smoke (see the changelog).
 - The memory of a run was measured once (about 0.3 GB resident with a warm cache for 1 000 sites and `--top-k 10`),
   not systematically. With no `top-k` a site has about 311 (Ser/Thr) or 78 (Tyr) links, 36 bytes each in memory, so a
   million sites without a limit hold gigabytes; use `--top-k` or `--min-percentile`.
@@ -99,6 +162,12 @@ was not run is listed at the end. The limits of v0.2 (context, calibration) are 
 
 For the release this documentation belongs to, see the pull request and the release notes; at the time of writing:
 
+- **v0.2 benchmark:** arm A5 (the expression gate); the `all` mask on dbPTM and the text-mined set; repeated seeds, bootstrap
+  intervals and a second dataset; `cargo deny` advisories and the parity gate on that run. `--mask-curated`,
+  `--string-known` and `ptmlink-bench` were run on real data only in that benchmark; the command `ptmlink calibrate` was run only
+  on invented inputs (fixtures, and one smoke with the real library and invented sites, network and curated pairs), and
+  **no calibration was fitted for release**.
+- **`ptmlink score --calibration` with a published calibration:** none exists, so nothing was run with one.
 - **Windows and macOS**: nothing was run on them (the CI matrix covers them once the branch is on GitHub). The
   aarch64 and macOS x86_64 wheels are cross-built only, not smoke-tested.
 - **The GitHub workflows** (CI, wheels, release, docs deploy) were validated as YAML and with `actionlint`, not run.
