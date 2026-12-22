@@ -46,7 +46,9 @@ default = ["parquet", "gzip"]
 cli = ["fetch", "parquet", "dep:indicatif", "dep:clap", "dep:tracing", "dep:tracing-subscriber"]
 # Download the Kinase Library sdist from PyPI (blocking HTTPS client, rustls). The only code that uses the network is
 # `src/fetch.rs`. Off in a bare library build (`default-features = false`); the CLI and the Python bindings enable it.
-fetch = ["gzip", "dep:ureq", "dep:rustls", "dep:tar", "dep:serde_json"]
+# It also checks a downloaded calibration with `calibrate::model`, which needs the bundle reader: so it implies `parquet`
+# (found by `tools/check_features.sh`: `--no-default-features --features fetch` did not build before).
+fetch = ["gzip", "parquet", "dep:ureq", "dep:rustls", "dep:tar", "dep:serde_json"]
 # Read gzip-compressed network files (the STRING downloads are `.txt.gz`); `fetch` uses the same decoder.
 gzip = ["dep:flate2"]
 # Read and write .parquet files, and the result bundle writer `ptmlink::io` (links, edges).

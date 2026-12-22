@@ -342,7 +342,9 @@ impl GateCounts {
     }
 }
 
-/// The `gate` block of a manifest (additive; the format stays `ptmlink-links/1`).
+/// The `gate` block of a manifest (additive; the format stays `ptmlink-links/1`). Only the bundle writer
+/// (`parquet`) uses it, and `serde_json` is an optional dependency that the `parquet` and `fetch` features enable.
+#[cfg(feature = "parquet")]
 pub fn manifest_block(table: &ExpressionTable, counts: &GateCounts) -> serde_json::Value {
     use serde_json::{Map, Value, json};
     let mut by_reason = Map::new();

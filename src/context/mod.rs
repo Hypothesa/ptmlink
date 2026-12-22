@@ -3,7 +3,7 @@
 //! ptmlink **never downloads** a network (hard rule 6: network calls are only in `src/fetch.rs`, and that file fetches
 //! the Kinase Library only). The user brings the files:
 //!
-//! * [`read_ptmweave_network`]: a ptmweave network directory (format `ptmweave-network/1`: `manifest.json`,
+//! * `read_ptmweave_network` (needs `parquet`): a ptmweave network directory (format `ptmweave-network/1`: `manifest.json`,
 //!   `nodes.parquet`, `edges.parquet`; `nodes.csv` / `edges.csv` when there is no parquet, as ptmweave itself reads).
 //!   This is the OmniPath network of the spec. The `protein-protein` edges are read, UniProt ids as given, undirected.
 //! * [`read_string`]: the STRING v12 human files as downloaded from string-db.org, links and aliases.
