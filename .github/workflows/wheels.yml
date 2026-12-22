@@ -11,7 +11,8 @@ name: wheels
 #               the bindings' pytest suite runs against it. The aarch64 and macOS x86_64 wheels are not smoke-tested
 #               (no native runner used here); the release job waits for the wheels that are.
 #   dist-check: no data file in any distribution (the invented fixtures under tests/fixtures are allowed in the sdist
-#               only), and twine check on every file.
+#               only), no fitted calibration*.json in any distribution (tools/check_dist.py; only its schema ships),
+#               and twine check on every file.
 on:
   push:
     branches: [main]
@@ -147,6 +148,8 @@ jobs:
       - name: No data files in the sdist outside tests/fixtures (invented, see tests/fixtures/README.md)
         run: |
           ! tar -tzf dist/*.tar.gz | grep -Ei '\.(parquet|tsv|gz|zip|cyjs)$' | grep -v '^ptmlink-[^/]*/tests/fixtures/'
+      - name: No fitted calibration in any distribution (it is released separately; only its schema ships)
+        run: python3 tools/check_dist.py dist/*.whl dist/*.tar.gz
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
         with: { enable-cache: false }
       - name: twine check

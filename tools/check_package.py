@@ -13,7 +13,11 @@ invented test fixtures, and nothing else. Checked:
 3. no path has a component named like the Kinase Library's data folder (kinase_library, kinase-library, databases);
 4. data containers (parquet, archives, spreadsheets, databases, pickles) appear only as invented .parquet fixtures
    under tests/fixtures/fake_kl/;
-5. tests/fixtures/ holds only the folders its README describes (fake_kl/, seq/, sites/), its README and its generator.
+5. tests/fixtures/ holds only the folders its README describes (fake_kl/, seq/, sites/, networks/, calibration/), its
+   README and its generators;
+6. no calibration file: nothing named calibration*.json except `schema/calibration.schema.json` (the schema that
+   describes the file). A fitted calibration is derived from Kinase Library scores (CC BY-NC-SA 3.0) and from its curated
+   pairs' licences, so it is released separately and is never inside the BSD crate (spec section 5.4).
 
 Rules 4 and 5 are about names only; the content of the fixtures is checked by tools/check_public_safe.py (in git).
 """
@@ -33,6 +37,7 @@ REQUIRED = (
     "schema/manifest.schema.json",
     "schema/links.schema.json",
     "schema/edges.schema.json",
+    "schema/calibration.schema.json",
     "src/lib.rs",
 )
 EXCLUDED_DIRS = (
@@ -56,10 +61,17 @@ FIXTURE_ROOT = "tests/fixtures/"
 FIXTURE_ALLOWED = (
     "tests/fixtures/README.md",
     "tests/fixtures/make_fake_kl.py",
+    "tests/fixtures/make_fake_networks.py",
+    "tests/fixtures/make_calibration_fixtures.py",
     "tests/fixtures/fake_kl/",
     "tests/fixtures/seq/",
     "tests/fixtures/sites/",
+    "tests/fixtures/networks/",
+    "tests/fixtures/calibration/",
 )
+# Invented parquet files: the fake library's scored tables and the invented ptmweave network folders.
+INVENTED_PARQUET = ("tests/fixtures/fake_kl/", "tests/fixtures/networks/")
+CALIBRATION_SCHEMA = "schema/calibration.schema.json"
 
 
 def check_package(paths: list[str]) -> list[str]:
@@ -77,9 +89,12 @@ def check_package(paths: list[str]) -> list[str]:
             problems.append(f"Kinase Library data folder name in the package: {path}")
         suffix = PurePosixPath(path).suffix.lower()
         if suffix in DATA_CONTAINERS:
-            invented_parquet = path.startswith("tests/fixtures/fake_kl/") and suffix == ".parquet"
+            invented_parquet = path.startswith(INVENTED_PARQUET) and suffix == ".parquet"
             if not invented_parquet:
                 problems.append(f"data container in the package: {path}")
+        name = PurePosixPath(path).name.lower()
+        if name.startswith("calibration") and name.endswith(".json") and path != CALIBRATION_SCHEMA:
+            problems.append(f"calibration file in the package (a fitted calibration is never inside the crate): {path}")
         if path.startswith(FIXTURE_ROOT) and not path.startswith(FIXTURE_ALLOWED):
             problems.append(f"fixture outside the folders its README describes: {path}")
     return problems

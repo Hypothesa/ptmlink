@@ -362,3 +362,51 @@ def test_not_invented_does_not_count(tmp_path):
     files = clean_files(**{"tests/fixtures/other.json": "{}\n"})
     files["tests/fixtures/README.md"] = README_OK + "| `tests/fixtures/other.json` | a sample | not invented: real values |\n"
     assert run_check(make_repo(tmp_path, files)).returncode == 1
+
+
+# ---- rule 4: a fitted calibration is never in the repository (task 9.3) -----------------------------------------------
+
+
+@pytest.mark.parametrize("rel", ["calibration.json", "release/calibration-v1.json", "data/Calibration.JSON", "ptmlink-py/python/ptmlink/calibration.json"])
+def test_a_calibration_file_outside_the_fixtures_fails(tmp_path, rel):
+    proc = run_check(make_repo(tmp_path, clean_files(**{rel: "{}\n"})))
+    assert proc.returncode == 1
+    assert rel in proc.stdout and "calibration" in proc.stdout
+
+
+def test_an_untracked_calibration_file_fails_too(tmp_path):
+    root = make_repo(tmp_path, clean_files(), untracked={"out/calibration.json": "{}\n"})
+    proc = run_check(root)
+    assert proc.returncode == 1 and "out/calibration.json" in proc.stdout
+
+
+def test_the_two_schema_copies_are_not_calibration_files(tmp_path):
+    files = clean_files(
+        **{
+            "schema/calibration.schema.json": "{}\n",
+            "ptmlink-py/python/ptmlink/schema/calibration.schema.json": "{}\n",
+        }
+    )
+    proc = run_check(make_repo(tmp_path, files))
+    assert proc.returncode == 0, proc.stdout
+
+
+def test_the_schema_name_elsewhere_is_still_a_calibration_file(tmp_path):
+    proc = run_check(make_repo(tmp_path, clean_files(**{"docs/calibration.schema.json": "{}\n"})))
+    assert proc.returncode == 1 and "docs/calibration.schema.json" in proc.stdout
+
+
+def test_an_invented_calibration_in_the_fixtures_is_allowed_when_the_readme_says_so(tmp_path):
+    files = clean_files(**{"tests/fixtures/calibration.json": "{}\n"})
+    files["tests/fixtures/README.md"] = README_OK + "| `tests/fixtures/calibration.json` | a model | invented numbers |\n"
+    proc = run_check(make_repo(tmp_path, files))
+    assert proc.returncode == 0, proc.stdout
+
+
+def test_history_finds_a_calibration_file_committed_then_deleted(tmp_path):
+    root = make_repo(tmp_path, clean_files(**{"calibration.json": "{}\n"}))
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "x"], cwd=root, check=True)
+    subprocess.run(["git", "rm", "-q", "calibration.json"], cwd=root, check=True)
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "y"], cwd=root, check=True)
+    proc = subprocess.run([sys.executable, str(SCRIPT), "--root", str(root), "--history"], capture_output=True, text=True)
+    assert proc.returncode == 1 and "history: calibration.json" in proc.stdout
