@@ -78,6 +78,10 @@ pub struct CalibrateRequest {
     /// Take the curated kinase-protein edges out of the context networks (opt-in; `None` is off). See
     /// [`super::mask`].
     pub mask: Option<MaskRequest>,
+    /// Accept links bundles scored with `--min-percentile` or `--top-k` (or with any dropped link). Their negatives
+    /// were truncated, so the base rate, the intercept and the metrics are biased; refused unless this is set, and
+    /// recorded when it is.
+    pub allow_truncated: bool,
 }
 
 /// What one split reported.
@@ -217,6 +221,34 @@ pub fn run_calibrate(
         }
     }
     let requires = facts[0].clone();
+    // A bundle scored with a percentile cut or top-k lacks exactly the low-percentile negatives (and any curated
+    // positive below the cut): the base rate, the intercept and AUROC/AUPRC would be biased.
+    let mut truncated: Vec<Value> = Vec::new();
+    for b in &infos {
+        let p = |k: &str| b.manifest.pointer(k).filter(|v| !v.is_null()).cloned();
+        let (min_pct, top_k) = (p("/options/min_percentile"), p("/options/top_k"));
+        let dropped = b
+            .manifest
+            .pointer("/counts/links/dropped/total")
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
+        if min_pct.is_some() || top_k.is_some() || dropped > 0 {
+            truncated.push(json!({
+                "path": b.path, "min_percentile": min_pct, "top_k": top_k, "dropped_total": dropped,
+            }));
+        }
+    }
+    if !truncated.is_empty() && !req.allow_truncated {
+        let t = &truncated[0];
+        return Err(input(format!(
+            "{} was scored with a cut (min_percentile {}, top_k {}, {} links dropped): its negatives are truncated, so the base rate, the intercept and the metrics would be biased",
+            t["path"].as_str().unwrap_or("?"),
+            t["min_percentile"],
+            t["top_k"],
+            t["dropped_total"]
+        ))
+        .hint("score again without --min-percentile and --top-k; or pass --allow-truncated (Python: allow_truncated=True) to accept the bias, which calibration.json then records"));
+    }
 
     // Rows.
     progress.update(&ProgressUpdate {
@@ -396,6 +428,7 @@ pub fn run_calibrate(
     let mask_json = mask_block(req, &mask_records, &fold_records);
     let doc = build_document(&Build {
         mask: &mask_json,
+        truncated: &truncated,
         req,
         grid: &grid,
         infos: &infos,
@@ -464,6 +497,7 @@ pub fn run_calibrate(
 }
 
 struct Build<'a> {
+    truncated: &'a [Value],
     mask: &'a Value,
     req: &'a CalibrateRequest,
     grid: &'a LambdaGrid,
@@ -737,6 +771,7 @@ fn build_document(b: &Build<'_>) -> Value {
             "newton": {"max_iter": FitOptions::default().max_iter, "grad_tol": FitOptions::default().grad_tol},
             "reliability_bins": 10,
             "primary_split": "kinase",
+            "allow_truncated": b.req.allow_truncated,
         },
         "parameters": {
             "rwr": b.requires.rwr.map(|r| json!({
@@ -808,6 +843,7 @@ fn build_document(b: &Build<'_>) -> Value {
                 "not_used_by_reason": by_reason.iter().map(|(k, v)| ((*k).to_owned(), json!(v))).collect::<Map<_, _>>(),
             },
             "closed_world": CLOSED_WORLD,
+            "truncated_bundles": b.truncated,
         },
         "inputs": {
             "links_bundles": bundle_records,
@@ -829,6 +865,7 @@ fn build_document(b: &Build<'_>) -> Value {
             "string": string_credit,
             "omnipath": omnipath_licences,
             "curated_resources": licence_resources,
+            "no_redistribution": licence_resources.iter().any(|r| r["licence_unknown"] == json!(true)),
             "not_for_redistribution_inside_crate": NOT_FOR_CRATE,
             "warnings": warnings,
         },

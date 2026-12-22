@@ -59,6 +59,19 @@ pub fn context_slot(network: &str, variant: Variant) -> Option<usize> {
     Some(base + usize::from(variant == Variant::DegreeCorrected))
 }
 
+/// True when any curated resource of a calibration's `licence` block has an unknown licence (no licence at all, or some
+/// rows without one). An unknown licence is treated like a ptmweave network that states none: the bundle that applies
+/// the calibration is marked `licences.no_redistribution = true` until the owner has resolved it.
+pub fn curated_licence_unknown(licence_block: &Value) -> bool {
+    licence_block
+        .get("curated_resources")
+        .and_then(Value::as_array)
+        .is_some_and(|rs| {
+            rs.iter()
+                .any(|r| r.get("licence_unknown").and_then(Value::as_bool) == Some(true))
+        })
+}
+
 /// Why a calibration file cannot be used.
 #[derive(Debug, thiserror::Error)]
 pub enum CalibrationError {

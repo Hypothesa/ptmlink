@@ -7,7 +7,7 @@
 //! `links.parquet` with pyarrow (see `python/ptmlink/__init__.py` for why).
 
 use ptmlink::fetch::{self, FetchOptions};
-use ptmlink::io::{Severity, check_bundle};
+use ptmlink::io::Severity;
 use ptmlink::pipeline::{self, ErrorKind, PipelineError, ScoreRequest};
 use ptmlink::progress::{Progress, ProgressUpdate};
 use pyo3::create_exception;
@@ -486,7 +486,7 @@ fn split_dict<'py>(
 #[pyfunction]
 #[pyo3(signature = (
     links, curated, out, folds, inner_folds, seed, lambdas, percentile_clip, class_weighting, isotonic, overwrite,
-    threads, progress
+    allow_truncated, threads, progress
 ))]
 #[allow(clippy::too_many_arguments)]
 fn run_calibrate<'py>(
@@ -502,6 +502,7 @@ fn run_calibrate<'py>(
     class_weighting: String,
     isotonic: String,
     overwrite: bool,
+    allow_truncated: bool,
     threads: Option<usize>,
     progress: Option<Py<PyAny>>,
 ) -> PyResult<Bound<'py, PyDict>> {
@@ -543,6 +544,7 @@ fn run_calibrate<'py>(
         isotonic,
         overwrite,
         mask: None,
+        allow_truncated,
     };
     let reporter = PyProgress::new(progress);
     let pool = thread_pool(py, threads)?;
@@ -717,9 +719,17 @@ type FindingTuple = (String, String, String);
 
 /// Validate a bundle; returns `(ok, [(severity, code, message), ...])`. See `ptmlink.check`.
 #[pyfunction]
-fn run_check(py: Python<'_>, dir: PathBuf) -> PyResult<(bool, Vec<FindingTuple>)> {
+fn run_check(
+    py: Python<'_>,
+    dir: PathBuf,
+    calibration: Option<PathBuf>,
+) -> PyResult<(bool, Vec<FindingTuple>)> {
     let report = py
-        .detach(|| catch_unwind(AssertUnwindSafe(|| check_bundle(&dir))))
+        .detach(|| {
+            catch_unwind(AssertUnwindSafe(|| {
+                ptmlink::io::check_bundle_against(&dir, calibration.as_deref())
+            }))
+        })
         .map_err(|_| {
             raise(
                 py,

@@ -198,6 +198,7 @@ fn calibrate_with(
             isotonic: s.isotonic,
             overwrite: false,
             mask: None,
+            allow_truncated: false,
         },
         &NoProgress,
     )
@@ -989,6 +990,7 @@ fn calibrate_counts_sites_without_a_positive_and_refuses_no_positive_at_all() {
             isotonic: IsotonicMode::Auto,
             overwrite: false,
             mask: None,
+            allow_truncated: false,
         },
         &NoProgress,
     )
@@ -1554,6 +1556,7 @@ fn mask_run(
             weighting: ClassWeighting::None,
             isotonic: IsotonicMode::Off,
             overwrite: false,
+            allow_truncated: false,
             mask: mode.map(|mode| ptmlink::calibrate::mask::MaskRequest {
                 mode,
                 context: ContextOptions {
@@ -1665,4 +1668,236 @@ fn masking_with_other_network_files_than_the_bundles_is_refused() {
     req_net.push("missing");
     let e = mask_run(&links, &fresh("mask2-cal-b"), &req_net, Some(MaskMode::All)).unwrap_err();
     assert!(!e.to_string().is_empty());
+}
+
+// ---- truncated bundles (review F89, I2) ------------------------------------------------------------------------
+
+#[test]
+fn calibrate_refuses_bundles_scored_with_a_percentile_cut_or_top_k_unless_allowed_and_records_it() {
+    let sh = shared();
+    for (name, cut) in [
+        ("topk", (None, Some(2usize))),
+        ("minpct", (Some(40.0), None)),
+    ] {
+        let links = fresh(&format!("trunc-{name}"));
+        let mut req = run_request(sh, &links, &Run::full());
+        req.options.min_percentile = cut.0;
+        req.options.top_k = cut.1;
+        run_score(&req, &NoProgress).unwrap();
+        let m = json_of(&links.join("manifest.json"));
+        assert!(
+            m["counts"]["links"]["dropped"]["total"].as_u64().unwrap() > 0,
+            "{name}: the cut must drop links for this test"
+        );
+        let e = calibrate(
+            std::slice::from_ref(&links),
+            &fresh(&format!("trunc-cal-{name}")),
+            settings(),
+        )
+        .unwrap_err();
+        let text = e.to_string();
+        assert!(text.contains("truncated"), "{name}: {text}");
+        assert!(
+            e.hint
+                .as_deref()
+                .unwrap_or("")
+                .contains("--allow-truncated"),
+            "{name}: {e:?}"
+        );
+        // allowed: it runs, and the calibration says so
+        let out = fresh(&format!("trunc-ok-{name}"));
+        let mut r = plain_request(std::slice::from_ref(&links), &out);
+        r.allow_truncated = true;
+        run_calibrate(&r, &NoProgress).unwrap();
+        let doc = json_of(&out.join("calibration.json"));
+        assert_eq!(doc["settings"]["allow_truncated"], true);
+        let t = doc["data"]["truncated_bundles"].as_array().unwrap();
+        assert_eq!(t.len(), 1);
+        assert!(t[0]["dropped_total"].as_u64().unwrap() > 0);
+        // not allowed (the default) and complete: nothing recorded as truncated
+        let plain = json_of(&sh.cal.join("calibration.json"));
+        assert_eq!(plain["settings"]["allow_truncated"], false);
+        assert!(
+            plain["data"]["truncated_bundles"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
+    }
+}
+
+fn plain_request(links: &[PathBuf], out: &Path) -> CalibrateRequest {
+    CalibrateRequest {
+        links: links.to_vec(),
+        curated: fx("curated.csv"),
+        out: out.to_path_buf(),
+        folds: 3,
+        inner_folds: 3,
+        seed: 1,
+        lambda: (0.01, 100.0, 5),
+        percentile_clip: 0.001,
+        weighting: ClassWeighting::None,
+        isotonic: IsotonicMode::Off,
+        overwrite: false,
+        mask: None,
+        allow_truncated: false,
+    }
+}
+
+// ---- an unknown curated licence forbids redistribution (review F89, I4) -----------------------------------------
+
+#[test]
+fn an_unknown_curated_licence_sets_no_redistribution_and_check_expects_it() {
+    let sh = shared();
+    // the fixture's `invdb2` rows give no licence
+    let cal = json_of(&sh.cal.join("calibration.json"));
+    assert_eq!(cal["licence"]["no_redistribution"], true);
+    let bundle = calibrated_bundle("unknown-licence");
+    let mut m = manifest_of(&bundle);
+    assert_eq!(
+        m["licences"]["no_redistribution"], true,
+        "an unknown curated licence must set the flag"
+    );
+    assert!(check_bundle(&bundle).ok);
+    // re-hashed tamper: the flag set back to false must be caught
+    m["licences"]["no_redistribution"] = json!(false);
+    save_manifest(&bundle, &m);
+    assert!(!check_bundle(&bundle).ok);
+
+    // every resource with a licence: the flag is false and the bundle is consistent
+    let curated = std::fs::read_to_string(fx("curated.csv"))
+        .unwrap()
+        .replace(",invdb2,,", ",invdb2,CC0-invented,");
+    let curated_path = sh.dir.join("curated-all-licensed.csv");
+    std::fs::write(&curated_path, curated).unwrap();
+    let out = fresh("licensed-cal");
+    calibrate_with(
+        std::slice::from_ref(&sh.links),
+        &curated_path,
+        &out,
+        settings(),
+    )
+    .unwrap();
+    let doc = json_of(&out.join("calibration.json"));
+    assert_eq!(
+        doc["licence"]["no_redistribution"], false,
+        "{}",
+        doc["licence"]["curated_resources"]
+    );
+    let scored = fresh("licensed-scored");
+    score(
+        sh,
+        &scored,
+        &Run {
+            calibration: Some(out.join("calibration.json")),
+            ..Run::full()
+        },
+    )
+    .unwrap();
+    assert_eq!(manifest_of(&scored)["licences"]["no_redistribution"], false);
+    assert!(check_bundle(&scored).ok);
+}
+
+// ---- the tampering that `check` used to miss (review F89, M2) ----------------------------------------------------
+
+#[test]
+fn check_catches_a_tampered_imputed_count_feature_list_walk_parameter_and_calibration_hash() {
+    let sh = shared();
+    let cal_file = sh.cal.join("calibration.json");
+    // the untouched bundle is fine, with and without the calibration file
+    let d = calibrated_bundle("chk-m2-ok");
+    assert!(check_bundle(&d).ok, "{:?}", check_bundle(&d).findings);
+    assert!(
+        ptmlink::io::check_bundle_against(&d, Some(&cal_file)).ok,
+        "{:?}",
+        ptmlink::io::check_bundle_against(&d, Some(&cal_file)).findings
+    );
+    let n_imputed = manifest_of(&d)["calibration"]["counts"]["imputed"]["context_string"]
+        .as_u64()
+        .expect("the fixture imputes the STRING context of some links");
+
+    // calibration.counts.imputed: one more link than the links.parquet shows
+    let d = calibrated_bundle("chk-m2-imputed");
+    let mut m = manifest_of(&d);
+    m["calibration"]["counts"]["imputed"]["context_string"] = json!(n_imputed + 1);
+    save_manifest(&d, &m);
+    assert!(
+        codes(&d).contains(&"counts.identity"),
+        "{:?}",
+        check_bundle(&d).findings
+    );
+    // links_with_imputation
+    let d = calibrated_bundle("chk-m2-withimp");
+    let mut m = manifest_of(&d);
+    let w = m["calibration"]["counts"]["links_with_imputation"]
+        .as_u64()
+        .unwrap();
+    m["calibration"]["counts"]["links_with_imputation"] = json!(w + 1);
+    save_manifest(&d, &m);
+    assert!(
+        codes(&d).contains(&"counts.identity"),
+        "{:?}",
+        check_bundle(&d).findings
+    );
+
+    // calibration.features: reversed, or one dropped
+    let d = calibrated_bundle("chk-m2-features");
+    let mut m = manifest_of(&d);
+    let mut f: Vec<Value> = m["calibration"]["features"].as_array().unwrap().clone();
+    f.reverse();
+    m["calibration"]["features"] = json!(f);
+    save_manifest(&d, &m);
+    assert!(
+        codes(&d).contains(&"calibration.features"),
+        "{:?}",
+        check_bundle(&d).findings
+    );
+
+    // context.rwr.restart: the calibration was applied, and it records the walk it was fitted with
+    let d = calibrated_bundle("chk-m2-restart");
+    let mut m = manifest_of(&d);
+    m["context"]["rwr"]["restart"] = json!(0.4);
+    save_manifest(&d, &m);
+    assert!(
+        codes(&d).contains(&"calibration.context"),
+        "{:?}",
+        check_bundle(&d).findings
+    );
+    // ... and the STRING threshold and a network file hash too
+    let d = calibrated_bundle("chk-m2-threshold");
+    let mut m = manifest_of(&d);
+    m["context"]["networks"]["string"]["threshold"] = json!(401);
+    save_manifest(&d, &m);
+    assert!(
+        codes(&d).contains(&"calibration.context"),
+        "{:?}",
+        check_bundle(&d).findings
+    );
+
+    // calibration.sha256: only checkable against the file, which `check --calibration FILE` reads
+    let d = calibrated_bundle("chk-m2-sha");
+    let mut m = manifest_of(&d);
+    m["calibration"]["sha256"] = json!("0".repeat(64));
+    save_manifest(&d, &m);
+    assert!(
+        check_bundle(&d).ok,
+        "without the file the hash cannot be compared (that is what --calibration is for)"
+    );
+    let r = ptmlink::io::check_bundle_against(&d, Some(&cal_file));
+    assert!(
+        !r.ok && r.findings.iter().any(|f| f.code == "calibration.file"),
+        "{:?}",
+        r.findings
+    );
+    // the features of the manifest against the file's
+    let d = calibrated_bundle("chk-m2-file-features");
+    let mut m = manifest_of(&d);
+    m["calibration"]["features"] = json!(["logit_percentile", "log2_score"]);
+    save_manifest(&d, &m);
+    let r = ptmlink::io::check_bundle_against(&d, Some(&cal_file));
+    assert!(
+        r.findings.iter().any(|f| f.code == "calibration.file"),
+        "{:?}",
+        r.findings
+    );
 }

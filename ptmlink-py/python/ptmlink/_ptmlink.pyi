@@ -83,6 +83,7 @@ def run_calibrate(
     class_weighting: str,
     isotonic: str,
     overwrite: bool,
+    allow_truncated: bool,
     threads: int | None,
     progress: Callable[[dict[str, Any]], None] | None,
 ) -> dict[str, Any]: ...
@@ -101,4 +102,4 @@ def run_fetch_calibration(
     force: bool,
     progress: Callable[[dict[str, Any]], None] | None,
 ) -> dict[str, Any]: ...
-def run_check(dir: str) -> tuple[bool, list[tuple[str, str, str]]]: ...
+def run_check(dir: str, calibration: str | None) -> tuple[bool, list[tuple[str, str, str]]]: ...

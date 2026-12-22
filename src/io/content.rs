@@ -175,6 +175,10 @@ pub(super) struct LinksAcc<'a> {
     pub prob_null_no_percentile: u64,
     /// Null probabilities with a percentile and no log2 score.
     pub prob_null_no_log2: u64,
+    /// For the links that have a probability: how many have each pattern of null context columns (bits 0 to 3, in
+    /// the order of `CONTEXT_COLUMNS`) and a null gate (bit 4). The imputed counts of the `calibration` block are
+    /// recomputed from it.
+    pub prob_null_patterns: [u64; 32],
 }
 
 /// The `gate` column as read from `links.parquet`: counts by value, nulls by the reason the row's enzyme gives, and
@@ -202,6 +206,7 @@ impl<'a> LinksAcc<'a> {
             gate_seen: GateSeen::default(),
             prob_null_no_percentile: 0,
             prob_null_no_log2: 0,
+            prob_null_patterns: [0; 32],
             csv,
             rows: 0,
             sites,
@@ -389,6 +394,22 @@ impl<'a> LinksAcc<'a> {
                 self.gate_row(g, i, eid, row);
             }
             let prob = prob_col.and_then(|pc| (!pc.is_null(i)).then(|| pc.value(i)));
+            if prob.is_some() {
+                let mut bits = 0usize;
+                if let Some(cols) = &ctx_cols {
+                    for (c, col) in cols.iter().enumerate() {
+                        if col.is_null(i) {
+                            bits |= 1 << c;
+                        }
+                    }
+                } else {
+                    bits |= 0b1111;
+                }
+                if gate_col.is_none_or(|g| g.is_null(i)) {
+                    bits |= 1 << 4;
+                }
+                self.prob_null_patterns[bits] += 1;
+            }
             if let Some(pc) = prob_col {
                 let _ = pc;
                 if prob.is_some_and(|v| !v.is_finite() || !(0.0..=1.0).contains(&v)) {
@@ -850,7 +871,14 @@ pub(super) fn manifest_constants(m: &Value, has_scores: bool) -> Vec<String> {
                     }
             })
         });
-    want("/licences/no_redistribution", Value::Bool(network_forbids));
+    // ... or a curated resource of the calibration has an unknown licence
+    let curated_unknown = m
+        .pointer("/calibration/licence")
+        .is_some_and(crate::calibrate::model::curated_licence_unknown);
+    want(
+        "/licences/no_redistribution",
+        Value::Bool(network_forbids || curated_unknown),
+    );
     want("/inputs/library/licence", Value::String(KL_LICENCE.into()));
     if has_scores {
         want("/licences/non_commercial", Value::Bool(true));

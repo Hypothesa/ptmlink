@@ -17,6 +17,12 @@ All notable changes to this project are documented here. The format follows
   `Graph::without_edges`, `masked_context`, `EvalFeatures`, `cross_validate_with`, `cross_validate_select_with`,
   `calibrate::mask`. The risk is documented in method, limitations and benchmarks; the masking policy of the headline
   benchmark stays the owner's decision (CURATED_SOURCES.md question 7). Not run: the mask on real data.
+- Calibration guards (review F89): `ptmlink calibrate` refuses bundles scored with `--min-percentile` or `--top-k` unless
+  `--allow-truncated` (recorded in `calibration.json`); an unknown curated licence sets `licence.no_redistribution` in the
+  calibration and `licences.no_redistribution` in the bundles scored with it (`check` expects it; the release tools fail
+  on it); `ptmlink check` now catches a tampered `calibration.counts.imputed`, `calibration.features`, `context.rwr` (and
+  the network hashes and STRING threshold) of a calibrated bundle, and `ptmlink check --calibration FILE` (Python
+  `check(dir, calibration=...)`) compares the block with the file, sha256 included.
 - STRING mapping (review F89 I1): `--string-known FILE` (Python `string_known=`) on `score`, `context`, `calibrate
   --mask-curated` and `ptmlink-bench`: a strict one-column `uniprot` list that resolves STRING ids with several accessions.
   **Changed:** a STRING id with a single accession is now always mapped (the known set no longer removes it; before, the

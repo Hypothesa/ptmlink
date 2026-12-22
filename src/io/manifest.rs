@@ -212,6 +212,13 @@ pub(crate) fn build(
     }
     // The curated resources' licences are those of the calibration's licence block, listed as inputs of the run.
     if let Some((cal, _)) = calibration {
+        if cal
+            .document()
+            .get("licence")
+            .is_some_and(crate::calibrate::model::curated_licence_unknown)
+        {
+            no_redistribution = true;
+        }
         for r in cal
             .document()
             .pointer("/licence/curated_resources")

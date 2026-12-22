@@ -15,8 +15,9 @@ folder of the calibration):
 These two files and `calibration-<version>.json` are the three release assets of `docs/calibration-release.md`. The
 tool only reads the licence block and the generator version: it never reads a model coefficient or any score, and
 it fetches nothing. It refuses a file whose licence is not CC BY-NC-SA 3.0, one without the two Kinase Library
-citations, and (without --force) an existing output file. Exit 0 on success (a warning goes to stderr when a curated
-resource has an unknown licence, because the owner must resolve that before publishing), 1 on a refusal.
+citations, a curated resource with an unknown licence (unless --allow-unknown-licence: the owner must resolve it before
+publishing, and the calibration's `licence.no_redistribution` is then true), and (without --force) an existing output
+file. Exit 0 on success, 1 on a refusal.
 """
 from __future__ import annotations
 
@@ -170,9 +171,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("calibration", type=Path, help="the calibration.json written by `ptmlink calibrate`")
     parser.add_argument("--out-dir", type=Path, default=None, help="default: the folder of the calibration")
     parser.add_argument("--force", action="store_true", help="replace existing output files")
+    parser.add_argument("--allow-unknown-licence", action="store_true",
+                        help="write the files although a curated resource has an unknown licence (for a draft, never for a release)")
     args = parser.parse_args(argv)
     try:
         doc = load(args.calibration)
+        unknown = unknown_resources(doc)
+        if unknown and not args.allow_unknown_licence:
+            raise Refusal(
+                f"the licence of these curated resources is unknown: {', '.join(unknown)}; resolve it before publishing "
+                "(or pass --allow-unknown-licence for a draft)")
         written = write(doc, args.out_dir or args.calibration.resolve().parent, args.force)
     except Refusal as e:
         print(f"calibration attribution: REFUSED: {e}", file=sys.stderr)

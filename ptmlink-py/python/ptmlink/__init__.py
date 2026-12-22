@@ -505,6 +505,7 @@ def calibrate(
     class_weighting: str = "none",
     isotonic: str = "auto",
     overwrite: bool = False,
+    allow_truncated: bool = False,
     progress: Callable[[dict[str, Any]], None] | None = None,
     threads: int | None = None,
 ) -> dict[str, Any]:
@@ -547,6 +548,9 @@ def calibrate(
         The isotonic step: chosen by the inner folds, or never.
     overwrite : bool, default False
         Replace ``calibration.json`` and ``report.md`` in a non-empty ``out``.
+    allow_truncated : bool, default False
+        Accept links bundles that were scored with ``min_percentile`` or ``top_k`` (refused by default: their negatives
+        are truncated, so the base rate, the intercept and the metrics are biased). ``calibration.json`` records it.
     progress : callable, optional
         As in :func:`score` (stages ``read`` for the bundles and ``calibrate`` for the folds).
     threads : int, optional
@@ -591,6 +595,7 @@ def calibrate(
         class_weighting,
         isotonic,
         overwrite,
+        allow_truncated,
         threads,
         progress,
     )
@@ -799,7 +804,7 @@ class CheckReport:
         return self.ok
 
 
-def check(dir: str | _os.PathLike[str]) -> CheckReport:  # noqa: A002 - the documented name
+def check(dir: str | _os.PathLike[str], calibration: str | _os.PathLike[str] | None = None) -> CheckReport:  # noqa: A002
     """Validate a result bundle (the Python form of ``ptmlink check``).
 
     Checks the manifest against its JSON schema, the size and sha256 of every output, the columns and types of the
@@ -809,13 +814,16 @@ def check(dir: str | _os.PathLike[str]) -> CheckReport:  # noqa: A002 - the docu
     ----------
     dir : str or os.PathLike
         The bundle folder.
+    calibration : str or os.PathLike, optional
+        The ``calibration.json`` the bundle was scored with. The block's sha256 and the facts it copied from the file
+        are then compared with the file; without it the sha256 cannot be checked.
 
     Returns
     -------
     CheckReport
         ``ok`` and the ``findings`` (errors and warnings, in the order found).
     """
-    ok, findings = _ptmlink.run_check(_os.fspath(dir))
+    ok, findings = _ptmlink.run_check(_os.fspath(dir), None if calibration is None else _os.fspath(calibration))
     return CheckReport(ok=ok, findings=tuple(Finding(*f) for f in findings))
 
 

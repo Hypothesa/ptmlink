@@ -88,6 +88,7 @@ def calibrate(
     class_weighting: str = "none",
     isotonic: str = "auto",
     overwrite: bool = False,
+    allow_truncated: bool = False,
     progress: _Progress | None = None,
     threads: int | None = None,
 ) -> dict[str, Any]: ...
@@ -144,4 +145,4 @@ class CheckReport:
     findings: tuple[Finding, ...]
     def __bool__(self) -> bool: ...
 
-def check(dir: _PathLike) -> CheckReport: ...
+def check(dir: _PathLike, calibration: _PathLike | None = None) -> CheckReport: ...

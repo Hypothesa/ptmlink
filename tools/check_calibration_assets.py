@@ -76,6 +76,11 @@ def check_assets(directory: Path, version: str, pins: dict[str, str]) -> list[st
     if len(dois) < 2:
         problems.append(f"the licence block of {cal_name} lists fewer than two Kinase Library citations")
     problems += [f"{att_name} lacks the DOI {d}" for d in dois if not d or d not in attribution]
+    unknown = [str(r.get("source_db")) for r in lic.get("curated_resources", []) if r.get("licence_unknown")]
+    if unknown:
+        problems.append(f"{cal_name} has curated resources with an unknown licence ({', '.join(unknown)}): resolve it before release")
+    if lic.get("no_redistribution") is True:
+        problems.append(f"the licence block of {cal_name} says no_redistribution: a release asset must not")
     for r in lic.get("curated_resources", []):
         if r.get("source_db") and str(r["source_db"]) not in attribution:
             problems.append(f"{att_name} does not mention the curated resource {r['source_db']}")

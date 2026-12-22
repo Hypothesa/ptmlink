@@ -72,6 +72,11 @@ Options:
       --overwrite
           Replace calibration.json and report.md in a non-empty output folder
 
+      --allow-truncated
+          Accept links bundles that were scored with --min-percentile or --top-k (refused by
+          default: their negatives are truncated, so the base rate, the intercept and the metrics
+          are biased); calibration.json records it
+
       --mask-curated <MODE>
           Take the direct edge between a curated pair's kinase and its protein out of the context
           networks, so that the context cannot encode the label: `held-out` masks the pairs being

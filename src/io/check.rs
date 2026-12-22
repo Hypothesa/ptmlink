@@ -52,7 +52,7 @@ use arrow_array::RecordBatch;
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::io::Read;
 use std::panic::AssertUnwindSafe;
@@ -113,9 +113,20 @@ pub struct CheckReport {
 /// `manifest.unreadable`, `manifest.schema`, `file.missing`, `file.unreadable`, `file.bytes`, `file.sha256`,
 /// `outputs.incomplete`, `parquet.unreadable`, `parquet.columns`, `sites.unreadable`, `sites.columns`, `counts.rows`,
 /// `counts.identity`, `licence.kinase_library`, `manifest.constants`, `links.values`, `links.sites`, `links.order`,
-/// `links.csv`, `edges.values`, `edges.derivation`, `sites.links`, `sites.rows`.
+/// `links.csv`, `edges.values`, `edges.derivation`, `sites.links`, `sites.rows`, and for a calibrated bundle
+/// `calibration.features`, `calibration.context` and (with the file) `calibration.file`.
 pub fn check_bundle(dir: &Path) -> CheckReport {
-    let mut c = Checks::default();
+    check_bundle_against(dir, None)
+}
+
+/// As [`check_bundle`], and, when `calibration` is given, the manifest's `calibration` block is also compared with that
+/// `calibration.json` (its sha256 and the facts copied from it: `calibration.file`). Without the file the sha256 of the
+/// block cannot be checked: it is a record of a file the bundle does not hold.
+pub fn check_bundle_against(dir: &Path, calibration: Option<&Path>) -> CheckReport {
+    let mut c = Checks {
+        calibration_file: calibration.map(Path::to_path_buf),
+        ..Checks::default()
+    };
     c.run(dir);
     let ok = !c.findings.iter().any(|f| f.severity == Severity::Error);
     CheckReport {
@@ -127,6 +138,7 @@ pub fn check_bundle(dir: &Path) -> CheckReport {
 #[derive(Default)]
 struct Checks {
     findings: Vec<Finding>,
+    calibration_file: Option<std::path::PathBuf>,
 }
 
 impl Checks {
@@ -825,6 +837,255 @@ impl Checks {
             Some(by("no_log2_score") == acc.prob_null_no_log2),
             "null_by_reason.no_log2_score = the links with a percentile and no log2 score",
         );
+        self.check_calibration_features(m, c, acc);
+        self.check_calibration_context(m, c);
+        self.check_calibration_file(c);
+    }
+
+    /// The feature list is the one the model's networks and gate imply, and the imputed counts are what the links show.
+    fn check_calibration_features(
+        &mut self,
+        m: &Value,
+        c: &Value,
+        acc: &super::content::LinksAcc<'_>,
+    ) {
+        let Some(features) = c.get("features").and_then(Value::as_array) else {
+            return;
+        };
+        let names: Vec<&str> = features.iter().filter_map(Value::as_str).collect();
+        // networks of the model, in feature order: `context_N` is followed by `missing_N`
+        let nets: Vec<&str> = names
+            .iter()
+            .filter_map(|n| n.strip_prefix("context_"))
+            .collect();
+        let gate = names.contains(&"gate");
+        let mut expected: Vec<String> = vec!["logit_percentile".into(), "log2_score".into()];
+        for n in &nets {
+            expected.push(format!("context_{n}"));
+            expected.push(format!("missing_{n}"));
+        }
+        if gate {
+            expected.push("gate".into());
+            expected.push("gate_missing".into());
+        }
+        let known = |n: &&str| matches!(*n, "omnipath" | "string");
+        if names != expected || !nets.iter().all(known) || nets.windows(2).any(|w| w[0] >= w[1]) {
+            self.error(
+                "calibration.features",
+                format!(
+                    "calibration.features is {names:?}; a model with the networks {nets:?}{} has the features {expected:?} in that order",
+                    if gate { " and the gate" } else { "" }
+                ),
+            );
+            return;
+        }
+        // the model's networks and the gate are those of the bundle
+        let bundle_nets: Vec<&str> = ["omnipath", "string"]
+            .into_iter()
+            .filter(|n| {
+                m.pointer(&format!("/context/networks/{n}"))
+                    .is_some_and(|v| !v.is_null())
+            })
+            .collect();
+        let has_gate = m.get("gate").is_some_and(|g| !g.is_null());
+        if nets != bundle_nets || gate != has_gate {
+            self.error(
+                "calibration.features",
+                format!(
+                    "calibration.features has the networks {nets:?} and gate {gate}, the bundle has the networks {bundle_nets:?} and gate {has_gate}"
+                ),
+            );
+            return;
+        }
+        // Imputed counts: recomputed from the links that have a probability. Which column enters (raw or
+        // degree-corrected) is not in the manifest, so the counts must agree with at least one choice for each network.
+        let counts = c.pointer("/counts/imputed");
+        let listed = |k: &str| {
+            counts
+                .and_then(|i| i.get(k))
+                .and_then(Value::as_u64)
+                .unwrap_or(0)
+        };
+        let n_pat = |f: &dyn Fn(usize) -> bool| -> u64 {
+            (0..32)
+                .filter(|b| f(*b))
+                .map(|b| acc.prob_null_patterns[b])
+                .sum()
+        };
+        let slot = |n: &str| if n == "omnipath" { 0 } else { 2 };
+        let gate_null = n_pat(&|b| b >> 4 & 1 == 1);
+        let with = c
+            .pointer("/counts/links_with_imputation")
+            .and_then(Value::as_u64);
+        let listed_keys: Vec<&str> = counts
+            .and_then(Value::as_object)
+            .map(|o| o.keys().map(String::as_str).collect())
+            .unwrap_or_default();
+        let mut allowed: BTreeSet<String> = nets.iter().map(|n| format!("context_{n}")).collect();
+        if gate {
+            allowed.insert("gate".into());
+        }
+        let stray = listed_keys.iter().find(|k| !allowed.contains(**k));
+        let mut fits = false;
+        for variant in 0..(1usize << nets.len()) {
+            let used: Vec<usize> = nets
+                .iter()
+                .enumerate()
+                .map(|(j, n)| slot(n) + (variant >> j & 1))
+                .collect();
+            let per_net_ok = nets
+                .iter()
+                .zip(&used)
+                .all(|(n, u)| listed(&format!("context_{n}")) == n_pat(&|b| b >> u & 1 == 1));
+            let gate_ok = !gate || listed("gate") == gate_null;
+            let any = n_pat(&|b| used.iter().any(|u| b >> u & 1 == 1) || (gate && b >> 4 & 1 == 1));
+            if per_net_ok && gate_ok && with == Some(any) {
+                fits = true;
+                break;
+            }
+        }
+        if !fits || stray.is_some() {
+            self.error(
+                "counts.identity",
+                format!(
+                    "calibration: counts.imputed {counts:?} and links_with_imputation {with:?} do not agree with the null context and gate columns of the links that have a probability (for any choice of raw or degree-corrected column){}",
+                    stray.map_or(String::new(), |k| format!("; {k} is not a feature of the model"))
+                ),
+            );
+        }
+    }
+
+    /// A calibration was applied, so the walk and the networks of the bundle must be those it records.
+    fn check_calibration_context(&mut self, m: &Value, c: &Value) {
+        let Some(ctx) = m.get("context").filter(|x| !x.is_null()) else {
+            return;
+        };
+        let mut diffs: Vec<String> = Vec::new();
+        if ctx.get("rwr") != c.get("rwr") {
+            diffs.push(format!(
+                "rwr: context says {:?}, the calibration block says {:?}",
+                ctx.get("rwr"),
+                c.get("rwr")
+            ));
+        }
+        for n in ["omnipath", "string"] {
+            let net = ctx
+                .pointer(&format!("/networks/{n}"))
+                .filter(|v| !v.is_null());
+            let cal = c
+                .pointer(&format!("/networks/{n}"))
+                .filter(|v| !v.is_null());
+            if net.is_some() != cal.is_some() {
+                diffs.push(format!(
+                    "{n}: present in only one of context and the calibration block"
+                ));
+                continue;
+            }
+            let (Some(net), Some(cal)) = (net, cal) else {
+                continue;
+            };
+            let files = |v: &Value| -> BTreeMap<String, String> {
+                v.get("files")
+                    .and_then(Value::as_array)
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|f| {
+                                Some((
+                                    f.get("role")?.as_str()?.to_string(),
+                                    f.get("sha256")?.as_str()?.to_string(),
+                                ))
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            };
+            // the calibration records `files` as a role -> sha256 object, the context as a list of records
+            let cal_files: BTreeMap<String, String> = cal
+                .get("files")
+                .and_then(Value::as_object)
+                .map(|o| {
+                    o.iter()
+                        .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string())))
+                        .collect()
+                })
+                .unwrap_or_default();
+            if files(net) != cal_files {
+                diffs.push(format!("{n}: the input file hashes differ"));
+            }
+            if net.get("source_version") != cal.get("source_version") {
+                diffs.push(format!("{n}: source_version differs"));
+            }
+            let (ta, tb) = (net.get("threshold"), cal.get("string_threshold"));
+            if ta != tb {
+                diffs.push(format!(
+                    "{n}: threshold is {ta:?} in context, {tb:?} in the calibration block"
+                ));
+            }
+        }
+        if !diffs.is_empty() {
+            self.error(
+                "calibration.context",
+                format!(
+                    "the context block does not match what the applied calibration records: {}",
+                    diffs.join("; ")
+                ),
+            );
+        }
+    }
+
+    /// With the calibration file at hand: the block is a copy of it.
+    fn check_calibration_file(&mut self, c: &Value) {
+        let Some(path) = self.calibration_file.clone() else {
+            return;
+        };
+        let cal = match crate::calibrate::model::Calibration::read(&path) {
+            Ok(x) => x,
+            Err(e) => {
+                self.error("calibration.file", format!("{}: {e}", path.display()));
+                return;
+            }
+        };
+        let doc = cal.document();
+        let mut diffs: Vec<String> = Vec::new();
+        if c.get("sha256").and_then(Value::as_str) != Some(cal.sha256()) {
+            diffs.push(format!(
+                "sha256: the manifest says {:?}, the file's is {}",
+                c.get("sha256"),
+                cal.sha256()
+            ));
+        }
+        let file_features: Vec<&str> = cal.feature_names();
+        let block_features: Vec<&str> = c
+            .get("features")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
+        if file_features != block_features {
+            diffs.push(format!(
+                "features: the manifest says {block_features:?}, the file has {file_features:?}"
+            ));
+        }
+        for (key, ptr) in [
+            ("created", "/created"),
+            ("fitted_with", "/generator"),
+            ("matrix", "/requires/matrix"),
+            ("networks", "/requires/networks"),
+            ("rwr", "/requires/rwr"),
+        ] {
+            if c.get(key) != doc.pointer(ptr) {
+                diffs.push(format!("{key} differs from the file's {ptr}"));
+            }
+        }
+        if !diffs.is_empty() {
+            self.error(
+                "calibration.file",
+                format!(
+                    "the calibration block does not match {}: {}",
+                    path.display(),
+                    diffs.join("; ")
+                ),
+            );
+        }
     }
 
     fn check_gate(&mut self, m: &Value, acc: &super::content::LinksAcc<'_>, links: Option<&Table>) {

@@ -104,6 +104,10 @@ pub enum Command {
     Check {
         /// The bundle folder (the one `score --out` wrote).
         dir: PathBuf,
+        /// The calibration.json the bundle was scored with: its sha256 and the facts the manifest copied from it are
+        /// then compared with the file (without it the block's sha256 cannot be checked).
+        #[arg(long, value_name = "FILE")]
+        calibration: Option<PathBuf>,
     },
 }
 
@@ -293,6 +297,10 @@ pub struct CalibrateArgs {
     /// Replace calibration.json and report.md in a non-empty output folder.
     #[arg(long)]
     pub overwrite: bool,
+    /// Accept links bundles that were scored with --min-percentile or --top-k (refused by default: their negatives are
+    /// truncated, so the base rate, the intercept and the metrics are biased); calibration.json records it.
+    #[arg(long)]
+    pub allow_truncated: bool,
     /// Take the direct edge between a curated pair's kinase and its protein out of the context networks, so that the
     /// context cannot encode the label: `held-out` masks the pairs being evaluated in each outer fold (the model is
     /// still trained on unmasked rows, the stored model too), `all` masks every curated pair, in training too. Needs

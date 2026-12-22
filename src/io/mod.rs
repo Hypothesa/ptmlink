@@ -61,7 +61,7 @@ pub mod manifest;
 mod tables;
 mod writer;
 
-pub use check::{CheckReport, Finding, Severity, check_bundle};
+pub use check::{CheckReport, Finding, Severity, check_bundle, check_bundle_against};
 pub use tables::{EDGE_COLUMNS, GATE_COLUMN, LINKS_COLUMNS, PROBABILITY_COLUMN};
 pub use writer::{
     BundleError, BundleSpec, BundleSummary, BundleWriter, InputFile, InputLicence, LibraryInfo,

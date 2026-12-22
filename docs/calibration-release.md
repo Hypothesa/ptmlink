@@ -49,7 +49,7 @@ legal-code URL `https://creativecommons.org/licenses/by-nc-sa/3.0/legalcode` and
 
    The script reads only the licence block and `generator.version`, and writes `LICENSE-calibration.txt` and
    `ATTRIBUTION-calibration.md` next to the file. It refuses a calibration whose licence is not CC BY-NC-SA 3.0 or that
-   lacks the two Kinase Library citations, and it warns on stderr for a curated resource with an unknown licence. Read
+   lacks the two Kinase Library citations, **and one with a curated resource of unknown licence** (such a calibration has `licence.no_redistribution = true`, and `tools/check_calibration_assets.py` fails it too; `--allow-unknown-licence` writes a draft only). Read
    both files. If a resource's own terms are stricter than CC BY-NC-SA 3.0, say so in the release notes.
 4. **Hash it.** `sha256sum calibration-X.Y.Z.json` (keep the 64 hex digits).
 5. **Check it once offline.** `ptmlink fetch calibration --from-file calibration-X.Y.Z.json --cache "$(mktemp -d)"`

@@ -56,9 +56,18 @@ def write(tmp_path, doc, name="calibration.json") -> Path:
     return p
 
 
+def test_an_unknown_curated_licence_is_a_refusal_unless_allowed(tmp_path, capsys):
+    cal = write(tmp_path, invented())
+    assert tool.main([str(cal)]) == 1
+    err = capsys.readouterr().err
+    assert "REFUSED" in err and "invdb2" in err and "--allow-unknown-licence" in err
+    assert not (tmp_path / "LICENSE-calibration.txt").exists()
+    assert not (tmp_path / "ATTRIBUTION-calibration.md").exists()
+
+
 def test_it_writes_both_files_next_to_the_calibration(tmp_path, capsys):
     cal = write(tmp_path, invented())
-    assert tool.main([str(cal)]) == 0
+    assert tool.main([str(cal), "--allow-unknown-licence"]) == 0
     lic = (tmp_path / "LICENSE-calibration.txt").read_text()
     att = (tmp_path / "ATTRIBUTION-calibration.md").read_text()
     assert "CC BY-NC-SA 3.0" in lic and tool.LEGALCODE_URL in lic and tool.DEED_URL in lic
@@ -75,19 +84,19 @@ def test_it_writes_both_files_next_to_the_calibration(tmp_path, capsys):
 
 def test_it_is_deterministic_and_does_not_overwrite_without_force(tmp_path, capsys):
     cal = write(tmp_path, invented())
-    assert tool.main([str(cal), "--out-dir", str(tmp_path / "a")]) == 0
-    assert tool.main([str(cal), "--out-dir", str(tmp_path / "b")]) == 0
+    assert tool.main([str(cal), "--out-dir", str(tmp_path / "a"), "--allow-unknown-licence"]) == 0
+    assert tool.main([str(cal), "--out-dir", str(tmp_path / "b"), "--allow-unknown-licence"]) == 0
     for name in (tool.LICENSE_NAME, tool.ATTRIBUTION_NAME):
         assert (tmp_path / "a" / name).read_bytes() == (tmp_path / "b" / name).read_bytes()
     capsys.readouterr()
-    assert tool.main([str(cal), "--out-dir", str(tmp_path / "a")]) == 1
+    assert tool.main([str(cal), "--out-dir", str(tmp_path / "a"), "--allow-unknown-licence"]) == 1
     assert "already exists" in capsys.readouterr().err
-    assert tool.main([str(cal), "--out-dir", str(tmp_path / "a"), "--force"]) == 0
+    assert tool.main([str(cal), "--out-dir", str(tmp_path / "a"), "--force", "--allow-unknown-licence"]) == 0
 
 
 def test_without_string_or_omnipath_it_says_not_used(tmp_path):
     cal = write(tmp_path, invented(string=None, omnipath=None, warnings=[]))
-    assert tool.main([str(cal)]) == 0
+    assert tool.main([str(cal), "--allow-unknown-licence"]) == 0
     att = (tmp_path / "ATTRIBUTION-calibration.md").read_text()
     assert "no STRING feature" in att and "no OmniPath feature" in att
     assert "Warnings recorded" not in att

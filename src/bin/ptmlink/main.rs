@@ -56,13 +56,15 @@ fn run(cli: Cli) -> Result<ExitCode, Fail> {
             reporter.finish();
             r.map(|()| ExitCode::SUCCESS)
         }
-        Command::Check { dir } => check_cmd::run(dir).map(|ok| {
-            if ok {
-                ExitCode::SUCCESS
-            } else {
-                ExitCode::from(1)
-            }
-        }),
+        Command::Check { dir, calibration } => {
+            check_cmd::run(dir, calibration.as_deref()).map(|ok| {
+                if ok {
+                    ExitCode::SUCCESS
+                } else {
+                    ExitCode::from(1)
+                }
+            })
+        }
     }
 }
 

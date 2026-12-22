@@ -337,6 +337,24 @@ candidate, scored by its best pooled inner out-of-fold log-loss; ties go to raw)
 (only when it lowers the pooled inner held-out Brier score). The stored model repeats the same choices on all rows, and
 `calibration.json` records, for each outer fold, what was chosen.
 
+**Truncated bundles are refused.** A bundle scored with `--min-percentile` or `--top-k` (or with any link dropped) lacks the
+low-percentile negatives, and any curated positive below the cut, so the base rate, the intercept and the held-out
+metrics would be biased. `ptmlink calibrate` refuses such a bundle unless `--allow-truncated` (Python
+`allow_truncated=True`) is given; the calibration then records `settings.allow_truncated` and lists the bundles in
+`data.truncated_bundles`.
+
+**An unknown curated licence forbids redistribution.** When a curated resource has no licence in the curated file (or
+some of its rows have none), `calibration.json` has `licence.no_redistribution = true`, a bundle scored with it gets
+`licences.no_redistribution = true` (as for a ptmweave network that states no licence), `ptmlink check` expects that, and
+`tools/make_calibration_attribution.py` and `tools/check_calibration_assets.py` fail for a release asset in that state.
+
+**`ptmlink check` on a calibrated bundle** recomputes the imputed counts from the null context and gate columns of the
+links that have a probability, requires the feature list to be the one the model's networks and gate imply, and requires
+the `context` block (walk parameters, network file hashes, versions, STRING threshold) to equal what the applied
+calibration records. With `ptmlink check --calibration FILE` it also compares the block's sha256 and the facts copied from
+the file with the file itself; without the file the sha256 cannot be checked. The walk parameters of a bundle that has
+**no** calibration cannot be verified without re-running the walk.
+
 **What is not chosen here.** The walk parameters and the STRING threshold are those of the links bundles, which you gave
 explicitly when you made them; the calibration records them with `source: "user"` and the manifests they were read from.
 They are not tuned by `ptmlink calibrate`. All bundles of one calibration must have been made the same way (library

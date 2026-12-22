@@ -98,6 +98,7 @@ pub fn run(a: &CalibrateArgs, reporter: &Reporter, quiet: bool) -> Result<(), Fa
         },
         overwrite: a.overwrite,
         mask,
+        allow_truncated: a.allow_truncated,
     };
     let done = run_calibrate(&req, reporter)?;
     for w in &done.warnings {

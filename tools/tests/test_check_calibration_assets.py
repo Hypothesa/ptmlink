@@ -85,6 +85,22 @@ def test_a_wrong_licence_or_generator_version_fails(tmp_path):
     assert any("generator.version" in p for p in tool.check_assets(d, V, pins))
 
 
+def test_an_unknown_curated_licence_in_a_release_asset_fails(tmp_path):
+    doc = calibration()
+    doc["licence"]["curated_resources"][0].update({"licences": [], "rows_without_licence": 1, "licence_unknown": True})
+    cal = tmp_path / f"calibration-{V}.json"
+    cal.write_text(json.dumps(doc))
+    assert attr.main([str(cal), "--allow-unknown-licence"]) == 0
+    pins = {V: hashlib.sha256(cal.read_bytes()).hexdigest()}
+    problems = tool.check_assets(tmp_path, V, pins)
+    assert any("unknown licence" in x and "invdb" in x for x in problems), problems
+    doc2 = calibration()
+    doc2["licence"]["no_redistribution"] = True
+    cal.write_text(json.dumps(doc2))
+    pins = {V: hashlib.sha256(cal.read_bytes()).hexdigest()}
+    assert any("no_redistribution" in x for x in tool.check_assets(tmp_path, V, pins))
+
+
 def test_an_attribution_without_a_doi_fails(tmp_path):
     d, pins = assets(tmp_path)
     p = d / "ATTRIBUTION-calibration.md"

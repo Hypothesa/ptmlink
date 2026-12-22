@@ -1,7 +1,7 @@
 //! `ptmlink check <dir>`: validate a bundle.
 
 use crate::util::Fail;
-use ptmlink::io::{CheckReport, Severity, check_bundle};
+use ptmlink::io::{CheckReport, Severity, check_bundle_against};
 use std::path::Path;
 
 /// The findings as text, one per line, then a verdict line.
@@ -33,8 +33,8 @@ pub fn render(dir: &Path, report: &CheckReport) -> String {
 }
 
 /// Returns `Ok(true)` when the bundle is ok. Findings go to stdout (they are the answer, not diagnostics).
-pub fn run(dir: &Path) -> Result<bool, Fail> {
-    let report = check_bundle(dir);
+pub fn run(dir: &Path, calibration: Option<&Path>) -> Result<bool, Fail> {
+    let report = check_bundle_against(dir, calibration);
     // A closed reader does not change the verdict: the exit code stays that of the check.
     crate::util::out(&render(dir, &report))?;
     Ok(report.ok)
@@ -43,7 +43,7 @@ pub fn run(dir: &Path) -> Result<bool, Fail> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ptmlink::io::Finding;
+    use ptmlink::io::{Finding, check_bundle};
 
     #[test]
     fn the_verdict_follows_the_findings() {

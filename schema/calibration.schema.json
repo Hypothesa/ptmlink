@@ -77,6 +77,7 @@
         "class_weighting": { "enum": ["none", "balanced"] },
         "isotonic_mode": { "enum": ["off", "auto"] },
         "newton": { "type": "object", "additionalProperties": false, "required": ["max_iter", "grad_tol"], "properties": { "max_iter": { "type": "integer" }, "grad_tol": { "type": "number" } } },
+        "allow_truncated": { "type": "boolean", "description": "the run accepted links bundles scored with a percentile cut or top-k (--allow-truncated); their negatives are truncated, so the base rate, the intercept and the metrics are biased (see data.truncated_bundles). Absent in older files: false." },
         "reliability_bins": { "type": "integer" },
         "primary_split": { "const": "kinase" }
       }
@@ -193,6 +194,11 @@
         "links_read": { "type": "integer" },
         "links_skipped": { "type": "object", "additionalProperties": { "type": "integer" }, "description": "by reason: no_site_id, no_enzyme_id, no_percentile, no_log2_score" },
         "links_of_other_kin_type": { "type": "integer" },
+        "truncated_bundles": {
+          "type": "array", "description": "links bundles that were scored with a percentile cut or top-k and accepted with --allow-truncated (empty when none): their negatives are truncated, so the base rate, the intercept and the metrics are biased",
+          "items": { "type": "object", "additionalProperties": false, "required": ["path", "min_percentile", "top_k", "dropped_total"],
+                     "properties": { "path": { "type": "string" }, "min_percentile": { "type": ["number", "null"] }, "top_k": { "type": ["integer", "null"] }, "dropped_total": { "type": "integer", "minimum": 0 } } }
+        },
         "rows_with_imputed_feature": { "type": "object", "additionalProperties": { "type": "integer" }, "description": "training rows whose context or gate was null (imputed, with the missing indicator set), by feature" },
         "curated_pairs": {
           "type": "object", "additionalProperties": false, "required": ["in_file", "used_as_positive", "not_used", "not_used_by_reason"],
@@ -225,6 +231,7 @@
         },
         "string": { "type": ["object", "null"], "description": "STRING credit and the changes ptmlink made (CC BY 4.0), when STRING features are used" },
         "omnipath": { "type": ["object", "null"], "description": "the licences block of the ptmweave network, when OmniPath features are used" },
+        "no_redistribution": { "type": "boolean", "description": "true when any curated resource has an unknown licence (no licence, or rows without one): the owner must resolve it before the file or anything scored with it is shared. A bundle scored with this calibration then has licences.no_redistribution = true. Absent in older files." },
         "curated_resources": {
           "type": "array", "description": "every curated-pair resource used, with the licence its rows give",
           "items": {
