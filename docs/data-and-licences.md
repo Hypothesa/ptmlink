@@ -100,4 +100,4 @@ not in 0.1.0.
 ptmlink** (`CALIBRATION_PINS` in `src/fetch.rs`, empty until the owner publishes a calibration) or given with
 `--sha256`, validates the file, and refuses one whose licence block does not name CC BY-NC-SA 3.0. It prints the licence
 terms (non-commercial, attribution, share-alike) every time. The file is stored in the user's cache, never in ptmlink.
-The owner's procedure for publishing it is `docs/calibration-release.md`.
+The owner's procedure for publishing it is [Calibration release](calibration-release.md).

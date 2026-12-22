@@ -19,6 +19,7 @@ nav = [
   { "Quick start" = "quickstart.md" },
   { "Method" = "method.md" },
   { "Data and licences" = "data-and-licences.md" },
+  { "Calibration release" = "calibration-release.md" },
   { "Formats" = "formats.md" },
   { "Python" = "python.md" },
   { "Benchmarks" = "benchmarks.md" },

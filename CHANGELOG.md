@@ -8,6 +8,19 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Calibration release procedure (task 9.4): `docs/calibration-release.md` (linked from `RELEASING.md` and the site): the
+  owner-run steps to fit locally, review `report.md`, write the licence and attribution files, `sha256sum`, upload the
+  three assets (`calibration-<version>.json`, `LICENSE-calibration.txt`, `ATTRIBUTION-calibration.md`) with `gh release
+  upload`, pin the hash in `src/fetch.rs` by pull request, make a separate Zenodo record with its own licence and DOI, and
+  the release-notes sentence. `tools/make_calibration_attribution.py` writes the two text files from the licence block of
+  a calibration (Kinase Library papers and DOIs, STRING credit and changes, OmniPath licences, each curated resource and
+  its licence, "unknown" flagged); `tools/check_calibration_assets.py` checks the assets against the pin table. The
+  read-only workflow `.github/workflows/calibration-assets.yml` (`workflow_dispatch`, input `tag`, `contents: read`)
+  downloads the three assets of a release, fails if one is missing, compares the sha256 with `CALIBRATION_PINS`, checks
+  the licence block and files and validates the asset with a built `ptmlink fetch calibration --from-file`; it never
+  uploads or edits a release. No workflow builds or attaches a calibration, and a test shows the crate's package list
+  holds the pin table and no calibration asset. Not run: the workflow itself (it needs a published calibration).
+
 - `ptmlink fetch calibration [--version V] [--cache DIR] [--sha256 HEX] [--from-file PATH] [--force]` and Python
   `ptmlink.fetch_calibration(...)` (task 9.4, code in `src/fetch.rs`, the only module that uses the network). It
   downloads `calibration-<version>.json` from the GitHub release `v<version>` of `bibymaths/ptmlink`

@@ -153,7 +153,7 @@ rebased onto `main`). The owner reviews, merges and tags; the agent never pushes
 - [x] **9.3** `calibration.json` (coefficients, features, folds, metrics, matrix and network versions, input
   sha256s, licence block); `ptmlink calibrate` and `score --calibration`, which refuses mismatched versions or
   features; probability column; `edges.parquet` score becomes the probability.
-- [ ] **9.4** `ptmlink fetch calibration` (pinned sha256, in `src/fetch.rs`), and a release workflow step that
+- [x] **9.4** `ptmlink fetch calibration` (pinned sha256, in `src/fetch.rs`), and a release workflow step that
   attaches `calibration.json` + its `LICENSE` (CC BY-NC-SA 3.0) and attribution file as release assets. It is never
   packaged in the crate or wheels; `check_public_safe.py` and a packaging test prove it.
 

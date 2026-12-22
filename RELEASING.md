@@ -165,7 +165,10 @@ and its files; `pip install ptmlink==X.Y.Z` works in a fresh venv on Linux, and 
 
 The calibration that v0.2 fits is published separately, under CC BY-NC-SA 3.0 (it is derived from the Kinase Library and
 from curated resources), as a GitHub release asset with its own Zenodo record. It is never inside the crate, the wheels
-or the repository. A release of ptmlink must not contain it.
+or the repository. A release of ptmlink must not contain it. No workflow builds or attaches it: the owner fits it,
+writes its licence and attribution files, uploads the three assets by hand, pins its sha256 in `src/fetch.rs` and runs
+the read-only check `.github/workflows/calibration-assets.yml` afterwards. The steps, the Zenodo record and the
+release-notes sentence are in [`docs/calibration-release.md`](docs/calibration-release.md).
 
 ## 9. API stability (the contract test)
 
