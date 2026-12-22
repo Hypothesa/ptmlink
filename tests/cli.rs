@@ -472,7 +472,11 @@ fn fetch_calibration_from_file_installs_and_score_can_name_the_path() {
         .stderr(predicate::str::contains("non-commercial"))
         .stdout(predicate::str::contains("installed from a local file"))
         .stdout(predicate::str::contains(
-            "calibration/9.9.9/calibration.json",
+            std::path::Path::new("calibration")
+                .join("9.9.9")
+                .join("calibration.json")
+                .to_string_lossy()
+                .as_ref(),
         ))
         .stdout(predicate::str::contains("computed here"))
         .stdout(predicate::str::contains("--calibration"));
