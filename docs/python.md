@@ -172,7 +172,7 @@ are frozen:**
 Later versions may only **add** keyword arguments, columns and manifest keys, never remove, rename or retype one. The v0.2
 additions (`omnipath`, `string_*`, `rwr`, `expressed`, `calibration`, `ptmlink.context`, `ptmlink.calibrate`,
 `ptmlink.fetch_calibration`, `check(calibration=)`, the `context_*` columns, `gate`, `probability`) are additive. The guard is
-`ptmlink-py/tests/test_ptmweave_contract.py`, which runs in CI on every change and passes on 604dc15 and on feat/v0.2
+`ptmlink-py/tests/test_ptmweave_contract.py`, which runs in CI on every change and passes on 604dc15 and on 0.2.0
 (2026-12-22). A change that fails it is a breaking change: fix the code, not the test.
 
 ## Errors and warnings

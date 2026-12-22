@@ -27,7 +27,7 @@ The ptmweave facts in the I-1 sections were first read on 2026-12-21 from the lo
 `pyproject.toml` and `tests/test_kinase_library.py`; the connector, `docs/format.md`, `docs/INTEGRATION.md` and
 `docs/proposals/` were read again on 2026-12-22 at `main` 67c08e4 (release 0.3.0), and where they differ the later reading
 is used. The ptmlink facts are from this repository's `docs/formats.md`, `docs/python.md`, `docs/method.md`,
-`docs/benchmarks.md`, `schema/*.json` and `benchmarks/reports/BENCHMARK_v0.2.md`, as they stand on `feat/v0.2`.
+`docs/benchmarks.md`, `schema/*.json` and `benchmarks/reports/BENCHMARK_v0.2.md`, as they stood on `feat/v0.2` when ptmlink 0.2.0 was prepared (the branch is merged and deleted; they are on `main`).
 
 ## What ptmweave's `kinase_library` connector did before I-1
 
@@ -334,7 +334,7 @@ python chk_e.py                         # Python 3.12 env with kinase-library==1
 
 **Proposal only; not applied; for the owner of ptmweave.** It answers ptmweave's plan `docs/proposals/ptmlink-context.md`
 (read again 2026-12-22 at ptmweave `main` 67c08e4, release 0.3.0) point by point. It is written against ptmlink's
-unreleased `feat/v0.2` branch (HEAD 7917487). Every API statement below was run on 2026-12-22 against an extension built
+`feat/v0.2` branch before ptmlink 0.2.0 was released (HEAD 7917487). Every API statement below was run on 2026-12-22 against an extension built
 from that tree, on the invented fixtures (`tests/fixtures/fake_kl`, `tests/fixtures/networks/context`,
 `tests/fixtures/calibration`), not on real data. The benchmark facts come from `benchmarks/reports/BENCHMARK_v0.2.md` and
 are copied from it. **Everything in this section may still change until ptmlink 0.2.0 is released** (see "What ptmweave
@@ -602,11 +602,11 @@ ptmweave does not write today: see "P-curated-resources" below, a separate propo
   malformed input is an error with the lines, never a silent repair.
 - **Nothing is dropped silently**: every row, node, id or link not used is counted with its reason in the manifest.
 
-### (h) What ptmweave must not rely on until ptmlink 0.2.0 is released
+### (h) What ptmweave must not rely on (ptmlink 0.2.0 is released)
 
-- Everything about context and the gate in this section is on `feat/v0.2` and **may still change**: argument names,
-  column names, the manifest blocks, the error texts, and the fields of the `context` and `gate` blocks. Do not code against
-  it until 0.2.0 is released and this section is refreshed.
+- Context and the gate are new in ptmlink 0.2.0, which is released. They follow the API-stability rule (only additions
+  from here), but the error texts and the fields of the `context` and `gate` blocks were checked against the branch
+  before release (HEAD 7917487); re-check them against the released 0.2.0 before relying on a wording.
 - **No default exists** for `rwr` or the STRING threshold. ptmweave passes them explicitly until ptmlink 0.2.0's release
   notes publish defaults.
 - **Unmasked benchmark numbers are leaked** and are not to be quoted; the masked numbers are one benchmark on one label
