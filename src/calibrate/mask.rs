@@ -260,6 +260,7 @@ pub fn load_networks(
     req: &MaskRequest,
     requires: &RunFacts,
     data: &Collected,
+    manifest: &Value,
 ) -> Result<(Vec<(String, Graph)>, RwrParams), PipelineError> {
     use crate::context::{StringOptions, read_ptmweave_network, read_string};
     use crate::ids::Accession;
@@ -296,6 +297,11 @@ pub fn load_networks(
                 known.insert(a);
             }
         }
+        if let Some(path) = &o.string_known {
+            let t = crate::expression::ExpressionTable::read(path)
+                .map_err(|e| bad(format!("--string-known: {e}")))?;
+            known.extend(t.iter().filter_map(|a| Accession::parse(a).ok()));
+        }
         let g = read_string(
             links,
             aliases,
@@ -303,6 +309,7 @@ pub fn load_networks(
                 threshold: o.string_threshold,
                 known: Some(known),
                 version: None,
+                ..StringOptions::default()
             },
         )
         .map_err(|e| bad(format!("string: {e}")))?;
@@ -323,6 +330,29 @@ pub fn load_networks(
                         .get(f.role)
                         .map_or("none recorded", String::as_str)
                 )));
+            }
+        }
+    }
+    // STRING: the same mapping coverage as the bundle's manifest records (the known set decides it).
+    if let Some((_, g)) = graphs.iter().find(|g| g.0 == "string") {
+        if let (Some(m), Some(want)) = (
+            g.report().mapping.as_ref(),
+            manifest
+                .pointer("/context/networks/string/mapping")
+                .filter(|v| !v.is_null()),
+        ) {
+            for (key, got) in [
+                ("ids_mapped", m.ids_mapped),
+                ("ids_ambiguous", m.ids_ambiguous),
+                ("ids_not_in_known_set", m.ids_not_in_known_set),
+            ] {
+                if want.get(key).and_then(Value::as_u64) != Some(got as u64) {
+                    return Err(bad(format!(
+                        "string: {key} is {got} here and {} in the bundle's manifest: the STRING ids were mapped with another known set (give the same --string-known file the bundles were made with)",
+                        want.get(key)
+                            .map_or("absent".to_string(), ToString::to_string)
+                    )));
+                }
             }
         }
     }

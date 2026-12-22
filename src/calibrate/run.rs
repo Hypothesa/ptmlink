@@ -249,7 +249,7 @@ pub fn run_calibrate(
 
     // The curated edges of the context networks, when asked (`--mask-curated`).
     let mask_graphs = match &req.mask {
-        Some(m) => Some(load_networks(m, &requires, &data)?),
+        Some(m) => Some(load_networks(m, &requires, &data, &infos[0].manifest)?),
         None => None,
     };
     let mut mask_records: Vec<MaskRecord> = Vec::new();

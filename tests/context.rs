@@ -55,6 +55,7 @@ fn options(omni: bool, string: bool) -> ContextOptions {
         string_links: string.then(string_links),
         string_aliases: string.then(string_aliases),
         string_threshold: string.then_some(THRESHOLD),
+        string_known: None,
         rwr: Some(params()),
     }
 }
@@ -949,4 +950,159 @@ fn the_context_block_shape_agrees_with_the_json_schema() {
             }
         }
     }
+}
+
+// ---- STRING known set (review F89 I1) ---------------------------------------------------------------------------
+
+/// INVENTED STRING files in which most ids have two accessions: the first two ids and the third one are ambiguous
+/// until a known set chooses.
+fn ambiguous_string(dir: &Path) -> (PathBuf, PathBuf) {
+    let aliases = dir.join("9606.protein.aliases.v12.0.txt");
+    let mut a = String::from("#string_protein_id\talias\tsource\n");
+    for (id, acc) in [
+        (1, "Q0FAK1"),
+        (2, "Q0FAK2"),
+        (2, "Q0AMB2"),
+        (3, "Q0SEQ1"),
+        (3, "Q0AMB3"),
+        (4, "Q0FAK3"),
+        (4, "Q0AMB4"),
+    ] {
+        a.push_str(&format!("9606.ENSP9990002{id:04}\t{acc}\tUniProt_AC\n"));
+    }
+    std::fs::write(&aliases, a).unwrap();
+    let links = dir.join("9606.protein.links.v12.0.txt");
+    let mut l = String::from("protein1 protein2 combined_score\n");
+    for (x, y) in [(1, 2), (2, 3), (1, 3), (3, 4)] {
+        l.push_str(&format!(
+            "9606.ENSP9990002{x:04} 9606.ENSP9990002{y:04} 900\n9606.ENSP9990002{y:04} 9606.ENSP9990002{x:04} 900\n"
+        ));
+    }
+    std::fs::write(&links, l).unwrap();
+    (links, aliases)
+}
+
+fn string_only(links: PathBuf, aliases: PathBuf, known: Option<PathBuf>) -> ContextOptions {
+    ContextOptions {
+        omnipath: None,
+        string_links: Some(links),
+        string_aliases: Some(aliases),
+        string_threshold: Some(THRESHOLD),
+        string_known: known,
+        rwr: Some(params()),
+    }
+}
+
+#[test]
+fn string_known_file_resolves_ids_is_recorded_and_the_default_warns_when_most_stay_ambiguous() {
+    let d = tempfile::tempdir().unwrap();
+    let (links, aliases) = ambiguous_string(d.path());
+    // default known set: the kinome and the sequence file's accessions. Q0FAK* are kinome members, so id 4 and id 1 map,
+    // id 2 (Q0FAK2 + Q0AMB2) too, and id 3 (Q0SEQ1 is in the sequence file) too: nothing is left ambiguous. Use a list
+    // that is not the kinome to see the warning: hide the sequences' accessions by giving no known help at all.
+    let out0 = d.path().join("out0");
+    let mut req = request(
+        &d.path().join("cache"),
+        &out0,
+        string_only(links.clone(), aliases.clone(), None),
+    );
+    req.sequences = Some(fixture("seq/invented.fasta"));
+    let done = run_score(&req, &NoProgress).unwrap();
+    let m0 = manifest(&out0);
+    let map0 = &m0["context"]["networks"]["string"]["mapping"];
+    assert_eq!(map0["known_set"]["file"], Value::Null);
+    assert!(map0["known_set"]["size"].as_u64().unwrap() > 0);
+    // ids 2 and 4 have a kinome accession, id 3 a sequence accession: all resolved, no warning
+    assert_eq!(map0["ids_ambiguous"], 0, "{map0}");
+    assert!(
+        done.warnings
+            .iter()
+            .all(|w| !w.starts_with("WARNING: STRING")),
+        "{:?}",
+        done.warnings
+    );
+
+    // a list that names none of the accessions of the ids with two: with no kinome or sequence help they stay ambiguous
+    let none = d.path().join("known.csv");
+    std::fs::write(&none, "uniprot\nQ0ZZZ1\n").unwrap();
+    let ctx = {
+        let mut c = string_only(links.clone(), aliases.clone(), Some(none.clone()));
+        c.string_known = Some(none.clone());
+        c
+    };
+    // rewrite the aliases so that no id has a kinome or sequence accession
+    let aliases2 = d.path().join("aliases2.txt");
+    let text = std::fs::read_to_string(&aliases)
+        .unwrap()
+        .replace("Q0FAK1", "Q0AMB1")
+        .replace("Q0FAK2", "Q0AMB5")
+        .replace("Q0SEQ1", "Q0AMB6")
+        .replace("Q0FAK3", "Q0AMB7");
+    std::fs::write(&aliases2, text).unwrap();
+    let out1 = d.path().join("out1");
+    let mut c = ctx.clone();
+    c.string_aliases = Some(aliases2.clone());
+    let done = run_score(&request(&d.path().join("cache"), &out1, c), &NoProgress).unwrap();
+    assert!(
+        done.warnings
+            .iter()
+            .any(|w| w.starts_with("WARNING: STRING")),
+        "{:?}",
+        done.warnings
+    );
+
+    // a list that names one accession of each of the three ids that have two: they are resolved, recorded with the file
+    let good = d.path().join("reviewed.csv");
+    std::fs::write(&good, "uniprot\nQ0AMB5\nQ0AMB6\nQ0AMB7\nQ0AMB1\n").unwrap();
+    let out2 = d.path().join("out2");
+    let mut c = string_only(links.clone(), aliases2.clone(), Some(good.clone()));
+    c.string_threshold = Some(THRESHOLD);
+    let done = run_score(&request(&d.path().join("cache"), &out2, c), &NoProgress).unwrap();
+    assert!(
+        done.warnings
+            .iter()
+            .all(|w| !w.starts_with("WARNING: STRING"))
+    );
+    let m = manifest(&out2);
+    let map = &m["context"]["networks"]["string"]["mapping"];
+    assert_eq!(map["ids_ambiguous"], 0, "{map}");
+    assert_eq!(map["ids_resolved_by_known"], 3, "{map}");
+    assert_eq!(map["ids_single_accession"], 1, "{map}");
+    assert_eq!(map["known_set"]["file"], good.display().to_string());
+    assert_eq!(map["known_set"]["sha256"], sha(&good));
+    assert!(
+        ptmlink::io::check_bundle(&out2).ok,
+        "{:?}",
+        ptmlink::io::check_bundle(&out2).findings
+    );
+}
+
+#[test]
+fn string_known_file_is_strict_and_needs_string() {
+    let d = tempfile::tempdir().unwrap();
+    let (links, aliases) = ambiguous_string(d.path());
+    let bad = d.path().join("bad.csv");
+    std::fs::write(&bad, "accession\nQ0FAK1\n").unwrap();
+    let e = run_score(
+        &request(
+            &d.path().join("cache"),
+            &d.path().join("o"),
+            string_only(links, aliases, Some(bad)),
+        ),
+        &NoProgress,
+    )
+    .unwrap_err();
+    assert!(
+        e.to_string().contains("--string-known") && e.to_string().contains("uniprot"),
+        "{e}"
+    );
+    // a known list without STRING
+    let mut c = options(true, false);
+    c.string_known = Some(d.path().join("k.csv"));
+    let e = run_score(
+        &request(&d.path().join("cache"), &d.path().join("o2"), c),
+        &NoProgress,
+    )
+    .unwrap_err();
+    assert!(e.to_string().contains("STRING known-accession list"), "{e}");
 }

@@ -331,13 +331,28 @@
             { "type": "null" },
             {
               "type": "object", "additionalProperties": false,
-              "required": ["alias_rows_read", "alias_rows_bad", "alias_rows_uniprot_ac", "alias_rows_not_accession", "string_ids_with_uniprot_ac", "ids_mapped", "ids_ambiguous", "ids_not_in_known_set", "ids_sharing_accession"],
+              "required": ["alias_rows_read", "alias_rows_bad", "alias_rows_uniprot_ac", "alias_rows_not_accession", "string_ids_with_uniprot_ac", "ids_mapped", "ids_ambiguous", "ids_not_in_known_set", "ids_sharing_accession", "ids_single_accession", "ids_resolved_by_known", "known_set"],
               "properties": {
                 "alias_rows_read": { "type": "integer", "minimum": 0 }, "alias_rows_bad": { "type": "integer", "minimum": 0 },
                 "alias_rows_uniprot_ac": { "type": "integer", "minimum": 0 }, "alias_rows_not_accession": { "type": "integer", "minimum": 0 },
                 "string_ids_with_uniprot_ac": { "type": "integer", "minimum": 0 }, "ids_mapped": { "type": "integer", "minimum": 0 },
                 "ids_ambiguous": { "type": "integer", "minimum": 0 }, "ids_not_in_known_set": { "type": "integer", "minimum": 0 },
-                "ids_sharing_accession": { "type": "integer", "minimum": 0 }
+                "ids_sharing_accession": { "type": "integer", "minimum": 0 },
+                "ids_single_accession": { "type": "integer", "minimum": 0, "description": "of ids_mapped: STRING ids with one accession, mapped whatever the known set holds" },
+                "ids_resolved_by_known": { "type": "integer", "minimum": 0, "description": "of ids_mapped: ids with several accessions of which exactly one is in the known set" },
+                "known_set": {
+                  "oneOf": [
+                    { "type": "null" },
+                    {
+                      "type": "object", "additionalProperties": false, "required": ["source", "size", "file", "sha256"],
+                      "description": "the accessions that choose between the accessions of an id that has several: where they come from and how many",
+                      "properties": {
+                        "source": { "type": "string" }, "size": { "type": "integer", "minimum": 0 },
+                        "file": { "type": ["string", "null"] }, "sha256": { "oneOf": [{ "$ref": "#/$defs/sha256" }, { "type": "null" }] }
+                      }
+                    }
+                  ]
+                }
               }
             }
           ]

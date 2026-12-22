@@ -81,6 +81,11 @@ pub struct ContextOptions {
     pub string_aliases: Option<PathBuf>,
     /// Keep STRING links with `combined_score >= threshold` (0 to 1000). No default.
     pub string_threshold: Option<u32>,
+    /// A strict one-column (`uniprot`) list of UniProt accessions, for example the accessions of the reviewed human
+    /// proteome, that chooses between the accessions of a STRING id that has several. With it the known set is this
+    /// file plus the kinome; without it, the kinome plus the accessions of the sequence file. An id with one accession
+    /// never needs it (spec 5.2, docs/method.md).
+    pub string_known: Option<PathBuf>,
     /// The random walk parameters. No default.
     pub rwr: Option<RwrParams>,
 }
@@ -115,6 +120,14 @@ pub enum ContextError {
         #[source]
         source: NetworkError,
     },
+    /// The `--string-known` list could not be read.
+    #[error("--string-known {path}: {message}")]
+    KnownFile {
+        /// The file.
+        path: String,
+        /// What was wrong.
+        message: String,
+    },
     /// The network reader needs a build with a feature that is off.
     #[error("{0}")]
     Unavailable(&'static str),
@@ -129,6 +142,11 @@ impl ContextOptions {
     /// Check the options before any work is done: a network needs the walk parameters, STRING needs both its files and
     /// a threshold; parameters without a network are refused rather than ignored.
     pub fn validate(&self) -> Result<(), ContextError> {
+        if self.string_known.is_some()
+            && (self.string_links.is_none() || self.string_aliases.is_none())
+        {
+            return Err(ContextError::NoNetwork("a STRING known-accession list"));
+        }
         if self.is_empty() {
             if self.rwr.is_some() {
                 return Err(ContextError::NoNetwork("random-walk parameters"));
@@ -422,8 +440,30 @@ impl ContextTable {
     ) -> Result<ContextTable, ContextError> {
         options.validate()?;
         let params = options.rwr.ok_or(ContextError::RwrMissing)?;
-        let mut known: BTreeSet<Accession> = extra_known.clone();
-        known.extend(kinases.ids().filter_map(|s| Accession::parse(s).ok()));
+        let kinome: Vec<Accession> = kinases
+            .ids()
+            .filter_map(|s| Accession::parse(s).ok())
+            .collect();
+        let mut known: BTreeSet<Accession> = BTreeSet::new();
+        let mut known_file: Option<(String, String)> = None;
+        let known_source = match &options.string_known {
+            Some(path) => {
+                let t = crate::expression::ExpressionTable::read(path).map_err(|e| {
+                    ContextError::KnownFile {
+                        path: path.display().to_string(),
+                        message: e.to_string(),
+                    }
+                })?;
+                known.extend(t.iter().filter_map(|a| Accession::parse(a).ok()));
+                known_file = Some((t.file().to_string(), t.sha256().to_string()));
+                "the --string-known file and the kinome"
+            }
+            None => {
+                known.extend(extra_known.iter().cloned());
+                "the kinome and the accessions of the sequence file (or none given)"
+            }
+        };
+        known.extend(kinome);
         let omnipath = match &options.omnipath {
             Some(dir) => {
                 let graph = read_ptmweave_network(dir).map_err(|source| ContextError::Network {
@@ -446,6 +486,8 @@ impl ContextTable {
                 let opts = StringOptions {
                     threshold: options.string_threshold,
                     known: Some(known),
+                    known_source: Some(known_source.to_string()),
+                    known_file,
                     version: None,
                 };
                 let graph =
@@ -600,6 +642,27 @@ impl ContextTable {
         })
     }
 
+    /// Things worth telling the user about the networks: STRING ids with several accessions left unresolved (more than
+    /// half of the ids that have a UniProt alias, ambiguous or with none of their accessions in the known set), which drops most of the network (docs/method.md says how to
+    /// resolve them with a reviewed accession list).
+    pub fn warnings(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        if let Some(m) = self
+            .string
+            .as_ref()
+            .and_then(|n| n.graph.report().mapping.as_ref())
+        {
+            let unresolved = m.ids_ambiguous + m.ids_not_in_known_set;
+            if m.string_ids_with_uniprot_ac > 0 && unresolved * 2 > m.string_ids_with_uniprot_ac {
+                out.push(format!(
+                    "WARNING: STRING: {} of {} ids that have a UniProt alias have several accessions and none or more than one is in the known set, so they are left unmapped and their links are dropped ({} mapped); give --string-known FILE (Python: string_known=), a list of UniProt accessions such as the reviewed human proteome (docs/method.md, \"Resolving STRING ids\")",
+                    unresolved, m.string_ids_with_uniprot_ac, m.ids_mapped
+                ));
+            }
+        }
+        out
+    }
+
     /// Seconds spent reading the networks and walking, by network (`context_<network>`), for the manifest's timings.
     pub fn timings(&self) -> Vec<(String, f64)> {
         [&self.omnipath, &self.string]
@@ -742,6 +805,11 @@ fn network_value(n: &ContextNetwork, c: &NetworkCounts) -> Value {
             "ids_ambiguous": m.ids_ambiguous,
             "ids_not_in_known_set": m.ids_not_in_known_set,
             "ids_sharing_accession": m.ids_sharing_accession,
+            "ids_single_accession": m.ids_single_accession,
+            "ids_resolved_by_known": m.ids_resolved_by_known,
+            "known_set": m.known_set.as_ref().map(|k| json!({
+                "source": k.source, "size": k.size, "file": k.file, "sha256": k.sha256,
+            })),
         })
     });
     let parameters: Map<String, Value> = p

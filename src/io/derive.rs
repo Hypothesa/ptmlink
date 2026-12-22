@@ -448,6 +448,7 @@ pub fn derive_context_bundle(
             ("read_bundle_and_networks".to_string(), t_context),
             ("write".to_string(), t_write),
         ],
+        warnings: table.warnings(),
     })
 }
 

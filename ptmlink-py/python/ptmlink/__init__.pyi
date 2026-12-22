@@ -71,6 +71,7 @@ def score(
     string_aliases: _PathLike | None = None,
     string_threshold: int | None = None,
     rwr: _Rwr | None = None,
+    string_known: _PathLike | None = None,
     expressed: _Expressed | None = None,
     calibration: _PathLike | None = None,
 ) -> pa.Table: ...
@@ -98,6 +99,7 @@ def context(
     string_aliases: _PathLike | None = None,
     string_threshold: int | None = None,
     rwr: _Rwr | None = None,
+    string_known: _PathLike | None = None,
     out: _PathLike | None = None,
     overwrite: bool = False,
     progress: _Progress | None = None,

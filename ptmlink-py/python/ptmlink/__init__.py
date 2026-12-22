@@ -170,6 +170,7 @@ def score(
     string_aliases: str | _os.PathLike[str] | None = None,
     string_threshold: int | None = None,
     rwr: tuple[float, float, int] | Mapping[str, float] | None = None,
+    string_known: str | _os.PathLike[str] | None = None,
     expressed: Any = None,
     calibration: str | _os.PathLike[str] | None = None,
 ) -> "pa.Table":
@@ -227,6 +228,11 @@ def score(
     rwr : tuple (restart, tol, max_iter) or dict with those keys, optional
         The random walk with restart: restart probability in (0, 1], L1 tolerance, and the most iterations. No
         defaults, for the same reason as the threshold. Required with a network.
+    string_known : str or os.PathLike, optional
+        A strict one-column (``uniprot``) list of UniProt accessions, for example the reviewed human proteome, that
+        chooses between the accessions of a STRING id that has several. An id with one accession never needs it. With
+        it the known set is this list plus the kinome; without it, the kinome plus the accessions of ``sequences``.
+        Needs STRING. The manifest records the mapping coverage and the known set.
     expressed : str, os.PathLike, iterable of str, pandas.Series or pyarrow.Array, optional
         The expression gate: the proteins **detected in the study** (for example a total proteome), as UniProt
         accessions: a file with one column ``uniprot`` (``.csv``, ``.tsv``, ``.txt`` or ``.parquet``), or the
@@ -312,7 +318,7 @@ def score(
             verify,
             threads,
             progress,
-            *_network_args(omnipath, string_links, string_aliases, string_threshold, rwr),
+            *_network_args(omnipath, string_links, string_aliases, string_threshold, rwr, string_known),
             None if expressed_path is None else str(expressed_path),
             expressed_label,
             None if calibration is None else _os.fspath(calibration),
@@ -384,7 +390,9 @@ def _rwr_tuple(rwr: Any) -> tuple[float, float, int] | None:
         raise InputError("rwr: expected (restart, tol, max_iter) or a dict with those keys") from e
 
 
-def _network_args(omnipath: Any, string_links: Any, string_aliases: Any, string_threshold: Any, rwr: Any) -> tuple:
+def _network_args(
+    omnipath: Any, string_links: Any, string_aliases: Any, string_threshold: Any, rwr: Any, string_known: Any = None
+) -> tuple:
     """The network arguments of the compiled functions, as paths and numbers."""
 
     def path(p: Any) -> str | None:
@@ -394,7 +402,7 @@ def _network_args(omnipath: Any, string_links: Any, string_aliases: Any, string_
         raise InputError(f"string_threshold: expected an integer from 0 to 1000, got {string_threshold!r}")
     if string_threshold is not None and not 0 <= string_threshold <= 1000:
         raise InputError(f"string_threshold: {string_threshold} is outside 0..=1000")
-    return (path(omnipath), path(string_links), path(string_aliases), string_threshold, _rwr_tuple(rwr))
+    return (path(omnipath), path(string_links), path(string_aliases), string_threshold, _rwr_tuple(rwr), path(string_known))
 
 
 def _warn_about(info: dict[str, Any]) -> None:
@@ -418,6 +426,7 @@ def context(
     string_aliases: str | _os.PathLike[str] | None = None,
     string_threshold: int | None = None,
     rwr: tuple[float, float, int] | Mapping[str, float] | None = None,
+    string_known: str | _os.PathLike[str] | None = None,
     out: str | _os.PathLike[str] | None = None,
     overwrite: bool = False,
     progress: Callable[[dict[str, Any]], None] | None = None,
@@ -434,7 +443,7 @@ def context(
     ----------
     bundle : str or os.PathLike
         A bundle written by :func:`score` (or ``ptmlink score``) without network context. It must pass :func:`check`.
-    omnipath, string_links, string_aliases, string_threshold, rwr
+    omnipath, string_links, string_aliases, string_threshold, rwr, string_known
         As in :func:`score`; at least one network, and ``rwr`` (no default) are required.
     out : str or os.PathLike, optional
         The folder of the new bundle.
@@ -463,11 +472,11 @@ def context(
 
     with _tempfile.TemporaryDirectory(prefix="ptmlink-") as tmp_name:
         target = _Path(out) if out is not None else _Path(tmp_name) / "bundle"
-        _ptmlink.run_context(
+        info = _ptmlink.run_context(
             _os.fspath(bundle),
             str(target),
             overwrite,
-            *_network_args(omnipath, string_links, string_aliases, string_threshold, rwr),
+            *_network_args(omnipath, string_links, string_aliases, string_threshold, rwr, string_known),
             threads,
             progress,
         )
@@ -478,6 +487,8 @@ def context(
             raise BundleError(f"{target}: the bundle just written cannot be read back: {e}") from e
     metadata = dict(table.schema.metadata or {})
     metadata[MANIFEST_METADATA_KEY] = manifest_text.encode("utf-8")
+    for w in info.get("warnings", []):
+        _warnings.warn(w, PtmlinkWarning, stacklevel=2)
     return table.replace_schema_metadata(metadata)
 
 

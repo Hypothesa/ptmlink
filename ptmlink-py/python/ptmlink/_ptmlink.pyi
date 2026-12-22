@@ -53,6 +53,7 @@ def run_score(
     string_aliases: str | None,
     string_threshold: int | None,
     rwr: tuple[float, float, int] | None,
+    string_known: str | None,
     expressed: str | None,
     expressed_label: str | None,
     calibration: str | None,
@@ -66,6 +67,7 @@ def run_context(
     string_aliases: str | None,
     string_threshold: int | None,
     rwr: tuple[float, float, int] | None,
+    string_known: str | None,
     threads: int | None,
     progress: Callable[[dict[str, Any]], None] | None,
 ) -> dict[str, Any]: ...

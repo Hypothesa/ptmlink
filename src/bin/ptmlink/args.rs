@@ -189,6 +189,11 @@ pub struct NetworkArgs {
     /// Keep STRING links with combined_score at least N (0 to 1000). No default.
     #[arg(long, value_name = "N", value_parser = parse_string_threshold, help_heading = "Network context")]
     pub string_threshold: Option<u32>,
+    /// A strict one-column (`uniprot`) list of UniProt accessions, for example the reviewed human proteome, that chooses
+    /// between the accessions of a STRING id with several (an id with one never needs it). Default: the kinome plus the
+    /// accessions of --sequences. Needs STRING (docs/method.md says how to get the list).
+    #[arg(long, value_name = "FILE", help_heading = "Network context")]
+    pub string_known: Option<PathBuf>,
     /// Restart probability of the random walk, in (0, 1]. No default.
     #[arg(long, value_name = "R", value_parser = parse_restart, help_heading = "Network context")]
     pub rwr_restart: Option<f64>,
@@ -217,6 +222,7 @@ impl NetworkArgs {
             string_links: self.string_links.clone(),
             string_aliases: self.string_aliases.clone(),
             string_threshold: self.string_threshold,
+            string_known: self.string_known.clone(),
             rwr,
         };
         options.validate().map_err(|e| e.to_string())?;

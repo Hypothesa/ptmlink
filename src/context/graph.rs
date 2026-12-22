@@ -63,6 +63,26 @@ pub struct MappingReport {
     pub ids_not_in_known_set: usize,
     /// Mapped STRING ids whose accession is also the accession of another mapped id (their nodes are merged).
     pub ids_sharing_accession: usize,
+    /// Of `ids_mapped`: ids with exactly one valid accession, mapped whatever the known set holds.
+    pub ids_single_accession: usize,
+    /// Of `ids_mapped`: ids with several valid accessions of which exactly one is in the known set.
+    pub ids_resolved_by_known: usize,
+    /// Where the known set came from and its size; `None` when the caller gave none.
+    pub known_set: Option<KnownSetRecord>,
+}
+
+/// The set of accessions that chooses between the accessions of a STRING id with several, as recorded in the manifest.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct KnownSetRecord {
+    /// Words: where the set comes from (`kinome and the accessions of the sequence file`, `the --string-known file and
+    /// the kinome`, ...).
+    pub source: String,
+    /// Accessions in the set.
+    pub size: usize,
+    /// A file the set was read from, as given.
+    pub file: Option<String>,
+    /// Its sha256.
+    pub sha256: Option<String>,
 }
 
 /// Count `reason` once in a sorted tally.

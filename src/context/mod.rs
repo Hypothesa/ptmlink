@@ -40,7 +40,9 @@ pub use apply::{
     KinaseSet, NetworkCounts, NetworkLicence, WEIGHTS_RULE,
 };
 pub use edgelist::{EdgeListOptions, read_edge_list};
-pub use graph::{ColumnStochastic, Graph, GraphBuilder, GraphReport, MappingReport};
+pub use graph::{
+    ColumnStochastic, Graph, GraphBuilder, GraphReport, KnownSetRecord, MappingReport,
+};
 pub use masked::{MaskedContext, masked_context};
 #[cfg(feature = "parquet")]
 pub use ptmweave::{PTMWEAVE_NETWORK_FORMAT, read_ptmweave_network};

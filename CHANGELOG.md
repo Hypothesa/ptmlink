@@ -17,6 +17,12 @@ All notable changes to this project are documented here. The format follows
   `Graph::without_edges`, `masked_context`, `EvalFeatures`, `cross_validate_with`, `cross_validate_select_with`,
   `calibrate::mask`. The risk is documented in method, limitations and benchmarks; the masking policy of the headline
   benchmark stays the owner's decision (CURATED_SOURCES.md question 7). Not run: the mask on real data.
+- STRING mapping (review F89 I1): `--string-known FILE` (Python `string_known=`) on `score`, `context`, `calibrate
+  --mask-curated` and `ptmlink-bench`: a strict one-column `uniprot` list that resolves STRING ids with several accessions.
+  **Changed:** a STRING id with a single accession is now always mapped (the known set no longer removes it; before, the
+  graph was the subgraph induced on the user's proteins); the known set only chooses between several accessions. The
+  manifest `mapping` gains `ids_single_accession`, `ids_resolved_by_known` and `known_set` (source, size, file, sha256), and
+  a run warns when more than half of the ids with a UniProt alias stay unresolved.
 - CI job `features` and `tools/check_features.sh`: `cargo check -p ptmlink --lib` for no features and each single feature,
   plus clippy and doc without default features (review F89 C1).
 

@@ -74,6 +74,11 @@ pub struct Args {
     /// STRING v12 aliases file. Needs --string-links.
     #[arg(long, value_name = "FILE", requires = "string_links")]
     pub string_aliases: Option<PathBuf>,
+    /// A strict one-column (`uniprot`) list of UniProt accessions, for example the reviewed human proteome, that also
+    /// chooses between the accessions of a STRING id with several (an id with one never needs it). Default: the
+    /// kinases and substrate proteins of the rows only.
+    #[arg(long, value_name = "FILE", requires = "string_links")]
+    pub string_known: Option<PathBuf>,
     /// The expression list (one column `uniprot`). Without it A5 is not run.
     #[arg(long, value_name = "FILE")]
     pub expression: Option<PathBuf>,
@@ -361,12 +366,24 @@ fn run_in_pool(a: &Args) -> Result<Done, String> {
         )?);
     }
     if let (Some(l), Some(al)) = (&a.string_links, &a.string_aliases) {
+        let known = match &a.string_known {
+            Some(k) => ExpressionTable::read(k)
+                .map_err(|e| format!("--string-known: {e}"))?
+                .iter()
+                .filter_map(|x| ptmlink::ids::Accession::parse(x).ok())
+                .collect(),
+            None => Default::default(),
+        };
         networks.string = Some(StringSource::Files {
             links: l.clone(),
             aliases: al.clone(),
+            known,
         });
         input_files.push(file_record("string links", l)?);
         input_files.push(file_record("string aliases", al)?);
+        if let Some(k) = &a.string_known {
+            input_files.push(file_record("string known accessions", k)?);
+        }
     }
     if let Some(e) = &a.expression {
         let t = ExpressionTable::read(e).map_err(|e| e.to_string())?;

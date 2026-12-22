@@ -31,10 +31,15 @@
 //!
 //! 1. A STRING id's candidates are the distinct, valid ([`Accession::parse`]) aliases of its `UniProt_AC` rows. A
 //!    `UniProt_AC` alias that is not a canonical accession is counted (`alias_rows_not_accession`) and ignored.
-//! 2. If the caller gives [`StringOptions::known`] (for example the accessions of a sequence file), candidates outside
-//!    it are dropped. This is the **only** way to choose between accessions, and it chooses nothing by order or by
-//!    guess: an id with no candidate left is `ids_not_in_known_set`.
-//! 3. Exactly one candidate: mapped. Several: `ids_ambiguous`, not mapped. None: not mapped.
+//! 2. An id with **exactly one** valid accession is mapped to it (`ids_single_accession`), whatever the caller's known
+//!    set holds: the known set is never used to remove an unambiguous id (an earlier version did, which turned the
+//!    graph into the subgraph induced on the user's proteins and changed every walk).
+//! 3. An id with **several** accessions is resolved only by [`StringOptions::known`] (the kinome, the accessions of a
+//!    sequence file or of a `--string-known` file): the candidates outside it are dropped. This is the **only** way to
+//!    choose between accessions and it chooses nothing by order or by guess. Exactly one left: mapped
+//!    (`ids_resolved_by_known`). Several left: `ids_ambiguous`, not mapped. None left: `ids_not_in_known_set`, not mapped.
+//!    Without a known set every id with several accessions is ambiguous. A site FASTA is enough to resolve the ids of
+//!    its proteins; a reviewed-proteome accession list resolves almost all (docs/method.md).
 //!
 //! A link row with an end that is not mapped is skipped as `endpoint_unmapped` (also an id that is not in the aliases
 //! file) or `endpoint_ambiguous`. Two STRING ids with the same accession become one node (`ids_sharing_accession`); a
@@ -52,7 +57,7 @@
 //! [`STRING_THRESHOLD_UNSET`] is `None` and [`read_string`] refuses to run without an explicit
 //! [`StringOptions::threshold`]. No number is invented here.
 
-use super::graph::{GraphBuilder, GraphReport, MappingReport, tally, tally_vec};
+use super::graph::{GraphBuilder, GraphReport, KnownSetRecord, MappingReport, tally, tally_vec};
 use super::{NetworkError, NetworkKind, Provenance, input_file};
 use crate::context::Graph;
 use crate::ids::Accession;
@@ -75,6 +80,10 @@ pub struct StringOptions {
     pub threshold: Option<u32>,
     /// Accessions the caller knows (see the module documentation, step 2). `None`: no filter.
     pub known: Option<BTreeSet<Accession>>,
+    /// Where `known` comes from, in words, for the manifest.
+    pub known_source: Option<String>,
+    /// The file `known` was read from, as `(path, sha256)`, for the manifest.
+    pub known_file: Option<(String, String)>,
     /// The STRING version, for example `v12.0`. `None`: read from the links file name (`...links.v12.0.txt.gz`), else
     /// recorded as unknown.
     pub version: Option<String>,
@@ -220,9 +229,10 @@ fn read_aliases(
     let mut per_accession: HashMap<Accession, usize> = HashMap::new();
     for (id, set) in candidates {
         report.string_ids_with_uniprot_ac += 1;
-        let kept: Vec<Accession> = match &options.known {
-            Some(known) => set.into_iter().filter(|a| known.contains(a)).collect(),
-            None => set.into_iter().collect(),
+        let several = set.len() > 1;
+        let kept: Vec<Accession> = match (&options.known, several) {
+            (Some(known), true) => set.into_iter().filter(|a| known.contains(a)).collect(),
+            _ => set.into_iter().collect(),
         };
         let entry = match kept.len() {
             0 => {
@@ -231,6 +241,11 @@ fn read_aliases(
             }
             1 => {
                 report.ids_mapped += 1;
+                if several {
+                    report.ids_resolved_by_known += 1;
+                } else {
+                    report.ids_single_accession += 1;
+                }
                 let a = kept.into_iter().next().expect("one accession");
                 *per_accession.entry(a.clone()).or_insert(0) += 1;
                 Mapped::One(a)
@@ -350,7 +365,7 @@ pub fn read_string(
         "weight = combined_score / 1000; links treated as undirected, repeated pairs merged with the largest weight"
             .into(),
         "mapped to UniProt: STRING protein ids replaced by UniProt accessions through the aliases file (source \
-         UniProt_AC); ids with no accession, with several accessions or outside the known set are dropped and counted"
+         UniProt_AC); ids with no accession, or with several accessions of which none or more than one is in the known set, are dropped and counted"
             .into(),
         "used as random-walk-with-restart context features".into(),
     ];
@@ -361,6 +376,18 @@ pub fn read_string(
         provenance
             .parameters
             .push(("known_accessions".into(), k.len().to_string()));
+    }
+    let mut report = report;
+    if let (Some(m), Some(k)) = (report.mapping.as_mut(), &options.known) {
+        m.known_set = Some(KnownSetRecord {
+            source: options
+                .known_source
+                .clone()
+                .unwrap_or_else(|| "accessions given by the caller".into()),
+            size: k.len(),
+            file: options.known_file.as_ref().map(|f| f.0.clone()),
+            sha256: options.known_file.as_ref().map(|f| f.1.clone()),
+        });
     }
     Ok(builder.build(report, NetworkKind::String, provenance))
 }

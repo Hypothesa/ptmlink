@@ -26,6 +26,9 @@ pub enum StringSource {
         links: PathBuf,
         /// `9606.protein.aliases.v12.0.txt[.gz]`.
         aliases: PathBuf,
+        /// A strict one-column (`uniprot`) list of accessions that also chooses between the accessions of an id with
+        /// several (`--string-known`), read by the caller with `ExpressionTable`.
+        known: BTreeSet<Accession>,
     },
     /// A graph for each threshold, made by the caller (tests with invented graphs).
     Provider(Box<dyn Fn(u32) -> Result<Graph, String> + Send + Sync>),
@@ -38,8 +41,12 @@ impl StringSource {
     /// An unreadable file, or the provider's error.
     pub fn graph(&self, threshold: u32, table: &Table) -> Result<Graph, String> {
         match self {
-            StringSource::Files { links, aliases } => {
-                let mut known: BTreeSet<Accession> = BTreeSet::new();
+            StringSource::Files {
+                links,
+                aliases,
+                known: extra,
+            } => {
+                let mut known: BTreeSet<Accession> = extra.clone();
                 for a in table.kinases.iter().chain(&table.proteins) {
                     if let Ok(a) = Accession::parse(a) {
                         known.insert(a);
@@ -52,6 +59,7 @@ impl StringSource {
                         threshold: Some(threshold),
                         known: Some(known),
                         version: None,
+                        ..StringOptions::default()
                     },
                 )
                 .map_err(|e| e.to_string())

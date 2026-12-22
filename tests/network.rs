@@ -274,7 +274,7 @@ fn string_known_set_resolves_ambiguity_and_nothing_else() {
 }
 
 #[test]
-fn string_known_set_without_any_known_alias_is_counted() {
+fn string_known_set_only_chooses_between_several_accessions_and_never_removes_a_single_one() {
     let (links, aliases) = string_files();
     let o = StringOptions {
         threshold: Some(400),
@@ -284,9 +284,40 @@ fn string_known_set_without_any_known_alias_is_counted() {
     let g = read_string(&links, &aliases, &o).unwrap();
     assert_identity(&g);
     let m = g.report().mapping.as_ref().unwrap();
-    // p3 (two accessions, none known), p4 and p6 (Q0STR4 not known) are not in the known set
-    assert_eq!(m.ids_not_in_known_set, 3);
-    assert_eq!(g.n_edges(), 1);
+    // p3 has two accessions and none of them is known: not mapped, counted. p4 and p6 have one accession each (Q0STR4,
+    // not in the known set): mapped all the same (the known set once removed them, which cut the graph down to the
+    // user's proteins).
+    assert_eq!(m.ids_not_in_known_set, 1);
+    assert_eq!(m.ids_mapped, 4);
+    assert_eq!(m.ids_single_accession, 4);
+    assert_eq!(m.ids_resolved_by_known, 0);
+    assert!(g.index_of(&acc("Q0STR4")).is_some());
+    let k = m.known_set.as_ref().unwrap();
+    assert_eq!(
+        (k.source.as_str(), k.size),
+        ("accessions given by the caller", 2)
+    );
+}
+
+#[test]
+fn string_known_set_that_resolves_an_id_with_several_accessions_is_counted_as_resolved() {
+    let (links, aliases) = string_files();
+    let o = StringOptions {
+        threshold: Some(400),
+        known: Some(BTreeSet::from([acc("Q0STR3")])),
+        known_source: Some("a test list".into()),
+        ..StringOptions::default()
+    };
+    let g = read_string(&links, &aliases, &o).unwrap();
+    let m = g.report().mapping.as_ref().unwrap();
+    assert_eq!(m.ids_resolved_by_known, 1);
+    assert_eq!(m.ids_ambiguous, 0);
+    assert_eq!(
+        m.ids_mapped,
+        m.ids_single_accession + m.ids_resolved_by_known
+    );
+    let k = m.known_set.as_ref().unwrap();
+    assert_eq!((k.source.as_str(), k.size), ("a test list", 1));
 }
 
 #[test]

@@ -224,9 +224,30 @@ restart** from the kinase.
 gives 1 (ptmweave scores are on the source's own scale); a non-positive or non-numeric one skips the edge. STRING's
 `combined_score / 1000` is the weight, and links below the threshold you give are dropped. Pairs are undirected, and a
 pair given several times keeps the largest weight. A STRING protein id is mapped to UniProt through the aliases file
-(rows from source `UniProt_AC`); an id with several accessions is mapped only through the known set (the kinome's
-accessions and the accessions of the sequences you gave), otherwise it is counted as ambiguous and left out. Every row
-and id not used is counted with its reason in the manifest.
+(rows from source `UniProt_AC`). An id with **one** accession is always mapped to it. An id with **several** is mapped
+only through the known set (see *Resolving STRING ids* below), otherwise it is counted (`ids_ambiguous`, or
+`ids_not_in_known_set` when none of its accessions is known) and its links are left out. Every row and id not used is
+counted with its reason in the manifest.
+
+**Resolving STRING ids.** On STRING v12.0 most ids have several UniProt accessions (checked on 2026-12-22 against the real
+aliases file: 19,399 ids with an accession, 17,224 of them with more than one). The default known set is the kinome plus
+the accessions of the sequence file you gave to `score`: enough to resolve the ids of **your** proteins, but it leaves
+most other ids unresolved, and the walks then run on a graph that is much smaller than STRING. Give `--string-known FILE`
+(Python: `string_known=`) a list of UniProt accessions, for example those of the reviewed human proteome, and the known
+set is that list plus the kinome. On the same files, the reviewed proteome (20,429 accessions) resolves 18,974 of the
+19,399 ids (97.8%) with none left ambiguous (review measurement; your run records its own numbers). The file is strict:
+one column named `uniprot` (`.csv`, `.tsv`, `.txt` or `.parquet`), canonical accessions, an error otherwise. UniProt
+documents the download of a list of accessions in its API: for the reviewed human proteome
+
+    https://rest.uniprot.org/uniprotkb/stream?query=reviewed:true+AND+organism_id:9606&format=list
+
+(the URL answered HTTP 200 with `content-type: text/plain;format=list` on 2026-12-22, one accession per line and **no
+header**: add the line `uniprot` at the top, for example `(echo uniprot; curl -s URL) > reviewed.txt`; ptmlink never
+downloads it for you). The manifest's `context.networks.string.mapping` records how many ids were mapped (and how: with
+one accession, or resolved by the known set), ambiguous or not in the known set, and `known_set` (where the set comes
+from, its size, and the file with its sha256). A run prints a **WARNING** when more than half of the STRING ids that have
+a UniProt alias stay unresolved. `ptmlink calibrate --mask-curated` re-reads STRING and checks these counts against the
+bundles', so give it the same `--string-known` file.
 
 **The walk.** With `W` the symmetric weight matrix, `d_j` the weighted degree of node `j` and `M = W D^-1`, the
 distribution `p_k` after infinitely many steps from kinase `k` with restart probability `r` solves

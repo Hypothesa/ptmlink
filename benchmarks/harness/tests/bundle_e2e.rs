@@ -130,6 +130,7 @@ fn context_of_a_row_is_what_ptmlink_score_computes() {
             string_links: None,
             string_aliases: None,
             string_threshold: None,
+            string_known: None,
             rwr: Some(params),
         },
         &kinases,

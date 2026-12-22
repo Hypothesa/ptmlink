@@ -1545,6 +1545,15 @@ static NET_MAPPING: T = T::Obj(&[
     ("ids_ambiguous", &T::Int),
     ("ids_not_in_known_set", &T::Int),
     ("ids_sharing_accession", &T::Int),
+    ("ids_single_accession", &T::Int),
+    ("ids_resolved_by_known", &T::Int),
+    ("known_set", &T::Opt(&NET_KNOWN)),
+]);
+static NET_KNOWN: T = T::Obj(&[
+    ("source", &T::Str),
+    ("size", &T::Int),
+    ("file", &T::Opt(&T::Str)),
+    ("sha256", &T::Opt(&T::Sha)),
 ]);
 static NET_COUNTS: T = T::Obj(&[
     (

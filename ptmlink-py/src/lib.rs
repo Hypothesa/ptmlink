@@ -162,6 +162,7 @@ fn context_options(
     string_aliases: Option<PathBuf>,
     string_threshold: Option<u32>,
     rwr: Option<(f64, f64, usize)>,
+    string_known: Option<PathBuf>,
 ) -> PyResult<ptmlink::context::ContextOptions> {
     let rwr = match rwr {
         None => None,
@@ -175,6 +176,7 @@ fn context_options(
         string_links,
         string_aliases,
         string_threshold,
+        string_known,
         rwr,
     };
     options.validate().map_err(|e| {
@@ -209,7 +211,7 @@ fn thread_pool(py: Python<'_>, threads: Option<usize>) -> PyResult<Option<rayon:
 #[pyo3(signature = (
     sites, sites_label, sequences, sequences_label, library, library_version, cache, out,
     min_percentile, top_k, include_noncanonical, parity, csv, overwrite, verify, threads, progress,
-    omnipath, string_links, string_aliases, string_threshold, rwr, expressed, expressed_label, calibration
+    omnipath, string_links, string_aliases, string_threshold, rwr, string_known, expressed, expressed_label, calibration
 ))]
 #[allow(clippy::too_many_arguments)]
 fn run_score<'py>(
@@ -236,6 +238,7 @@ fn run_score<'py>(
     string_aliases: Option<PathBuf>,
     string_threshold: Option<u32>,
     rwr: Option<(f64, f64, usize)>,
+    string_known: Option<PathBuf>,
     expressed: Option<PathBuf>,
     expressed_label: Option<String>,
     calibration: Option<PathBuf>,
@@ -247,6 +250,7 @@ fn run_score<'py>(
         string_aliases,
         string_threshold,
         rwr,
+        string_known,
     )?;
     let mut options = ptmlink::score::Options::default();
     options.parity = parity;
@@ -404,7 +408,7 @@ fn context_dict<'py>(
 /// Add network context columns to a bundle; returns a dict of counts. See `ptmlink.context`.
 #[pyfunction]
 #[pyo3(signature = (
-    bundle, out, overwrite, omnipath, string_links, string_aliases, string_threshold, rwr, threads, progress
+    bundle, out, overwrite, omnipath, string_links, string_aliases, string_threshold, rwr, string_known, threads, progress
 ))]
 #[allow(clippy::too_many_arguments)]
 fn run_context<'py>(
@@ -417,6 +421,7 @@ fn run_context<'py>(
     string_aliases: Option<PathBuf>,
     string_threshold: Option<u32>,
     rwr: Option<(f64, f64, usize)>,
+    string_known: Option<PathBuf>,
     threads: Option<usize>,
     progress: Option<Py<PyAny>>,
 ) -> PyResult<Bound<'py, PyDict>> {
@@ -427,6 +432,7 @@ fn run_context<'py>(
         string_aliases,
         string_threshold,
         rwr,
+        string_known,
     )?;
     let req = pipeline::ContextRequest {
         bundle,
@@ -455,6 +461,7 @@ fn run_context<'py>(
         t.set_item(k, v)?;
     }
     d.set_item("timings", t)?;
+    d.set_item("warnings", PyList::new(py, &done.warnings)?)?;
     Ok(d)
 }
 

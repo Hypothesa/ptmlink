@@ -120,6 +120,12 @@ Network context:
       --string-threshold <N>
           Keep STRING links with combined_score at least N (0 to 1000). No default
 
+      --string-known <FILE>
+          A strict one-column (`uniprot`) list of UniProt accessions, for example the reviewed human
+          proteome, that chooses between the accessions of a STRING id with several (an id with one
+          never needs it). Default: the kinome plus the accessions of --sequences. Needs STRING
+          (docs/method.md says how to get the list)
+
       --rwr-restart <R>
           Restart probability of the random walk, in (0, 1]. No default
 

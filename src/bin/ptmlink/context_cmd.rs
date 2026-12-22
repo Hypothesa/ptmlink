@@ -25,6 +25,9 @@ pub fn run(a: &ContextArgs, reporter: &Reporter, quiet: bool) -> Result<(), Fail
         context,
     };
     let done = run_context(&req, reporter)?;
+    for w in &done.warnings {
+        tracing::warn!("{w}");
+    }
     reporter.finish();
     if !quiet {
         let mut s = String::new();

@@ -280,6 +280,9 @@ pub fn context_err(e: crate::context::ContextError) -> PipelineError {
         C::Network { .. } => {
             "the files are read as downloaded: a ptmweave network directory (manifest.json, nodes and edges as parquet or csv), the STRING v12 human links and aliases (.txt or .txt.gz); ptmlink never downloads them"
         }
+        C::KnownFile { .. } => {
+            "--string-known is one column `uniprot` of canonical UniProt accessions (for example the accessions of the reviewed human proteome, see docs/method.md); .csv, .tsv, .txt or .parquet"
+        }
         C::Unavailable(_) => "build ptmlink with the default features",
     };
     PipelineError::new(ErrorKind::Input, e.to_string()).hint(hint)
@@ -303,6 +306,9 @@ pub fn context_inputs(options: &ContextOptions) -> Vec<(&'static str, &Path)> {
     }
     if let Some(p) = &options.string_aliases {
         v.push(("STRING aliases file", p));
+    }
+    if let Some(p) = &options.string_known {
+        v.push(("STRING known-accession list", p));
     }
     v
 }
@@ -401,6 +407,8 @@ pub struct ContextOutcome {
     pub counts: crate::context::ContextCounts,
     /// Seconds per stage.
     pub timings: Vec<(String, f64)>,
+    /// Things worth telling the user (STRING ids left ambiguous).
+    pub warnings: Vec<String>,
 }
 
 /// `ptmlink context`: read a bundle and write a new one with the network context columns added; see
@@ -559,6 +567,7 @@ pub fn run_score(
             .unwrap_or_default();
         let table =
             ContextTable::build(&req.context, &kinases, &known, progress).map_err(context_err)?;
+        warnings.extend(table.warnings());
         t_context = t2.elapsed().as_secs_f64();
         Some(table)
     };
