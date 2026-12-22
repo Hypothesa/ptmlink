@@ -14,14 +14,17 @@ test or a tolerance.
 ```sh
 cargo fmt --all -- --check
 cargo clippy --locked --all-targets -- -D warnings                     # no features
-cargo clippy --locked --all-targets --all-features -- -D warnings
-cargo test --locked --all-features --no-fail-fast
+cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+cargo clippy --locked -p ptmlink --lib --no-default-features -- -D warnings
+tools/check_features.sh                                                 # each cargo feature alone (the CI job `features`)
+cargo test --locked --workspace --all-features --no-fail-fast
 cargo test --locked --no-fail-fast                                      # default features
 cargo bench --locked --no-run                                           # the benchmark compiles; it is run by hand
 RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps --all-features
 RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps
 cargo deny check                                                        # advisories, bans, licences, sources
-cargo +1.85 check --locked -p ptmlink --all-targets --all-features     # MSRV (rust-version in Cargo.toml)
+cargo +1.85 check --locked --workspace                                  # MSRV (rust-version in Cargo.toml)
+cargo +1.85 check --locked -p ptmlink --all-targets --all-features
 cargo +1.85 check --locked -p ptmlink --lib --no-default-features
 python3 tools/check_public_safe.py --history                           # no Kinase Library data in git or its history
 python3 tools/check_release.py --strict-release                         # one version everywhere, dated CHANGELOG heading
@@ -85,17 +88,22 @@ a failure instead of a skip.
 
 ## 3. Version, changelog, metadata
 
-- [ ] `version` in `Cargo.toml` and in `ptmlink-py/Cargo.toml` (`pyproject.toml` takes it from there, dynamic).
+- [ ] `version` in `Cargo.toml` and in `ptmlink-py/Cargo.toml` (`pyproject.toml` takes it from there, dynamic), and in
+      `benchmarks/harness/Cargo.toml` (`publish = false`; `check_release.py` does not check it, keep it equal), then
+      `cargo update --workspace --offline` so that `Cargo.lock` follows, and the package path in `ci.yml` (`ptmlink-<version>`).
 - [ ] `CHANGELOG.md`: a `## [X.Y.Z] - YYYY-MM-DD` heading, the first released heading, with an empty `## [Unreleased]`
       above it.
 - [ ] `CITATION.cff`: `version` and `date-released`, the same date as the CHANGELOG heading. Add the Zenodo DOIs only
       after the Zenodo record exists (step 6); never invent one.
 - [ ] `.zenodo.json`: `version`.
+- [ ] The status texts that name a version: the README tagline and status table, `zensical.toml`, `CITATION.cff` abstract,
+      `.zenodo.json` description, the Cargo and `pyproject` descriptions, and `ptmlink --help` (its snapshot
+      `tests/cli_snapshots/top.txt`).
 - [ ] `release-notes/vX.Y.Z.md`: what ships, the parity and speed numbers, what was run, **what was not run**, limitations,
       licences, open questions.
 - [ ] `python3 tools/check_release.py --strict-release` passes.
 
-The release date is the owner's. This release uses 2026-12-21. If the tag is cut later, change the CHANGELOG heading and
+The release date is the owner's. 0.1.0 used 2026-12-21; 0.2.0 uses 2026-12-22. If the tag is cut later, change the CHANGELOG heading and
 `date-released` together (the check fails when they differ).
 
 ## 4. Merge and tag (owner)
@@ -131,6 +139,11 @@ red job, on the tag stops both publications. Nothing is checked from an earlier 
 squash can change the commit. The cost is that the suite runs once more per workflow (the tag push itself also starts
 `ci.yml` and `checks.yml`). If the gate fails, fix it on `main` and cut a new version; never move the tag.
 
+Checked for 0.2.0 on 2026-12-22 (read, not run): `release.yml` and `publish.yml` read the version only from `Cargo.toml` and
+`tools/check_release.py`, and both need `ci.yml` and `checks.yml` green on the tag, so they need no change. The only version
+literal in a workflow was the package path in `ci.yml` (`ptmlink-<version>`), which the 0.2.0 commit updates; update it with
+every version bump.
+
 ## 6. One-time setup (owner, before the first release)
 
 These are accounts and settings. Nothing in the repository does them.
@@ -161,9 +174,14 @@ Then check by hand: the docs site (`https://bibymaths.github.io/ptmlink/`) shows
 and its files; `pip install ptmlink==X.Y.Z` works in a fresh venv on Linux, and `cargo install ptmlink --version X.Y.Z
 --features cli --locked` installs the command line into a temporary root.
 
-## 8. The fitted calibration (v0.2) is not in any v0.1 artifact
+## 8. The fitted calibration is not in any release artifact
 
-The calibration that v0.2 fits is published separately, under CC BY-NC-SA 3.0 (it is derived from the Kinase Library and
+**0.2.0 is released without a calibration**: `CALIBRATION_PINS` in `src/fetch.rs` is empty, no calibration asset exists, and the
+release notes say so (`release-notes/v0.2.0.md`). Skip `calibration-assets.yml` and the steps below for it; they apply to a
+later calibration, which can be published for 0.2.0 (as assets of the 0.2.0 GitHub release) or for a later version, and its
+pin is code, so a pin merged after the tag ships with the next version (users of 0.2.0 then pass `--sha256`).
+
+The calibration that ptmlink fits is published separately, under CC BY-NC-SA 3.0 (it is derived from the Kinase Library and
 from curated resources), as a GitHub release asset with its own Zenodo record. It is never inside the crate, the wheels
 or the repository. A release of ptmlink must not contain it. No workflow builds or attaches it: the owner fits it,
 writes its licence and attribution files, uploads the three assets by hand, pins its sha256 in `src/fetch.rs` and runs
@@ -172,7 +190,7 @@ release-notes sentence are in [`docs/calibration-release.md`](docs/calibration-r
 
 ## 9. API stability (the contract test)
 
-ptmweave 0.2.0 was built against the v0.1.0 code (604dc15). For 0.1.x the Python calls it uses are frozen: `fetch`,
+ptmweave 0.2.0 was built against the v0.1.0 code (604dc15). Since 0.1.0 (and in 0.2.0) the Python calls it uses are frozen: `fetch`,
 `score` (`sites`, `sequences`, `library`, `min_percentile`, `out`, `cache`), `check`, `read`, the edge columns (format v1
 plus `score_kind`), the link and site columns and the manifest keys listed in `docs/python.md` ("API stability"). Later
 versions may only add keyword arguments, columns and manifest keys; never remove, rename or retype one. Before a

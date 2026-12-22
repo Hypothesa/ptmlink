@@ -175,6 +175,9 @@ rebased onto `main`). The owner reviews, merges and tags; the agent never pushes
 - [x] **11.2** Update `docs/INTEGRATION.md` (ptmweave can pass its `protein-protein` edges for context).
 - [ ] **11.3** CHANGELOG 0.2.0, release notes, versions; push `feat/v0.2`, open the PR with evidence and the release
   commands. Stop.
+  *Status 2026-12-22 (left unticked on purpose): done are the version bump to 0.2.0, the dated CHANGELOG section, the
+  descriptions and `--help`, `release-notes/v0.2.0.md`, `RELEASING.md`, the local gates and the push of `feat/v0.2`. Not done:
+  the pull request (and so CI on GitHub), the merge, the tag, the release and every publication: they are the owner's.*
 
 ---
 
