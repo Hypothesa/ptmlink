@@ -108,3 +108,24 @@ python tools/parity/make_reference.py && cargo test --release --test parity -- -
 cargo bench --bench score                                   # synthetic library, no data needed
 cargo run --release --example speed_real -- <kinase_library/databases> <windows.tsv> 100000
 ```
+
+## The v0.2 harness (not yet run on real data)
+
+`benchmarks/harness/` is the binary `ptmlink-bench` (development material: not published, not in the crate or the
+wheels). It runs the arms of the v0.2 benchmark on a links bundle and a table of curated kinase-site pairs:
+motif only, plus OmniPath, plus STRING, plus both, plus the expression gate, and pynetworkin's own output when given.
+The restart probability, the STRING threshold, the raw or degree-corrected variant of each network and the penalty are
+chosen **inside each outer fold, on its training groups only**, from grids you give (there is no default grid), and the
+choice of every fold is recorded. The held-out groups are whole kinases (the primary split) or whole substrate proteins.
+Metrics are AUPRC and AUROC (pooled, per fold, per kinase family), precision at 1, 3 and 10 per site, Brier score,
+reliability curve and coverage. `results.json` holds aggregates only; the Markdown report is generated from it.
+
+```bash
+cargo run --release -p ptmlink-bench -- --help
+```
+
+Its tests use invented data only (a planted signal and noise, to show that it can tell them apart). **No result is
+published here**: the run on real data is task 10.2 and needs the owner's choice of datasets and of curated-pair
+resources (`benchmarks/reports/CURATED_SOURCES.md`). The curated pairs are a closed world (a negative may be an
+uncurated true substrate), and the OmniPath network may contain the held-out pairs' own edges, so a gain from context
+must be read with those two limits in mind.

@@ -8,6 +8,23 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Benchmark harness (task 10.1): the binary crate `ptmlink-bench` in `benchmarks/harness/` (workspace member, `publish =
+  false`, excluded from the crate package and the wheels), `ptmlink-bench --links DIR --curated FILE [--omnipath DIR]
+  [--string-links F --string-aliases F] [--expression F] [--pynetworkin F ...] --r-grid ... --lambda-min ... --out DIR
+  --report FILE`. Arms: A1 motif only, A2 + OmniPath, A3 + STRING, A4 + both, A5 + both + expression gate, A6 pynetworkin
+  (the NetworKIN score as a ranking score; strict reader of pynetworkin's 18-column result file, verified against
+  `bibymaths/pynetworkin` commit `39f012f`). For every arm with context the restart probability, the STRING threshold, the
+  raw or degree-corrected variant of each network and lambda are **chosen inside each outer fold by an inner grouped
+  cross-validation on its training groups only**, from caller-supplied grids (no default grid), and recorded per fold; the
+  choice on all rows is recorded too. Splits grouped by kinase (primary) and by substrate protein. Metrics: AUPRC, AUROC
+  (pooled, per fold, per kinase family), precision at 1, 3 and 10 per site, Brier, reliability curve, coverage, counts and
+  the closed-world caveat; intervals are fold-wise. `results.json` and `run.log` hold aggregates only (a check refuses a
+  document with a per-row key, a long array or a site id); the Markdown report is generated from the JSON. With pynetworkin,
+  the pairs only it finds are written to a local, git-ignored list (`benchmarks/local/`), with only counts in the report.
+  `benchmarks/reports/CURATED_SOURCES.md` lists the curated-pair resources that can appear in ptmweave's curated edges, their
+  licences and the source of each statement, for the owner's open decision. Tests use invented data only (a planted signal
+  and noise). Not run: the harness on real data (task 10.2).
+
 - Calibration release procedure (task 9.4): `docs/calibration-release.md` (linked from `RELEASING.md` and the site): the
   owner-run steps to fit locally, review `report.md`, write the licence and attribution files, `sha256sum`, upload the
   three assets (`calibration-<version>.json`, `LICENSE-calibration.txt`, `ATTRIBUTION-calibration.md`) with `gh release

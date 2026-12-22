@@ -159,7 +159,7 @@ rebased onto `main`). The owner reviews, merges and tags; the agent never pushes
 
 ## Phase 10: benchmark
 
-- [ ] **10.1** `benchmarks/harness/` binary: inputs = ptmlink links, curated pairs (ptmweave edges with
+- [x] **10.1** `benchmarks/harness/` binary: inputs = ptmlink links, curated pairs (ptmweave edges with
   `evidence_class = curated`), both networks, expression; optional pynetworkin TSV mapped to site ids. Arms: motif;
   motif + OmniPath; motif + STRING; motif + both; + gate; pynetworkin. Metrics as spec 5.5. Also write
   `benchmarks/reports/CURATED_SOURCES.md`: each curated-pair resource used, its licence and whether its terms allow a

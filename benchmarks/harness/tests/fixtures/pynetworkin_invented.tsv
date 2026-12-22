@@ -1,0 +1,13 @@
+Name	Position	Tree	Motif Group	Kinase/Phosphatase/Phospho-binding domain	NetworKIN score	Motif probability	STRING score	Target STRING ID	Kinase STRING ID	Target Name	Kinase Name	Target description	Kinase description	Peptide sequence window	Intermediate nodes	recovered	recovery_method
+Q0P000	S10	KIN	GENE1	GENE1	0.5	0.5	0.5	9606.ENSPX	9606.ENSPY	Q0P000	GENE1	invented description	invented description	AAAAAAAsAAAAAAA	notdef	False	
+Q0P000	S10	KIN	GENE1	GENE1	0.7	0.5	0.5	9606.ENSPX	9606.ENSPY	Q0P000	GENE1	invented description	invented description	AAAAAAAsAAAAAAA	notdef	False	
+Q0P000	S20	KIN	GENE2	GENE2	0.3	0.5	0.5	9606.ENSPX	9606.ENSPY	Q0P000	GENE2	invented description	invented description	AAAAAAAsAAAAAAA	notdef	False	
+Q0P001	S10	KIN	GENE3	GENE3	0.04	0.5	0.5	9606.ENSPX	9606.ENSPY	Q0P001	"has ""quotes"" in a field"	invented description	invented description	AAAAAAAsAAAAAAA	notdef	False	
+Q0P002			GENE1	GENE1	0.2	0.5	0.5	9606.ENSPX	9606.ENSPY	Q0P002	GENE1	invented description	invented description	AAAAAAAsAAAAAAA	notdef	True	context_proximity
+Q0P002			GENE1	GENE1	0.2	0.5	0.5	9606.ENSPX	9606.ENSPY	Q0P002	GENE1	invented description	invented description	AAAAAAAsAAAAAAA	notdef	False	
+Q0P000	S10	SH2	GENE1	GENE1	0.2	0.5	0.5	9606.ENSPX	9606.ENSPY	Q0P000	GENE1	invented description	invented description	AAAAAAAsAAAAAAA	notdef	False	
+SRC	S17	KIN	GENE1	GENE1	0.2	0.5	0.5	9606.ENSPX	9606.ENSPY	SRC	GENE1	invented description	invented description	AAAAAAAsAAAAAAA	notdef	False	
+Q0P000	S10	KIN	GENE1	GENE1	abc	0.5	0.5	9606.ENSPX	9606.ENSPY	Q0P000	GENE1	invented description	invented description	AAAAAAAsAAAAAAA	notdef	False	
+Q0P000	17	KIN	GENE1	GENE1	0.2	0.5	0.5	9606.ENSPX	9606.ENSPY	Q0P000	GENE1	invented description	invented description	AAAAAAAsAAAAAAA	notdef	False	
+Q0P099	S10	KIN	GENE1	GENE1	0.2	0.5	0.5	9606.ENSPX	9606.ENSPY	Q0P099	GENE1	invented description	invented description	AAAAAAAsAAAAAAA	notdef	False	
+Q0P000	S10	KIN	GENEX	GENEX	0.2	0.5	0.5	9606.ENSPX	9606.ENSPY	Q0P000	GENEX	invented description	invented description	AAAAAAAsAAAAAAA	notdef	False	

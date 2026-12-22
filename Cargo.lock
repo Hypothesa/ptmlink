@@ -1270,6 +1270,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "ptmlink-bench"
+version = "0.2.0-dev"
+dependencies = [
+ "arrow-array",
+ "assert_cmd",
+ "clap",
+ "parquet",
+ "predicates",
+ "ptmlink",
+ "rayon",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
 name = "ptmlink-py"
 version = "0.1.0"
 dependencies = [

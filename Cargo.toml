@@ -37,8 +37,8 @@ exclude = [
 ]
 
 [workspace]
-members = [".", "ptmlink-py"]
-default-members = [".", "ptmlink-py"]
+members = [".", "ptmlink-py", "benchmarks/harness"]
+default-members = [".", "ptmlink-py", "benchmarks/harness"]
 
 [features]
 default = ["parquet", "gzip"]
