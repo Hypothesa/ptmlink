@@ -105,7 +105,9 @@ jobs:
           key: features
       - run: tools/check_features.sh
       - run: cargo clippy --locked -p ptmlink --lib --no-default-features -- -D warnings
-      - run: cargo doc --locked -p ptmlink --no-deps --no-default-features
+      - run: |
+          cargo doc --locked -p ptmlink --no-deps --no-default-features
+          cargo doc --locked -p ptmlink --no-deps
         env:
           RUSTDOCFLAGS: -D warnings
 
