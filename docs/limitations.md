@@ -37,8 +37,13 @@ was not run is listed at the end. The limits of v0.2 (context, calibration) are 
 
 ## Inputs
 
-- **Canonical sequences only.** A site on an isoform other than the canonical one is refused
-  (`isoform_not_canonical`), never moved or guessed; a sequence record that is an isoform is not read. A site whose
+- **Canonical sequences only.** A site on a numbered isoform, `ACC-1` included, is refused
+  (`isoform_not_canonical`), never moved or guessed. `-1` is not assumed to be canonical because UniProt's canonical
+  isoform can carry another number, so the position of a `-1` site is not confirmed on the canonical sequence (in
+  PXD054441, 98 of 184 `-1` sites point at a wrong or unconfirmed position). This is v0.2.0 behaviour: v0.1.0 accepted
+  `-1` for a site and stripped it. It applies to sites only (a `uniprot` cell `ACC-1`, a site id `ACC-1-S-15-phospho`,
+  a `site_id` column, an entities table); protein accessions elsewhere (the expression list, network nodes, enzymes,
+  FASTA records) keep their rule, see [Method](method.md). A sequence record that is a non-`-1` isoform is not read. A site whose
   residue does not match the sequence, or lies beyond it, is refused with its reason.
 - **Windows have 15 residues.** The package pads or trims odd-length windows around the middle; ptmlink refuses them as
   `window_length` (cut the window from the sequence instead, which pads with `_` the same way). Even lengths are refused

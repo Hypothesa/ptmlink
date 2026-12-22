@@ -22,9 +22,19 @@ pub enum IdError {
         /// The text as given (trimmed).
         text: String,
     },
-    /// An isoform other than the canonical `-1`.
+    /// An isoform other than `-1` (for a protein accession; a site on `-1` is [`IdError::IsoformOneNotAssumed`]).
     #[error("site on isoform {text}: its position is not on the canonical sequence")]
     IsoformNotCanonical {
+        /// The text as given (trimmed).
+        text: String,
+    },
+    /// A site on isoform `-1`. Since v0.2.0 `-1` is not assumed to be the canonical isoform: UniProt's canonical
+    /// isoform can carry another number, so the position is not confirmed on the canonical sequence. Same reason
+    /// code as [`IdError::IsoformNotCanonical`].
+    #[error(
+        "site on isoform {text}: -1 is not assumed canonical because UniProt's canonical isoform can carry another number; its position is not confirmed on the canonical sequence"
+    )]
+    IsoformOneNotAssumed {
         /// The text as given (trimmed).
         text: String,
     },
@@ -69,7 +79,9 @@ impl IdError {
         match self {
             IdError::Empty => "empty",
             IdError::NotAccession { .. } => "not_accession",
-            IdError::IsoformNotCanonical { .. } => "isoform_not_canonical",
+            IdError::IsoformNotCanonical { .. } | IdError::IsoformOneNotAssumed { .. } => {
+                "isoform_not_canonical"
+            }
             IdError::SiteFormat { .. } => "site_format",
             IdError::Residue { .. } => "residue",
             IdError::PositionNotInteger { .. } => "position_not_integer",
@@ -342,8 +354,10 @@ impl fmt::Display for PtmKind {
 pub struct Accession(String);
 
 impl Accession {
-    /// Parse a canonical accession. Surrounding whitespace is ignored; the canonical isoform `-1` is accepted and
-    /// stripped; any other isoform is refused.
+    /// Parse a canonical **protein** accession. Surrounding whitespace is ignored; the isoform suffix `-1` is accepted
+    /// and stripped (a protein `ACC-1` is the protein `ACC`, as in ptmweave); any other isoform is refused.
+    ///
+    /// For the accession of a **site** use [`Accession::parse_site`]: a site on `ACC-1` is refused there.
     pub fn parse(text: &str) -> Result<Accession, IdError> {
         let text = text.trim();
         if text.is_empty() {
@@ -367,6 +381,24 @@ impl Accession {
                 text: text.to_string(),
             })
         }
+    }
+
+    /// Parse the accession of a **site** (a `uniprot` cell of a sites table, the accession part of a site id).
+    ///
+    /// As [`Accession::parse`], except that `ACC-1` is refused too, with reason `isoform_not_canonical` (owner
+    /// decision 2026-12-22, v0.2.0, breaking for callers that relied on `-1`): UniProt's canonical isoform can
+    /// carry another number than 1, so the position of a site on `-1` is not confirmed on the canonical sequence
+    /// (98 of 184 `-1` sites of PXD054441 point at a wrong or unconfirmed position).
+    pub fn parse_site(text: &str) -> Result<Accession, IdError> {
+        let text = text.trim();
+        if let Some((acc, "1")) = text.rsplit_once('-') {
+            if is_accession(acc) {
+                return Err(IdError::IsoformOneNotAssumed {
+                    text: text.to_string(),
+                });
+            }
+        }
+        Accession::parse(text)
     }
 
     /// The accession text.
@@ -424,11 +456,19 @@ impl SiteId {
     pub fn parse(text: &str) -> Result<SiteId, IdError> {
         let parts: Vec<&str> = text.split('-').collect();
         let [acc, residue, position, ptm] = parts.as_slice() else {
+            // `ACC-1-RES-POS-PTM`: a site on isoform -1, refused like any isoform (see `Accession::parse_site`).
+            if let [acc, "1", _, _, _] = parts.as_slice() {
+                if is_accession(acc) {
+                    return Err(IdError::IsoformOneNotAssumed {
+                        text: format!("{acc}-1"),
+                    });
+                }
+            }
             return Err(IdError::SiteFormat {
                 text: text.to_string(),
             });
         };
-        let accession = Accession::parse(acc)?;
+        let accession = Accession::parse_site(acc)?;
         let mut letters = residue.chars();
         let residue = match (letters.next(), letters.next()) {
             (Some(c), None) if is_residue(c) => c,
@@ -511,7 +551,7 @@ mod tests {
     }
 
     #[test]
-    fn isoform_one_is_stripped_and_others_are_refused() {
+    fn protein_isoform_one_is_stripped_and_others_are_refused() {
         assert_eq!(acc("P04637-1"), acc("P04637"));
         assert_eq!(
             Accession::parse("P04637-2"),
@@ -527,6 +567,57 @@ mod tests {
             Accession::parse("P04637-2").unwrap_err().to_string(),
             "site on isoform P04637-2: its position is not on the canonical sequence"
         );
+    }
+
+    #[test]
+    fn site_accession_refuses_isoform_one_with_the_isoform_reason() {
+        let err = Accession::parse_site("P04637-1").unwrap_err();
+        assert_eq!(
+            err,
+            IdError::IsoformOneNotAssumed {
+                text: "P04637-1".into()
+            }
+        );
+        assert_eq!(err.reason_code(), "isoform_not_canonical");
+        let msg = err.to_string();
+        assert!(msg.contains("-1 is not assumed canonical"), "{msg}");
+        assert!(
+            msg.contains("not confirmed on the canonical sequence"),
+            "{msg}"
+        );
+        assert_eq!(
+            Accession::parse_site("  P04637-1 ")
+                .unwrap_err()
+                .reason_code(),
+            "isoform_not_canonical"
+        );
+        // -2 and -01 are still refused, a plain accession is still accepted.
+        assert_eq!(
+            Accession::parse_site("P04637-2").unwrap_err().reason_code(),
+            "isoform_not_canonical"
+        );
+        assert_eq!(
+            Accession::parse_site("P04637-01")
+                .unwrap_err()
+                .reason_code(),
+            "isoform_not_canonical"
+        );
+        assert_eq!(Accession::parse_site("P04637"), Ok(acc("P04637")));
+        // Not an accession stays not_accession.
+        assert_eq!(
+            Accession::parse_site("SB2-1").unwrap_err().reason_code(),
+            "not_accession"
+        );
+        // A protein accession keeps the old rule.
+        assert_eq!(acc("P04637-1"), acc("P04637"));
+    }
+
+    #[test]
+    fn site_ids_on_isoform_one_are_refused() {
+        for text in ["P04637-1-S-15-phospho", "Q9ZZB2-1-T-7-phospho"] {
+            let err = SiteId::parse(text).unwrap_err();
+            assert_eq!(err.reason_code(), "isoform_not_canonical", "{text}");
+        }
     }
 
     #[test]
@@ -577,12 +668,6 @@ mod tests {
         );
         assert_eq!(
             SiteId::parse("Q9ZZB2").unwrap_err().reason_code(),
-            "site_format"
-        );
-        assert_eq!(
-            SiteId::parse("P04637-1-S-15-phospho")
-                .unwrap_err()
-                .reason_code(),
             "site_format"
         );
         assert_eq!(
@@ -788,6 +873,14 @@ mod tests {
                 "ptm_unknown",
             ),
         ];
+        // The `-1` variant shares the reason code of the other isoforms on purpose.
+        assert_eq!(
+            IdError::IsoformOneNotAssumed {
+                text: String::new()
+            }
+            .reason_code(),
+            "isoform_not_canonical"
+        );
         let mut codes: Vec<&str> = all
             .iter()
             .map(|(e, want)| {
@@ -843,7 +936,18 @@ mod tests {
         fn valid_accessions_round_trip_and_strip_isoform_one(a in accession_text()) {
             let parsed = Accession::parse(&a).unwrap();
             prop_assert_eq!(Accession::parse(parsed.as_str()), Ok(parsed.clone()));
-            prop_assert_eq!(Accession::parse(&format!("{a}-1")), Ok(parsed));
+            prop_assert_eq!(Accession::parse(&format!("{a}-1")), Ok(parsed.clone()));
+            prop_assert_eq!(Accession::parse_site(&a), Ok(parsed));
+        }
+
+        #[test]
+        fn site_isoform_one_is_always_refused(a in accession_text()) {
+            let err = Accession::parse_site(&format!("{a}-1")).unwrap_err();
+            prop_assert_eq!(err.reason_code(), "isoform_not_canonical");
+            let err = SiteId::parse(&format!("{a}-1-S-15-phospho")).unwrap_err();
+            prop_assert_eq!(err.reason_code(), "isoform_not_canonical");
+            let err = Accession::parse_site(&format!("{a}-2")).unwrap_err();
+            prop_assert_eq!(err.reason_code(), "isoform_not_canonical");
         }
 
         #[test]

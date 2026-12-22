@@ -10,8 +10,9 @@
 //!   blank lines are not rows; a UTF-8 byte-order mark and Windows line ends are accepted;
 //! * parquet: exactly one column, `uniprot`, of strings.
 //!
-//! An accession must be canonical ([`Accession::parse`](crate::ids::Accession::parse): the canonical isoform `-1` is
-//! accepted and stripped, any other isoform is refused). **A file with an invalid accession is refused** and the error
+//! An accession must be canonical ([`Accession::parse`](crate::ids::Accession::parse): the protein rule: `-1` is
+//! accepted and stripped, any other isoform is refused; unlike a site, where `-1` is refused too, see
+//! [`Accession::parse_site`](crate::ids::Accession::parse_site)). **A file with an invalid accession is refused** and the error
 //! lists the lines (strict input: a typo would otherwise turn a detected kinase into "not detected"). Duplicates are
 //! merged and counted. A file with no accession is refused too: an empty list would flag every kinase as not detected.
 //!

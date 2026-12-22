@@ -44,6 +44,23 @@ def test_read_sites_keeps_every_input_row_with_its_reason(run, tmp_path):
     assert len(reasons) == 9
 
 
+def test_isoform_one_sites_are_unused_with_reason_isoform_not_canonical(run, tmp_path):
+    """Owner decision 2026-12-22 (v0.2.0): ``ACC-1`` is not assumed canonical, a site on it is refused."""
+    sites = tmp_path / "sites.csv"
+    sites.write_text(
+        "uniprot,residue,position,ptm\nQ0SEQ1,T,3,phospho\nQ0SEQ1-1,T,3,phospho\nQ0SEQ1-2,S,13,phospho\n",
+        encoding="utf-8",
+    )
+    out = tmp_path / "bundle"
+    run(sites, out=out)
+    table = ptmlink.read(out).sites
+    reasons = table.column("reason").to_pylist()
+    assert reasons[0] in (None, "")
+    assert reasons[1:] == ["isoform_not_canonical", "isoform_not_canonical"]
+    assert "-1 is not assumed canonical" in table.column("detail").to_pylist()[1]
+    assert ptmlink.read(out).manifest["counts"]["sites"]["unused_by_reason"]["isoform_not_canonical"] == 2
+
+
 def test_check_accepts_an_untouched_bundle(bundle):
     report = ptmlink.check(bundle)
     assert report.ok is True

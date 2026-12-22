@@ -71,6 +71,11 @@ ptmweave's `pyproject.toml` declares `requires-python = ">=3.11"`. Those two fac
 
 What I-1 asks of ptmweave, as of this version of ptmlink (2026-12-21):
 
+- **Sites on `-1` are refused (ptmlink 0.2.0, owner decision 2026-12-22).** A site on any numbered isoform, `ACC-1`
+  included, is an unused row with reason `isoform_not_canonical` (v0.1.0 accepted `-1` and stripped it), because
+  UniProt's canonical isoform can carry another number. ptmweave passes only its own canonical ids (ptmweave 0.3.0
+  gives `-1` sites no id), so the connector is not affected; the `isoform_not_canonical` mapping below covers it.
+  Protein accessions (`ACC-1` as a protein, kinase enzymes, network nodes) are unchanged: `-1` is stripped.
 - **Dedupe is done in ptmlink.** `edges.parquet` has one row per (kinase accession, site id); the connector's
   `drop_duplicates` is not needed (the rule and counts are in the manifest, and `ptmlink check` verifies them).
 - **`source_db` is `kinase_library`**, the key ptmweave keeps for `sources=`, `min_score=` and `filter(source_db=)`; no
@@ -580,8 +585,8 @@ mapping is outside ptmlink.
   `licences` block (`licences`, `non_commercial`, `no_redistribution`, `notes`) into the run bundle, as a manifest field
   or under `provenance`, so that a bundle built from a CC BY-NC-SA 3.0 network says so. A network from ptmlink states it
   in `manifest.json` `licences` and on every edge (`licence`).
-- **Sites on non-canonical isoforms.** ptmlink refuses a site whose position is not on the canonical isoform
-  (`isoform_not_canonical` in `sites.csv`, counted, never moved). phoskintime's docs (`docs/Documentation/*.md`,
+- **Sites on non-canonical isoforms.** ptmlink refuses a site whose position is not on the canonical isoform, `-1`
+  included since 0.2.0 (`isoform_not_canonical` in `sites.csv`, counted, never moved). phoskintime's docs (`docs/Documentation/*.md`,
   `DATA_SCHEMA.md`) do not mention isoforms. Proposal: when a study's sites carry an isoform accession (`P04637-2`),
   report them (a count and the list, as the study record reports `unmatched`) instead of matching them to the canonical
   entry or dropping them silently.

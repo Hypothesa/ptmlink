@@ -238,7 +238,7 @@ def score(
         accessions: a file with one column ``uniprot`` (``.csv``, ``.tsv``, ``.txt`` or ``.parquet``), or the
         accessions in memory. Adds the nullable boolean column ``gate`` (below). **Detected phosphosites are not
         evidence of expression of the kinase**: do not pass the proteins of the sites table. The input is strict:
-        every accession must be canonical (``-1`` accepted), a file with any other column is an error, a list
+        every accession must be canonical (``-1`` accepted and stripped: the protein rule; a *site* on ``-1`` is refused), a file with any other column is an error, a list
         with an invalid accession is refused with its lines, duplicates are merged and counted, and an empty list is
         refused. The gate is a flag, not a filter: no link is dropped.
     calibration : str or os.PathLike, optional

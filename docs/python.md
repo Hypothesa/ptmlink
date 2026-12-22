@@ -30,7 +30,7 @@ ptmlink.score(sites, sequences=None, library=None, *, min_percentile=None, top_k
 
 | argument | meaning |
 |---|---|
-| `sites` | a path (`.csv`, `.tsv`, `.parquet`), a `pandas.DataFrame`, a `pyarrow.Table` or `RecordBatch`; the columns are those of [Formats](formats.md) (`uniprot, residue, position[, ptm]`, or `site_id`, or `window`) |
+| `sites` | a path (`.csv`, `.tsv`, `.parquet`), a `pandas.DataFrame`, a `pyarrow.Table` or `RecordBatch`; the columns are those of [Formats](formats.md) (`uniprot, residue, position[, ptm]`, or `site_id`, or `window`); a site on a numbered isoform, `ACC-1` included, is an unused row with reason `isoform_not_canonical` (v0.2.0; v0.1.0 accepted `-1`) |
 | `sequences` | a UniProt FASTA path, a mapping table, a dict or `pandas.Series` of accession to sequence, or a table with `uniprot` and `sequence`; not needed for window input |
 | `library` | the Kinase Library `databases/` folder; default: the copy `fetch` put in the cache |
 | `min_percentile`, `top_k` | keep links with percentile at least this; keep at most this many per site |

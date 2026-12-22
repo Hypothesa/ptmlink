@@ -27,7 +27,7 @@ padding), and verified against the package's output, not translated from its cod
 1. **The window.** A site given by protein, residue and position is cut from the canonical sequence: 7 residues on
    each side of the acceptor, 15 in all, with `_` where the sequence ends. A site is refused, with a reason and a count
    in the manifest, when the residue is not at that position, the position is beyond the sequence, the protein is
-   unknown, the site is on an isoform other than the canonical one (its position is not on the canonical sequence),
+   unknown, the site is on a numbered isoform, `ACC-1` included (`-1` is not assumed canonical, because UniProt's canonical isoform can carry another number; its position is not confirmed on the canonical sequence),
    the modification is not phosphorylation or the residue is not Ser, Thr or Tyr. A window given directly must be 15
    residues (see "Rules settled by the gate"). ptmlink never moves or guesses a site.
 2. **The matrices.** A Ser/Thr acceptor (`S`, `T`) is scored against the Ser/Thr matrices, a Tyr acceptor (`Y`)
@@ -307,7 +307,7 @@ proteome), not the proteins whose sites were detected: do not pass the proteins 
 the user can filter on it. The edges are not changed by the gate in this version.
 
 **Strict input.** One column, `uniprot` (the header is exactly that), of canonical accessions (`-1` is accepted and
-stripped, any other isoform is refused); `.csv`, `.tsv`, `.txt` or `.parquet` (one string column `uniprot`). Any other
+stripped, any other isoform is refused; this is the protein rule, unlike sites, where `-1` is refused too); `.csv`, `.tsv`, `.txt` or `.parquet` (one string column `uniprot`). Any other
 column, a header with another name, an accession that is not canonical (the error lists the lines), or a list with no
 accession is an error, never ignored: a typo would otherwise turn a detected kinase into "not detected". Duplicates are
 merged and counted. The manifest's `gate` block records the file and its sha256, the rows read, the distinct

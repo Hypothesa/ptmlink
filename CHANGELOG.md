@@ -276,6 +276,15 @@ release. The data are not shipped: the user installs `kinase-library==1.8.0` or 
 
 ### Changed
 
+- **Breaking: sites on numbered isoform `-1` are refused** (owner decision 2026-12-22; v0.2.0 behaviour, released
+  0.1.0 on `main` is unchanged). A site id `ACC-1-RES-POS-PTM`, a `uniprot` cell `ACC-1` in the sites-table shapes
+  (`uniprot, residue, position[, ptm]`) and the ptmweave entities shape, and the `site_id` column are unused rows with
+  reason `isoform_not_canonical`, counted in `sites.csv` and the manifest, like other isoforms. `-1` is not assumed
+  canonical because UniProt's canonical isoform can carry another number, so its position is not confirmed on the
+  canonical sequence (in PXD054441, 98 of 184 `-1` sites point at a wrong or unconfirmed position). **Breaking for
+  callers who relied on `-1` being accepted and stripped.** Sites only: protein accessions (expression list, network
+  nodes, enzyme accessions, FASTA records) keep the existing rule (`ACC-1` is `ACC`). New `Accession::parse_site` and
+  `IdError::IsoformOneNotAssumed` (same reason code). Docs: `limitations.md`, `formats.md`, `method.md`, `INTEGRATION.md`.
 - **Parity target: the batch route.** ptmlink reproduces `PhosphoProteomics.score` and `.percentile` of
   `kinase-library==1.8.0` (the route ptmweave calls), not the single-site `Substrate` route. Owner decision of
   2026-12-21. The two routes disagree on 90 percent of score cells and 39 percent (Ser/Thr) and 28 percent (Tyr)

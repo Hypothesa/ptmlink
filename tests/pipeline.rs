@@ -208,3 +208,29 @@ fn overwrite_replaces_only_a_ptmlink_bundle() {
         "{\"name\": \"not ptmlink\"}"
     );
 }
+
+#[test]
+fn isoform_one_sites_are_counted_as_isoform_not_canonical_in_sites_csv_and_the_manifest() {
+    let d = tempfile::tempdir().unwrap();
+    let out = d.path().join("out");
+    let sites = d.path().join("sites.csv");
+    std::fs::write(
+        &sites,
+        "uniprot,residue,position,ptm\nQ0SEQ1,T,3,phospho\nQ0SEQ1-1,T,3,phospho\nQ0SEQ1-1,S,13,phospho\nQ0SEQ1-2,S,13,phospho\n",
+    )
+    .unwrap();
+    let mut req = request(&d.path().join("cache"), &out);
+    req.sites = sites;
+    let done = run_score(&req, &Seen(Mutex::new(Vec::new()))).unwrap();
+    assert!(check_bundle(&out).ok);
+    assert_eq!(done.table.report.used, 1);
+    let csv = std::fs::read_to_string(out.join("sites.csv")).unwrap();
+    let refused = csv
+        .lines()
+        .filter(|l| l.contains("isoform_not_canonical"))
+        .count();
+    assert_eq!(refused, 3, "{csv}");
+    assert!(csv.contains("-1 is not assumed canonical"), "{csv}");
+    let manifest = std::fs::read_to_string(out.join("manifest.json")).unwrap();
+    assert!(manifest.contains("isoform_not_canonical"), "{manifest}");
+}
