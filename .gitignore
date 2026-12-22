@@ -24,7 +24,11 @@ parity-reference*/
 # ...except invented fixtures, aggregate benchmark results and assets
 !tests/fixtures/**
 !benchmarks/results/**
+!benchmarks/harness/tests/fixtures/**
 !docs/assets/brand/**
+
+# Local lists from the benchmark (the pairs only pynetworkin finds): never committed
+benchmarks/local/
 
 # Editors and OS
 .idea/

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://bibymaths.github.io/ptmlink/schema/manifest.schema.json",
   "title": "ptmlink manifest.json, format ptmlink-links/1",
-  "description": "The manifest of a ptmlink result directory. Counts obey sum identities that a schema cannot state and `ptmlink check` verifies: sites.read = sites.used + sites.unused = sum(sites.unused_by_reason); sites.used = scored_serthr + scored_tyr + encode_failed; links.evaluated = links.kept + links.dropped.total; links.kept = links.written; edges.links_with_ids = edges.written + edges.collapsed; edges.links_with_ids + sum(edges.not_written) = links.written. The licence block mirrors the shape of ptmweave's (`licences`, `non_commercial`, `no_redistribution`, `notes`; ptmweave `schema/network-v1.schema.json`, read 2026-12-21). Adding optional keys keeps the format at 1.",
+  "description": "The manifest of a ptmlink result directory. Counts obey sum identities that a schema cannot state and `ptmlink check` verifies: sites.read = sites.used + sites.unused = sum(sites.unused_by_reason); sites.used = scored_serthr + scored_tyr + encode_failed; links.evaluated = links.kept + links.dropped.total; links.kept = links.written; edges.links_with_ids = edges.written + edges.collapsed; edges.links_with_ids + sum(edges.not_written) = links.written. The licence block mirrors the shape of ptmweave's (`licences`, `non_commercial`, `no_redistribution`, `notes`; ptmweave `schema/network-v1.schema.json`, read 2026-12-21). Adding optional keys keeps the format at 1: `context` (v0.2) is the first, present only when the run had network context; `gate` (v0.2) is the second, present only when the run had an expressed list; `calibration` (v0.2) is the third, present only when the run applied a calibration.json (links.parquet then has the `probability` column and edges.parquet carries the probability as `score` with `score_kind` probability). The `gate` block obeys: expressed.rows_read = accessions + duplicates + invalid (invalid is 0: a list with an invalid accession is refused); links.true + false + null = counts.links.written; links.null = sum(null_by_reason); kinases.in_kinome = detected + not_detected; the counts equal those of the gate column of links.parquet.",
   "type": "object",
   "additionalProperties": false,
   "required": ["format", "generator", "edges", "created", "timings_recorded", "timings", "inputs", "options", "counts",
@@ -159,6 +159,105 @@
         }
       }
     },
+    "context": {
+      "type": "object", "additionalProperties": false, "required": ["rwr", "degree_correction", "networks", "parent"],
+      "description": "optional (v0.2): present exactly when links.parquet has the four context_* columns. A network that was not given at run time is null here and its columns are null on every link.",
+      "properties": {
+        "rwr": {
+          "type": "object", "additionalProperties": false, "required": ["restart", "tol", "max_iter"],
+          "properties": {
+            "restart": { "type": "number", "exclusiveMinimum": 0, "maximum": 1, "description": "restart probability r of the random walk with restart (no default: given by the caller)" },
+            "tol": { "type": "number", "exclusiveMinimum": 0, "description": "L1 tolerance of the power iteration" },
+            "max_iter": { "type": "integer", "minimum": 1 }
+          }
+        },
+        "degree_correction": { "type": "string" },
+        "networks": {
+          "type": "object", "additionalProperties": false, "required": ["omnipath", "string"],
+          "properties": { "omnipath": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/network" }] }, "string": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/network" }] } }
+        },
+        "parent": {
+          "description": "set by `ptmlink context`: the bundle this one was derived from",
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object", "additionalProperties": false, "required": ["manifest_sha256", "created", "generator", "outputs"],
+              "properties": {
+                "manifest_sha256": { "$ref": "#/$defs/sha256" },
+                "created": { "type": ["string", "null"] },
+                "generator": { "type": ["object", "null"], "description": "the parent manifest's `generator` block" },
+                "outputs": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["file", "rows", "bytes", "sha256"], "properties": { "file": { "type": "string" }, "rows": { "type": "integer", "minimum": 0 }, "bytes": { "type": "integer", "minimum": 0 }, "sha256": { "$ref": "#/$defs/sha256" } } } }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "gate": {
+      "type": "object", "additionalProperties": false, "required": ["rule", "note", "expressed", "links", "kinases"],
+      "description": "optional (v0.2): present exactly when links.parquet has the `gate` column. The gate is a flag, not a filter: no link is removed. Detected phosphosites are not evidence of expression of the kinase.",
+      "properties": {
+        "rule": { "type": "string", "description": "how gate is decided (fixed text of ptmlink; `ptmlink check` compares it)" },
+        "note": { "type": "string", "description": "the caveat: the list must be proteins detected in the study, not the proteins whose sites were detected" },
+        "expressed": {
+          "type": "object", "additionalProperties": false, "required": ["file", "sha256", "rows_read", "accessions", "duplicates", "invalid"],
+          "properties": {
+            "file": { "type": "string", "description": "the input as given (a label for an in-memory list)" },
+            "sha256": { "$ref": "#/$defs/sha256" },
+            "rows_read": { "type": "integer", "minimum": 0, "description": "data rows read" },
+            "accessions": { "type": "integer", "minimum": 0, "description": "distinct accessions (at least 1: `ptmlink check` verifies it, as a list with no accession is refused)" },
+            "duplicates": { "type": "integer", "minimum": 0, "description": "rows that repeat an accession (merged)" },
+            "invalid": { "type": "integer", "minimum": 0, "description": "rows that are not canonical accessions: always 0 (`ptmlink check` verifies it), since such a list is refused" }
+          }
+        },
+        "links": {
+          "type": "object", "additionalProperties": false, "required": ["true", "false", "null", "null_by_reason"],
+          "properties": {
+            "true": { "type": "integer", "minimum": 0 }, "false": { "type": "integer", "minimum": 0 }, "null": { "type": "integer", "minimum": 0 },
+            "null_by_reason": { "$ref": "#/$defs/reasons", "description": "no_enzyme_id, enzyme_id_not_accession" }
+          }
+        },
+        "kinases": {
+          "type": "object", "additionalProperties": false, "required": ["in_kinome", "detected", "not_detected", "without_accession", "invalid_accession"],
+          "description": "the kinome the run scored (canonical matrices unless include_noncanonical): distinct accessions, and how many are in the list",
+          "properties": {
+            "in_kinome": { "type": "integer", "minimum": 0 }, "detected": { "type": "integer", "minimum": 0 }, "not_detected": { "type": "integer", "minimum": 0 },
+            "without_accession": { "type": "integer", "minimum": 0, "description": "kinases (matrices) with no UniProt id" }, "invalid_accession": { "type": "integer", "minimum": 0, "description": "distinct ids that are not canonical accessions" }
+          }
+        }
+      }
+    },
+    "calibration": {
+      "type": "object", "additionalProperties": false,
+      "required": ["file", "sha256", "format", "created", "fitted_with", "matrix", "networks", "rwr", "features", "isotonic", "score_kind", "counts", "licence"],
+      "description": "optional (v0.2): present exactly when links.parquet has the `probability` column. The calibration.json that was applied (derived from the Kinase Library, CC BY-NC-SA 3.0; never part of the crate or the wheels). The run was checked against it: matrix version and sdist sha256, network files, walk parameters and the feature set must be equal, else the run was refused. counts.links = counts.links.written; counts.with_probability + counts.null = counts.links; counts.null = sum(counts.null_by_reason) = the null probabilities of links.parquet. A link with no percentile or no log2 score has a null probability; a link with a missing context or gate uses the recorded imputation, counted in counts.imputed.",
+      "properties": {
+        "file": { "type": "string", "description": "the calibration file as given" },
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "format": { "const": "ptmlink-calibration/1" },
+        "created": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$", "description": "when the calibration was fitted" },
+        "fitted_with": { "type": "object", "description": "the `generator` block of the calibration (ptmlink version and commit that fitted it)" },
+        "matrix": { "type": "object", "description": "the Kinase Library version and sdist sha256 the calibration was fitted on (the run matched them)" },
+        "networks": { "type": "object", "description": "the networks, their file sha256s, versions and STRING threshold the calibration was fitted on" },
+        "rwr": { "type": ["object", "null"], "description": "the walk parameters the calibration was fitted on" },
+        "features": { "type": "array", "items": { "type": "string" }, "description": "the features of the model, in order" },
+        "isotonic": { "type": "boolean", "description": "the calibration has an isotonic step" },
+        "score_kind": { "const": "probability" },
+        "counts": {
+          "type": "object", "additionalProperties": false,
+          "required": ["links", "with_probability", "null", "null_by_reason", "links_with_imputation", "imputed"],
+          "properties": {
+            "links": { "type": "integer", "minimum": 0 },
+            "with_probability": { "type": "integer", "minimum": 0 },
+            "null": { "type": "integer", "minimum": 0 },
+            "null_by_reason": { "$ref": "#/$defs/reasons", "description": "no_percentile, no_log2_score" },
+            "links_with_imputation": { "type": "integer", "minimum": 0, "description": "links with a probability that used an imputed feature (a null context or gate with its missing indicator)" },
+            "imputed": { "$ref": "#/$defs/reasons", "description": "per feature (context_<network>, gate): links with a probability that used the imputation" }
+          }
+        },
+        "licence": { "type": "object", "description": "the licence block of the calibration, copied: CC BY-NC-SA 3.0, the attribution (both Kinase Library papers), the STRING credit and changes, every curated resource with its licence, and the note that the calibration is not for redistribution inside the BSD crate" }
+      }
+    },
     "outputs": {
       "type": "array", "description": "every file written next to the manifest, with its size and sha256",
       "items": {
@@ -201,6 +300,90 @@
     }
   },
   "$defs": {
+    "network": {
+      "type": "object", "additionalProperties": false,
+      "required": ["kind", "format", "source_version", "files", "licence", "licence_url", "licences_block", "changes", "parameters", "weights", "threshold", "credit", "graph", "mapping", "rwr", "counts"],
+      "properties": {
+        "kind": { "enum": ["omnipath", "string"] },
+        "format": { "type": ["string", "null"], "description": "a ptmweave directory: the manifest's format string" },
+        "source_version": { "type": ["string", "null"], "description": "STRING: the version from the links file name; null when not known" },
+        "files": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["role", "file", "sha256"], "properties": { "role": { "type": "string" }, "file": { "type": "string" }, "sha256": { "$ref": "#/$defs/sha256" } } } },
+        "licence": { "type": ["string", "null"] },
+        "licence_url": { "type": ["string", "null"] },
+        "licences_block": { "description": "a ptmweave directory: the `licences` block of its manifest, copied as it is; null otherwise" },
+        "changes": { "type": "array", "items": { "type": "string" }, "description": "what ptmlink did to the data (STRING asks for changes to be indicated): threshold, weights, mapping to UniProt, use as random-walk features" },
+        "parameters": { "type": "object", "additionalProperties": { "type": "string" } },
+        "weights": { "type": "string" },
+        "threshold": { "type": ["integer", "null"], "minimum": 0, "maximum": 1000, "description": "STRING: combined_score >= threshold (no default)" },
+        "credit": { "type": ["string", "null"], "description": "STRING: the credit and changes statement (CC BY 4.0)" },
+        "graph": {
+          "type": "object", "additionalProperties": false,
+          "required": ["rows_read", "edges", "nodes", "isolated_nodes", "duplicates_merged", "skipped", "adjusted", "node_rows_read", "node_skipped"],
+          "properties": {
+            "rows_read": { "type": "integer", "minimum": 0 }, "edges": { "type": "integer", "minimum": 0 }, "nodes": { "type": "integer", "minimum": 0 },
+            "isolated_nodes": { "type": "integer", "minimum": 0 }, "duplicates_merged": { "type": "integer", "minimum": 0 },
+            "skipped": { "$ref": "#/$defs/reasons" }, "adjusted": { "$ref": "#/$defs/reasons" },
+            "node_rows_read": { "type": "integer", "minimum": 0 }, "node_skipped": { "$ref": "#/$defs/reasons" }
+          }
+        },
+        "mapping": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object", "additionalProperties": false,
+              "required": ["alias_rows_read", "alias_rows_bad", "alias_rows_uniprot_ac", "alias_rows_not_accession", "string_ids_with_uniprot_ac", "ids_mapped", "ids_ambiguous", "ids_not_in_known_set", "ids_sharing_accession", "ids_single_accession", "ids_resolved_by_known", "known_set"],
+              "properties": {
+                "alias_rows_read": { "type": "integer", "minimum": 0 }, "alias_rows_bad": { "type": "integer", "minimum": 0 },
+                "alias_rows_uniprot_ac": { "type": "integer", "minimum": 0 }, "alias_rows_not_accession": { "type": "integer", "minimum": 0 },
+                "string_ids_with_uniprot_ac": { "type": "integer", "minimum": 0 }, "ids_mapped": { "type": "integer", "minimum": 0 },
+                "ids_ambiguous": { "type": "integer", "minimum": 0 }, "ids_not_in_known_set": { "type": "integer", "minimum": 0 },
+                "ids_sharing_accession": { "type": "integer", "minimum": 0 },
+                "ids_single_accession": { "type": "integer", "minimum": 0, "description": "of ids_mapped: STRING ids with one accession, mapped whatever the known set holds" },
+                "ids_resolved_by_known": { "type": "integer", "minimum": 0, "description": "of ids_mapped: ids with several accessions of which exactly one is in the known set" },
+                "known_set": {
+                  "oneOf": [
+                    { "type": "null" },
+                    {
+                      "type": "object", "additionalProperties": false, "required": ["source", "size", "file", "sha256"],
+                      "description": "the accessions that choose between the accessions of an id that has several: where they come from and how many",
+                      "properties": {
+                        "source": { "type": "string" }, "size": { "type": "integer", "minimum": 0 },
+                        "file": { "type": ["string", "null"] }, "sha256": { "oneOf": [{ "$ref": "#/$defs/sha256" }, { "type": "null" }] }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "rwr": {
+          "type": "object", "additionalProperties": false, "required": ["kinases_walked", "not_converged"],
+          "properties": { "kinases_walked": { "type": "integer", "minimum": 0 }, "not_converged": { "type": "integer", "minimum": 0, "description": "walks that stopped at max_iter before reaching tol (never hidden)" } }
+        },
+        "counts": {
+          "type": "object", "additionalProperties": false,
+          "required": ["kinases", "substrates", "links", "links_null_context", "links_null_context_dc", "null_by_reason", "dc_null_substrate_isolated", "links_non_converged_source"],
+          "description": "identities checked by `ptmlink check`: links = counts.links.written; links_null_context = sum(null_by_reason); links_null_context_dc = links_null_context + dc_null_substrate_isolated; kinases.distinct = present + missing + invalid_accession; substrates.distinct = present + missing; rwr.kinases_walked = kinases.present",
+          "properties": {
+            "kinases": {
+              "type": "object", "additionalProperties": false, "required": ["distinct", "present", "missing", "invalid_accession", "without_accession"],
+              "properties": { "distinct": { "type": "integer", "minimum": 0 }, "present": { "type": "integer", "minimum": 0 }, "missing": { "type": "integer", "minimum": 0 }, "invalid_accession": { "type": "integer", "minimum": 0 }, "without_accession": { "type": "integer", "minimum": 0 } }
+            },
+            "substrates": {
+              "type": "object", "additionalProperties": false, "required": ["distinct", "present", "missing"],
+              "properties": { "distinct": { "type": "integer", "minimum": 0 }, "present": { "type": "integer", "minimum": 0 }, "missing": { "type": "integer", "minimum": 0 } }
+            },
+            "links": { "type": "integer", "minimum": 0 },
+            "links_null_context": { "type": "integer", "minimum": 0 },
+            "links_null_context_dc": { "type": "integer", "minimum": 0 },
+            "null_by_reason": { "$ref": "#/$defs/reasons", "description": "no_enzyme_id, enzyme_id_not_accession, kinase_not_in_network, no_substrate_accession, substrate_not_in_network" },
+            "dc_null_substrate_isolated": { "type": "integer", "minimum": 0 },
+            "links_non_converged_source": { "type": "integer", "minimum": 0 }
+          }
+        }
+      }
+    },
     "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
     "reasons": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 1 }, "description": "count per stable reason code; only reasons that occurred" }
   }

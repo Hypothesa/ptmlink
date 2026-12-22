@@ -1,7 +1,11 @@
 """ptmlink: link each PTM site to the enzymes likely to modify it.
 
 Version 0.1 scores sites against the Kinase Library motif matrices and writes a result bundle (links, edges, sites,
-manifest). The scoring runs in Rust with the GIL released; this module converts inputs, forwards progress and reads
+manifest). Version 0.2 adds network context: with a network (OmniPath through a ptmweave network folder, and/or STRING
+v12) every link also gets the context columns of a random walk with restart from the kinase to the site's protein
+(:func:`score` with ``omnipath=...``, or :func:`context` on an existing bundle), and an expression gate: with
+``expressed=...`` (the proteins detected in the study; detected phosphosites are not evidence of expression of the
+kinase) every link also gets a ``gate`` flag. The scoring runs in Rust with the GIL released; this module converts inputs, forwards progress and reads
 the results back as pyarrow tables.
 
 How the tables reach Python. The Rust side always writes a normal bundle (``links.parquet`` and the other files, into
@@ -21,7 +25,7 @@ import json as _json
 import os as _os
 import tempfile as _tempfile
 import warnings as _warnings
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path as _Path
 from typing import TYPE_CHECKING, Any
@@ -50,8 +54,11 @@ __all__ = [
     "PtmlinkError",
     "PtmlinkWarning",
     "__version__",
+    "calibrate",
     "check",
+    "context",
     "fetch",
+    "fetch_calibration",
     "read",
     "score",
 ]
@@ -158,6 +165,14 @@ def score(
     verify: bool = False,
     cache: str | _os.PathLike[str] | None = None,
     library_version: str = DEFAULT_LIBRARY_VERSION,
+    omnipath: str | _os.PathLike[str] | None = None,
+    string_links: str | _os.PathLike[str] | None = None,
+    string_aliases: str | _os.PathLike[str] | None = None,
+    string_threshold: int | None = None,
+    rwr: tuple[float, float, int] | Mapping[str, float] | None = None,
+    string_known: str | _os.PathLike[str] | None = None,
+    expressed: Any = None,
+    calibration: str | _os.PathLike[str] | None = None,
 ) -> "pa.Table":
     """Score PTM sites against the Kinase Library and return the links.
 
@@ -201,15 +216,57 @@ def score(
         folder).
     library_version : str, default "1.8.0"
         Version of the fetched copy to look for when ``library`` is not given.
+    omnipath : str or os.PathLike, optional
+        A ptmweave network folder (the OmniPath network): ``manifest.json`` with ``nodes`` and ``edges`` as parquet or
+        csv. With any network, the links get the four context columns (see below) and ``rwr`` is required.
+    string_links, string_aliases : str or os.PathLike, optional
+        The STRING v12 human links and aliases files as downloaded (``.txt`` or ``.txt.gz``); both are needed, and
+        ``string_threshold``. ptmlink never downloads a network.
+    string_threshold : int, optional
+        Keep STRING links with ``combined_score >= string_threshold`` (0 to 1000). No default: it is chosen on
+        training folds in the calibration phase.
+    rwr : tuple (restart, tol, max_iter) or dict with those keys, optional
+        The random walk with restart: restart probability in (0, 1], L1 tolerance, and the most iterations. No
+        defaults, for the same reason as the threshold. Required with a network.
+    string_known : str or os.PathLike, optional
+        A strict one-column (``uniprot``) list of UniProt accessions, for example the reviewed human proteome, that
+        chooses between the accessions of a STRING id that has several. An id with one accession never needs it. With
+        it the known set is this list plus the kinome; without it, the kinome plus the accessions of ``sequences``.
+        Needs STRING. The manifest records the mapping coverage and the known set.
+    expressed : str, os.PathLike, iterable of str, pandas.Series or pyarrow.Array, optional
+        The expression gate: the proteins **detected in the study** (for example a total proteome), as UniProt
+        accessions: a file with one column ``uniprot`` (``.csv``, ``.tsv``, ``.txt`` or ``.parquet``), or the
+        accessions in memory. Adds the nullable boolean column ``gate`` (below). **Detected phosphosites are not
+        evidence of expression of the kinase**: do not pass the proteins of the sites table. The input is strict:
+        every accession must be canonical (``-1`` accepted and stripped: the protein rule; a *site* on ``-1`` is refused), a file with any other column is an error, a list
+        with an invalid accession is refused with its lines, duplicates are merged and counted, and an empty list is
+        refused. The gate is a flag, not a filter: no link is dropped.
+    calibration : str or os.PathLike, optional
+        A ``calibration.json`` written by :func:`calibrate` (or the released one): the links get a last nullable
+        float64 column ``probability``, and in ``edges.parquet`` the edge ``score`` becomes the probability with
+        ``score_kind`` ``probability`` (the edge of a pair is the link with the highest probability). The run is
+        **refused** (``InputError`` listing every difference) when the calibration's Kinase Library version or sdist
+        sha256, network files and versions, walk parameters, scoring mode or feature set (which of omnipath, string and
+        the gate this run has; it must be equal) do not match. A link with no percentile or no log2 score has a null
+        probability; a link with a missing context or gate uses the recorded imputation and missing indicator, and
+        both are counted in the manifest's ``calibration`` block. The calibration is derived from the Kinase Library
+        (CC BY-NC-SA 3.0) and from its curated pairs' licences; it is not part of this package.
 
     Returns
     -------
     pyarrow.Table
         One row per kept (site, enzyme) pair with the columns of ``schema/links.schema.json``: ``site_id``,
         ``enzyme_id``, ``enzyme_gene``, ``matrix``, ``kin_type``, ``log2_score``, ``percentile``,
-        ``rank_percentile``, ``rank_score``, ``input_row``. A value that does not exist is null, never zero. The
-        run's ``manifest.json`` text is in ``table.schema.metadata[b"ptmlink.manifest"]``. Use ``.to_pandas()`` for a
-        DataFrame.
+        ``rank_percentile``, ``rank_score``, ``input_row``. A value that does not exist is null, never zero. With a
+        network, four more nullable float64 columns follow: ``context_omnipath``, ``context_omnipath_dc``,
+        ``context_string``, ``context_string_dc`` (the random-walk probability from the kinase to the site's protein,
+        and the same divided by the protein's stationary probability; null where the kinase or the protein is not in
+        the network or the site has no UniProt accession, and null in both columns of a network that was not given;
+        the manifest counts each reason per network). With ``expressed``, a last nullable boolean column ``gate``
+        follows: true when the link's ``enzyme_id`` is in the list, false when it is not, null when the link has no
+        kinase accession (the manifest's ``gate`` block counts all three). With ``calibration``, a last nullable float64
+        column ``probability`` follows (null for a link with no percentile or no log2 score). The run's ``manifest.json`` text is in
+        ``table.schema.metadata[b"ptmlink.manifest"]``. Use ``.to_pandas()`` for a DataFrame.
 
     Raises
     ------
@@ -241,6 +298,7 @@ def score(
         tmp = _Path(tmp_name)
         sites_path, sites_label = _prepare_sites(sites, tmp)
         seq_path, seq_label = _prepare_sequences(sequences, tmp)
+        expressed_path, expressed_label = _prepare_expressed(expressed, tmp)
         bundle = _Path(out) if out is not None else tmp / "bundle"
         info = _ptmlink.run_score(
             str(sites_path),
@@ -260,6 +318,10 @@ def score(
             verify,
             threads,
             progress,
+            *_network_args(omnipath, string_links, string_aliases, string_threshold, rwr, string_known),
+            None if expressed_path is None else str(expressed_path),
+            expressed_label,
+            None if calibration is None else _os.fspath(calibration),
         )
         try:
             table = pq.read_table(bundle / "links.parquet", memory_map=False)
@@ -273,6 +335,76 @@ def score(
     return table
 
 
+def _prepare_expressed(expressed: Any, tmp: _Path) -> tuple[_Path | None, str | None]:
+    """The path of the expressed list and the label for the manifest (None: the path itself).
+
+    A path is used as it is (the Rust reader is strict about its layout). Accessions in memory (an iterable of strings,
+    a pandas Series, a pyarrow Array) are written as the one-column file the reader wants; anything that is not a plain
+    sequence of strings is refused here, so that a table of several columns is never silently cut to one.
+    """
+    if expressed is None:
+        return None, None
+    if isinstance(expressed, (str, _os.PathLike)):
+        return _Path(expressed), None
+    if hasattr(expressed, "columns") or hasattr(expressed, "column_names"):
+        raise InputError(
+            "expressed: a table has several columns; pass the one column of accessions (for example df['uniprot']), "
+            "or a file with a single column `uniprot`"
+        )
+    if isinstance(expressed, Mapping):
+        raise InputError("expressed: expected a path or an iterable of UniProt accessions, got a mapping")
+    try:
+        items = list(expressed.to_pylist() if hasattr(expressed, "to_pylist") else expressed)
+    except TypeError as e:
+        raise InputError(
+            f"expressed: expected a path or an iterable of UniProt accessions, got {type(expressed).__name__}"
+        ) from e
+    path = tmp / "expressed.txt"
+    with open(path, "w", encoding="utf-8", newline="") as fh:
+        fh.write("uniprot\n")
+        for i, acc in enumerate(items, start=1):
+            if not isinstance(acc, str):
+                raise InputError(f"expressed: item {i} is {acc!r}, not a UniProt accession string")
+            if "," in acc or "\t" in acc or "\n" in acc or "\r" in acc:
+                raise InputError(f"expressed: item {i} ({acc!r}) is not a UniProt accession")
+            fh.write(acc + "\n")
+    return path, f"in-memory accessions ({type(expressed).__name__})"
+
+
+def _rwr_tuple(rwr: Any) -> tuple[float, float, int] | None:
+    """``(restart, tol, max_iter)`` from a tuple or a dict with those keys."""
+    if rwr is None:
+        return None
+    if hasattr(rwr, "keys"):
+        missing = [k for k in ("restart", "tol", "max_iter") if k not in rwr]
+        extra = [k for k in rwr if k not in ("restart", "tol", "max_iter")]
+        if missing or extra:
+            raise InputError(
+                f"rwr: a dict needs the keys restart, tol and max_iter (missing {missing}, unexpected {extra})"
+            )
+        rwr = (rwr["restart"], rwr["tol"], rwr["max_iter"])
+    try:
+        restart, tol, max_iter = rwr
+        return float(restart), float(tol), int(max_iter)
+    except (TypeError, ValueError) as e:
+        raise InputError("rwr: expected (restart, tol, max_iter) or a dict with those keys") from e
+
+
+def _network_args(
+    omnipath: Any, string_links: Any, string_aliases: Any, string_threshold: Any, rwr: Any, string_known: Any = None
+) -> tuple:
+    """The network arguments of the compiled functions, as paths and numbers."""
+
+    def path(p: Any) -> str | None:
+        return None if p is None else _os.fspath(p)
+
+    if string_threshold is not None and (isinstance(string_threshold, bool) or not isinstance(string_threshold, int)):
+        raise InputError(f"string_threshold: expected an integer from 0 to 1000, got {string_threshold!r}")
+    if string_threshold is not None and not 0 <= string_threshold <= 1000:
+        raise InputError(f"string_threshold: {string_threshold} is outside 0..=1000")
+    return (path(omnipath), path(string_links), path(string_aliases), string_threshold, _rwr_tuple(rwr), path(string_known))
+
+
 def _warn_about(info: dict[str, Any]) -> None:
     if info["sites_unused"]:
         reasons = ", ".join(f"{n} {r}" for r, n in sorted(info["unused"].items()))
@@ -284,6 +416,189 @@ def _warn_about(info: dict[str, Any]) -> None:
         )
     for w in info["warnings"]:
         _warnings.warn(w, PtmlinkWarning, stacklevel=3)
+
+
+def context(
+    bundle: str | _os.PathLike[str],
+    *,
+    omnipath: str | _os.PathLike[str] | None = None,
+    string_links: str | _os.PathLike[str] | None = None,
+    string_aliases: str | _os.PathLike[str] | None = None,
+    string_threshold: int | None = None,
+    rwr: tuple[float, float, int] | Mapping[str, float] | None = None,
+    string_known: str | _os.PathLike[str] | None = None,
+    out: str | _os.PathLike[str] | None = None,
+    overwrite: bool = False,
+    progress: Callable[[dict[str, Any]], None] | None = None,
+    threads: int | None = None,
+) -> "pa.Table":
+    """Add network context columns to the links of an existing bundle (the Python form of ``ptmlink context``).
+
+    The bundle given is never changed. The new bundle (``links.parquet`` with the four context columns, copies of
+    ``edges.parquet`` and ``sites.csv``, and a ``manifest.json`` whose ``context.parent`` records the sha256 of the
+    parent's manifest and outputs) is written to ``out``, or to a temporary folder that is removed when ``out`` is
+    not given. The values equal those of ``score(..., omnipath=..., rwr=...)`` on the same inputs.
+
+    Parameters
+    ----------
+    bundle : str or os.PathLike
+        A bundle written by :func:`score` (or ``ptmlink score``) without network context. It must pass :func:`check`.
+    omnipath, string_links, string_aliases, string_threshold, rwr, string_known
+        As in :func:`score`; at least one network, and ``rwr`` (no default) are required.
+    out : str or os.PathLike, optional
+        The folder of the new bundle.
+    overwrite : bool, default False
+        Replace the files of an earlier bundle in a non-empty ``out``.
+    progress : callable, optional
+        As in :func:`score` (stages ``context`` for the walks and ``write``).
+    threads : int, optional
+        Worker threads for this call.
+
+    Returns
+    -------
+    pyarrow.Table
+        The links with the context columns; the new manifest text is in ``table.schema.metadata[b"ptmlink.manifest"]``.
+
+    Raises
+    ------
+    InputError
+        No network, missing parameters, a bundle that does not pass the check or already has context, or unusable
+        network files.
+    BundleError
+        The output folder cannot be used or written.
+    """
+    pa = _pa()
+    import pyarrow.parquet as pq
+
+    with _tempfile.TemporaryDirectory(prefix="ptmlink-") as tmp_name:
+        target = _Path(out) if out is not None else _Path(tmp_name) / "bundle"
+        info = _ptmlink.run_context(
+            _os.fspath(bundle),
+            str(target),
+            overwrite,
+            *_network_args(omnipath, string_links, string_aliases, string_threshold, rwr, string_known),
+            threads,
+            progress,
+        )
+        try:
+            table = pq.read_table(target / "links.parquet", memory_map=False)
+            manifest_text = (target / "manifest.json").read_text(encoding="utf-8")
+        except (OSError, pa.ArrowException) as e:
+            raise BundleError(f"{target}: the bundle just written cannot be read back: {e}") from e
+    metadata = dict(table.schema.metadata or {})
+    metadata[MANIFEST_METADATA_KEY] = manifest_text.encode("utf-8")
+    for w in info.get("warnings", []):
+        _warnings.warn(w, PtmlinkWarning, stacklevel=2)
+    return table.replace_schema_metadata(metadata)
+
+
+def calibrate(
+    links: str | _os.PathLike[str] | Iterable[str | _os.PathLike[str]],
+    curated: str | _os.PathLike[str],
+    out: str | _os.PathLike[str],
+    *,
+    lambdas: tuple[float, float, int],
+    percentile_clip: float,
+    folds: int = 5,
+    inner_folds: int = 3,
+    seed: int = 1,
+    class_weighting: str = "none",
+    isotonic: str = "auto",
+    overwrite: bool = False,
+    allow_truncated: bool = False,
+    progress: Callable[[dict[str, Any]], None] | None = None,
+    threads: int | None = None,
+) -> dict[str, Any]:
+    """Fit a calibration: a probability per link from curated kinase-site pairs (the Python form of ``ptmlink calibrate``).
+
+    Writes ``calibration.json`` and ``report.md`` (aggregate metrics only, no per-link Kinase Library value) to ``out``
+    and returns a summary. The calibration is derived from the Kinase Library (CC BY-NC-SA 3.0) and from the curated
+    pairs' own licences: **never put it into a package, a wheel or a git repository of BSD code**; it is distributed
+    separately, and ``score(..., calibration=...)`` applies it.
+
+    Parameters
+    ----------
+    links : str, os.PathLike or iterable of them
+        Links bundle folders that carry the context (and gate) columns: :func:`score` with a network (and ``out=``), or
+        :func:`context`. All of them must pass :func:`check` and must have been made the same way (library, scoring
+        mode, networks and their files, walk parameters, gate); the differences are listed, else the call raises.
+    curated : str or os.PathLike
+        The curated pairs: a ``.csv``, ``.tsv`` or ``.parquet`` table with exactly the columns ``source_id`` (kinase
+        accession), ``target_id`` (site id), ``evidence_class`` (``curated``; other rows are counted and skipped),
+        ``source_db``, ``reference`` and optionally ``licence``. Any other column is an error. Positives are the links
+        whose (enzyme, site) is a curated pair; negatives are the other links of the same site and kinase type (a
+        **closed-world assumption**: some are true substrates nobody has curated, so probabilities are lower bounds).
+        Sites with no positive are not used and are counted.
+    out : str or os.PathLike
+        Output folder (``calibration.json``, ``report.md``).
+    lambdas : tuple (min, max, n)
+        The log-spaced grid of the L2 penalty. **Required, no default**: it is a modelling decision recorded in the file.
+    percentile_clip : float
+        Clip ``c`` in (0, 0.5) of the percentile before its logit. **Required, no default.**
+    folds : int, default 5
+        Outer folds of both splits: whole kinases held out (the primary split) and whole substrate proteins.
+    inner_folds : int, default 3
+        Inner folds that choose lambda, the raw or degree-corrected context of each network and the isotonic step, on
+        the training groups only (never on a held-out fold).
+    seed : int, default 1
+        Seed of every shuffle: the same inputs and seed give the same ``calibration.json`` except ``created``.
+    class_weighting : {"none", "balanced"}, default "none"
+        Row weights in the fits.
+    isotonic : {"auto", "off"}, default "auto"
+        The isotonic step: chosen by the inner folds, or never.
+    overwrite : bool, default False
+        Replace ``calibration.json`` and ``report.md`` in a non-empty ``out``.
+    allow_truncated : bool, default False
+        Accept links bundles that were scored with ``min_percentile`` or ``top_k`` (refused by default: their negatives
+        are truncated, so the base rate, the intercept and the metrics are biased). ``calibration.json`` records it.
+    progress : callable, optional
+        As in :func:`score` (stages ``read`` for the bundles and ``calibrate`` for the folds).
+    threads : int, optional
+        Worker threads for this call.
+
+    Returns
+    -------
+    dict
+        ``out``, ``calibration`` and ``report`` (paths), ``rows``, ``positives``, ``negatives``, ``sites_used``,
+        ``sites_without_positive``, ``kinases``, ``proteins``, ``context_variants`` (network to ``"raw"`` or ``"dc"``,
+        chosen on the training folds), ``lambda``, ``isotonic`` and, for ``kinase`` and ``protein`` splits, the pooled
+        out-of-fold ``folds``, ``n``, ``n_positive``, ``auroc``, ``auprc`` (a random scorer's is the share of
+        positives), ``brier`` and ``log_loss``; and ``warnings``.
+
+    Raises
+    ------
+    InputError
+        Unusable bundles (not intact, made differently, no curated pair among the links), a curated file with an unknown
+        or missing column, too few kinases for the folds, or bad options.
+    BundleError
+        The output folder cannot be used or written.
+    """
+    if isinstance(links, (str, _os.PathLike)):
+        links = [links]
+    paths = [_os.fspath(p) for p in links]
+    if isinstance(lambdas, (str, bytes)) or len(tuple(lambdas)) != 3:
+        raise InputError("lambdas: expected (min, max, n)")
+    lo, hi, n = lambdas
+    try:
+        grid = (float(lo), float(hi), int(n))
+    except (TypeError, ValueError) as e:
+        raise InputError("lambdas: expected (min, max, n) with numbers") from e
+    return _ptmlink.run_calibrate(
+        paths,
+        _os.fspath(curated),
+        _os.fspath(out),
+        folds,
+        inner_folds,
+        seed,
+        grid,
+        float(percentile_clip),
+        class_weighting,
+        isotonic,
+        overwrite,
+        allow_truncated,
+        threads,
+        progress,
+    )
 
 
 def fetch(
@@ -333,6 +648,63 @@ def fetch(
         force,
         progress,
     )
+
+
+def fetch_calibration(
+    version: str | None = None,
+    cache: str | _os.PathLike[str] | None = None,
+    sha256: str | None = None,
+    from_file: str | _os.PathLike[str] | None = None,
+    force: bool = False,
+    progress: Callable[[dict[str, Any]], None] | None = None,
+) -> dict[str, Any]:
+    """Fetch the published calibration of a ptmlink release (or install a local file) into the cache.
+
+    The file ``calibration-<version>.json`` is a GitHub release asset of ``bibymaths/ptmlink``; it is never part of the
+    crate, the wheels or the repository. It is derived from Kinase Library scores (**CC BY-NC-SA 3.0**: non-commercial
+    use only, attribution required, share-alike) and carries the terms of the curated resources it was fitted on; a
+    :class:`PtmlinkWarning` says so on every call. The bytes are checked against the sha256 pinned in ptmlink (or
+    ``sha256``) **before** anything is cached, then validated (format, model, ``generator.version``) and refused unless
+    the licence block names CC BY-NC-SA 3.0. Nothing is published yet: the pin table is empty, and the call then fails
+    asking you to fit your own with :func:`calibrate` or to pass ``sha256`` for a file you trust.
+
+    Parameters
+    ----------
+    version : str, optional
+        Release version (default: the version of this ptmlink; with ``from_file``, the file's ``generator.version``).
+    cache : str or os.PathLike, optional
+        Cache folder (default: ``PTMLINK_CACHE``, else the platform folder).
+    sha256 : str, optional
+        The digest the file must have (64 hex digits); takes the place of the pinned one.
+    from_file : str or os.PathLike, optional
+        Install this local ``calibration.json`` (no network, same checks) instead of downloading.
+    force : bool, default False
+        Download again, or replace a different calibration installed under the same version.
+    progress : callable, optional
+        Called as ``progress({"stage": "download" | "verify", "done": int, "total": int | None})``.
+
+    Returns
+    -------
+    dict
+        ``path`` (``<cache>/calibration/<version>/calibration.json``: pass it as ``score(calibration=...)``),
+        ``reused``, ``source``, ``version``, ``url``, ``file``, ``sha256``, ``sha256_from`` (``pinned``, ``given`` or
+        ``computed``), ``licence``, ``generator_version``, ``retrieved``, ``ptmlink_version``, ``cache``, ``notice``.
+
+    Raises
+    ------
+    FetchError
+        No pin and no ``sha256``; the download, its digest, the file or its licence failed. Nothing is cached.
+    """
+    info = _ptmlink.run_fetch_calibration(
+        version,
+        None if cache is None else _os.fspath(cache),
+        sha256,
+        None if from_file is None else _os.fspath(from_file),
+        force,
+        progress,
+    )
+    _warnings.warn(info["notice"], PtmlinkWarning, stacklevel=2)
+    return info
 
 
 @dataclass(frozen=True)
@@ -432,7 +804,7 @@ class CheckReport:
         return self.ok
 
 
-def check(dir: str | _os.PathLike[str]) -> CheckReport:  # noqa: A002 - the documented name
+def check(dir: str | _os.PathLike[str], calibration: str | _os.PathLike[str] | None = None) -> CheckReport:  # noqa: A002
     """Validate a result bundle (the Python form of ``ptmlink check``).
 
     Checks the manifest against its JSON schema, the size and sha256 of every output, the columns and types of the
@@ -442,13 +814,16 @@ def check(dir: str | _os.PathLike[str]) -> CheckReport:  # noqa: A002 - the docu
     ----------
     dir : str or os.PathLike
         The bundle folder.
+    calibration : str or os.PathLike, optional
+        The ``calibration.json`` the bundle was scored with. The block's sha256 and the facts it copied from the file
+        are then compared with the file; without it the sha256 cannot be checked.
 
     Returns
     -------
     CheckReport
         ``ok`` and the ``findings`` (errors and warnings, in the order found).
     """
-    ok, findings = _ptmlink.run_check(_os.fspath(dir))
+    ok, findings = _ptmlink.run_check(_os.fspath(dir), None if calibration is None else _os.fspath(calibration))
     return CheckReport(ok=ok, findings=tuple(Finding(*f) for f in findings))
 
 

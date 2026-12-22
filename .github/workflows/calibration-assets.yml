@@ -1,0 +1,76 @@
+# Post-publication check of a calibration release. It runs only when the owner dispatches it, after the three assets were
+# uploaded by hand (docs/calibration-release.md) and their sha256 was pinned in src/fetch.rs by a merged pull request.
+# READ-ONLY: it downloads the assets of the release `tag` and checks them; it never uploads, edits or deletes a release,
+# an asset, a tag or a file in the repository (permissions: contents: read; `gh release download` only).
+#
+# The fitted calibration is derived from Kinase Library scores (CC BY-NC-SA 3.0), so no workflow builds it and none
+# attaches it: this one only looks at what the owner published.
+#   1. downloads calibration-<version>.json, LICENSE-calibration.txt and ATTRIBUTION-calibration.md; a missing asset fails;
+#   2. tools/check_calibration_assets.py: sha256 equals the CALIBRATION_PINS entry of this ref's src/fetch.rs (an unpinned
+#      version fails), the licence block names CC BY-NC-SA 3.0, the licence and attribution files carry the licence URL
+#      and the Kinase Library DOIs;
+#   3. builds ptmlink (cargo build) and runs `ptmlink fetch calibration --from-file` on the asset: the loader, the
+#      schema's required keys and the licence check of the released binary code path.
+# Dispatch it on the branch that holds the pin (normally main, after the pin pull request merged).
+name: calibration-assets
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag whose calibration assets to verify, for example v0.2.0"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: calibration-assets-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: verify the calibration assets of ${{ inputs.tag }}
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The tag is v<version>
+        run: |
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::the tag must look like v0.2.0, got: $TAG"
+            exit 1
+          fi
+          echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
+      - name: Download the three assets (read only)
+        run: |
+          mkdir assets
+          missing=0
+          for name in "calibration-${VERSION}.json" LICENSE-calibration.txt ATTRIBUTION-calibration.md; do
+            if ! gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$name" --dir assets; then
+              echo "::error::the release $TAG has no asset $name (or the release does not exist)"
+              missing=1
+            fi
+            test -s "assets/$name" || { echo "::error::asset $name is missing or empty"; missing=1; }
+          done
+          ls -l assets
+          exit $missing
+      - name: sha256 against the pin table, licence block, licence and attribution files
+        run: python3 tools/check_calibration_assets.py assets "$VERSION"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build ptmlink
+        run: cargo build --locked --release --features cli
+      - name: ptmlink validates the asset (loader, schema keys, licence), offline
+        run: |
+          ./target/release/ptmlink fetch calibration \
+            --from-file "assets/calibration-${VERSION}.json" --version "$VERSION" \
+            --sha256 "$(sha256sum "assets/calibration-${VERSION}.json" | cut -d' ' -f1)" \
+            --cache "$RUNNER_TEMP/ptmlink-cache"
+          test -s "$RUNNER_TEMP/ptmlink-cache/calibration/${VERSION}/calibration.json"
+          cat "$RUNNER_TEMP/ptmlink-cache/calibration/${VERSION}/provenance.json"

@@ -1,0 +1,33 @@
+[package]
+name = "ptmlink-bench"
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.85"
+license = "BSD-3-Clause"
+authors = ["Abhinav Mishra"]
+description = "The v0.2 benchmark harness of ptmlink (spec 5.5): arms, held-out kinases, aggregate results only"
+repository = "https://github.com/bibymaths/ptmlink"
+# Never published, never packaged: it is development material of the repository (the root crate excludes
+# /benchmarks/, and tools/check_package.py checks that).
+publish = false
+
+[[bin]]
+name = "ptmlink-bench"
+path = "src/main.rs"
+
+[dependencies]
+# The library only: the default features (parquet bundles, gzip networks). No `cli`, no `fetch`: the harness never
+# touches the network (hard rule 6).
+ptmlink = { path = "../.." }
+arrow-array = "59.3.3"
+parquet = { version = "59.3.3", default-features = false, features = ["arrow", "snap"] }
+serde_json = "1.0.157"
+sha2 = "0.11.0"
+rayon = "1.12.0"
+thiserror = "2.0.21"
+clap = { version = "4.6.10", features = ["derive", "wrap_help"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"
+assert_cmd = "2.2.2"
+predicates = "3.1.4"

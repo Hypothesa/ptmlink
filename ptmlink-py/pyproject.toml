@@ -14,7 +14,7 @@ classifiers = [
 ]
 license = { text = "BSD-3-Clause" }
 authors = [{ name = "Abhinav Mishra" }]
-description = "Link PTM sites to enzymes: Kinase Library motif scores, percentiles and ranks from sequence only (v0.1)"
+description = "Link PTM sites to enzymes: Kinase Library motif scores, percentiles and ranks from sequence, with optional network context (OmniPath, STRING), an expression gate and a calibration you fit yourself"
 readme = "../README.md"
 dynamic = ["version"]
 

@@ -1,5 +1,5 @@
 import os
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
@@ -17,8 +17,11 @@ __all__ = [
     "PtmlinkError",
     "PtmlinkWarning",
     "__version__",
+    "calibrate",
     "check",
+    "context",
     "fetch",
+    "fetch_calibration",
     "read",
     "score",
 ]
@@ -43,6 +46,8 @@ _PathLike = str | os.PathLike[str]
 _Sites = _PathLike | pa.Table | pa.RecordBatch | _DataFrame
 _Sequences = _PathLike | Mapping[str, str] | pa.Table | _DataFrame | Any
 _Progress = Callable[[dict[str, Any]], None]
+_Rwr = tuple[float, float, int] | Mapping[str, float]
+_Expressed = _PathLike | Iterable[str] | pa.Array | pa.ChunkedArray
 
 def score(
     sites: _Sites,
@@ -61,11 +66,59 @@ def score(
     verify: bool = False,
     cache: _PathLike | None = None,
     library_version: str = ...,
+    omnipath: _PathLike | None = None,
+    string_links: _PathLike | None = None,
+    string_aliases: _PathLike | None = None,
+    string_threshold: int | None = None,
+    rwr: _Rwr | None = None,
+    string_known: _PathLike | None = None,
+    expressed: _Expressed | None = None,
+    calibration: _PathLike | None = None,
+) -> pa.Table: ...
+def calibrate(
+    links: _PathLike | Iterable[_PathLike],
+    curated: _PathLike,
+    out: _PathLike,
+    *,
+    lambdas: tuple[float, float, int],
+    percentile_clip: float,
+    folds: int = 5,
+    inner_folds: int = 3,
+    seed: int = 1,
+    class_weighting: str = "none",
+    isotonic: str = "auto",
+    overwrite: bool = False,
+    allow_truncated: bool = False,
+    progress: _Progress | None = None,
+    threads: int | None = None,
+) -> dict[str, Any]: ...
+def context(
+    bundle: _PathLike,
+    *,
+    omnipath: _PathLike | None = None,
+    string_links: _PathLike | None = None,
+    string_aliases: _PathLike | None = None,
+    string_threshold: int | None = None,
+    rwr: _Rwr | None = None,
+    string_known: _PathLike | None = None,
+    out: _PathLike | None = None,
+    overwrite: bool = False,
+    progress: _Progress | None = None,
+    threads: int | None = None,
 ) -> pa.Table: ...
 def fetch(
     version: str = ...,
     cache: _PathLike | None = None,
     from_installed: _PathLike | None = None,
+    force: bool = False,
+    progress: _Progress | None = None,
+) -> dict[str, Any]: ...
+
+def fetch_calibration(
+    version: str | None = None,
+    cache: _PathLike | None = None,
+    sha256: str | None = None,
+    from_file: _PathLike | None = None,
     force: bool = False,
     progress: _Progress | None = None,
 ) -> dict[str, Any]: ...
@@ -92,4 +145,4 @@ class CheckReport:
     findings: tuple[Finding, ...]
     def __bool__(self) -> bool: ...
 
-def check(dir: _PathLike) -> CheckReport: ...
+def check(dir: _PathLike, calibration: _PathLike | None = None) -> CheckReport: ...

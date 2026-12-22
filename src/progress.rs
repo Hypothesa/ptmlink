@@ -32,6 +32,10 @@ pub enum Stage {
     Select,
     /// Writing the result bundle (manifest timing `write`).
     Write,
+    /// Random walks with restart from the kinases over a network (v0.2 context; `done` counts kinases).
+    Context,
+    /// Fitting a calibration (v0.2; `done` counts outer cross-validation folds and the final fit).
+    Calibrate,
 }
 
 impl Stage {
@@ -46,6 +50,8 @@ impl Stage {
             Stage::PercentileRank => "percentile_rank",
             Stage::Select => "select",
             Stage::Write => "write",
+            Stage::Context => "context",
+            Stage::Calibrate => "calibrate",
         }
     }
 }
@@ -67,9 +73,9 @@ pub trait Progress: Sync {
     /// Called with every report of the operation given the reporter.
     fn update(&self, update: &ProgressUpdate);
 
-    /// True when the caller wants the run to stop (a callback raised an exception, say). [`crate::pipeline::run_score`]
+    /// True when the caller wants the run to stop (a callback raised an exception, say). `crate::pipeline::run_score` (feature `parquet`)
     /// asks after every chunk and before it finishes the bundle, and stops with
-    /// [`crate::pipeline::ErrorKind::Cancelled`]. The default never cancels.
+    /// `crate::pipeline::ErrorKind::Cancelled`. The default never cancels.
     fn cancelled(&self) -> bool {
         false
     }

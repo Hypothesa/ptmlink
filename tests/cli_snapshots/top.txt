@@ -1,7 +1,11 @@
-Link PTM sites to the kinases likely to modify them. v0.1 scores each phospho-Ser/Thr/Tyr site
+Link PTM sites to the kinases likely to modify them. ptmlink scores each phospho-Ser/Thr/Tyr site
 against the Kinase Library matrices (log2 score, percentile, ranks) and writes a result bundle:
 links.parquet (and links.csv), edges.parquet in ptmweave format v1, sites.csv (every input row, used
-or not, with its reason) and manifest.json.
+or not, with its reason) and manifest.json. With a network (OmniPath through ptmweave, and/or STRING
+v12) the links also get context columns, a random walk with restart from the kinase to the site's
+protein; `ptmlink context` adds them to an existing bundle. `ptmlink calibrate` fits a probability
+per link from curated kinase-site pairs, and `ptmlink score --calibration` applies it (the edges
+then carry the probability as their score).
 
 The Kinase Library data is not part of ptmlink. `ptmlink fetch kinase-library` downloads it from
 PyPI into your cache (or use --from-installed for a package you already have). It is licensed CC
@@ -11,12 +15,17 @@ attribution), and the manifest says so.
 Usage: ptmlink [OPTIONS] <COMMAND>
 
 Commands:
-  fetch    Get data ptmlink needs (the Kinase Library)
-  inspect  Show what a sites file contains and which rows would not be scored, and why (nothing is
-           written)
-  score    Score sites against the Kinase Library and write a result bundle
-  check    Validate a result bundle (manifest, schema, sizes, sha256, row counts); exit 1 on errors
-  help     Print this message or the help of the given subcommand(s)
+  fetch      Get data ptmlink needs (the Kinase Library)
+  inspect    Show what a sites file contains and which rows would not be scored, and why (nothing is
+             written)
+  score      Score sites against the Kinase Library and write a result bundle
+  context    Add network context (OmniPath, STRING) to the links of an existing bundle; the result
+             is a new bundle
+  calibrate  Fit a calibration (a probability per link) from links bundles and a table of curated
+             kinase-site pairs
+  check      Validate a result bundle (manifest, schema, sizes, sha256, row counts); exit 1 on
+             errors
+  help       Print this message or the help of the given subcommand(s)
 
 Options:
   -q, --quiet
@@ -48,6 +57,12 @@ EXAMPLES:
   ptmlink inspect sites.csv --sequences human.fasta
   ptmlink score --sites sites.csv --sequences human.fasta --out links/ --top-k 10
   ptmlink score --sites sites.csv --sequences human.fasta --out links/ --min-percentile 90 --csv
+  ptmlink context --links links/ --omnipath net/ --rwr-restart R --rwr-tol T --rwr-max-iter N --out
+  links-ctx/
+  ptmlink calibrate --links links-ctx/ --curated pairs.csv --out cal/ --lambda-min L --lambda-max L
+  --lambda-n N --percentile-clip C
+  ptmlink score --sites sites.csv --sequences human.fasta --out links-p/ --omnipath net/
+  --rwr-restart R --rwr-tol T --rwr-max-iter N --calibration cal/calibration.json
   ptmlink check links/
 
 EXIT CODES:

@@ -120,6 +120,49 @@ pub enum FetchError {
     /// No cache folder could be determined (set `PTMLINK_CACHE`).
     #[error("no cache folder: set PTMLINK_CACHE or HOME")]
     NoCacheDir,
+    /// No sha256 is pinned for this calibration version and none was given.
+    #[error(
+        "no calibration is published for this ptmlink version ({version}); fit your own with `ptmlink calibrate` or pass --sha256 <hex> for a file you trust"
+    )]
+    NoPinnedCalibration {
+        /// The version asked for.
+        version: String,
+    },
+    /// A sha256 that is not 64 hex digits.
+    #[error("{0:?} is not a sha256 (64 hexadecimal digits)")]
+    BadSha256(String),
+    /// A file does not have the sha256 it was pinned or given with. Nothing was cached.
+    #[error("sha256 mismatch for {what}: expected {expected}, got {actual}; nothing was cached")]
+    PinMismatch {
+        /// What was checked (a URL or a path).
+        what: String,
+        /// The pinned or given digest.
+        expected: String,
+        /// The digest of the bytes.
+        actual: String,
+    },
+    /// The file is not a usable `calibration.json`. Nothing was cached.
+    #[error("not a usable calibration: {0}; nothing was cached")]
+    InvalidCalibration(String),
+    /// The calibration's licence block does not name CC BY-NC-SA 3.0. Nothing was cached.
+    #[error(
+        "the licence block of the calibration does not name {LICENCE} (found {found:?}); refusing it, nothing was cached"
+    )]
+    CalibrationLicence {
+        /// What the file says (`null` when absent).
+        found: String,
+    },
+    /// A different calibration is already installed for this version.
+    #[error(
+        "{} already holds a different calibration (sha256 {have}); use --force to replace it",
+        path.display()
+    )]
+    AlreadyInstalled {
+        /// The installed file.
+        path: PathBuf,
+        /// Its sha256.
+        have: String,
+    },
 }
 
 /// Where the data came from, written to `provenance.json` and returned.
@@ -220,13 +263,7 @@ pub fn fetch_with(
     opts: &FetchOptions,
     progress: &mut dyn FnMut(Progress),
 ) -> Result<Fetched, FetchError> {
-    if version.is_empty()
-        || !version
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '+' | '-' | '_'))
-    {
-        return Err(FetchError::BadVersion(version.to_owned()));
-    }
+    check_version(version)?;
     let ver_dir = cache_dir.join(PACKAGE).join(version);
     if !opts.force {
         if let Some(done) = reuse(&ver_dir, version) {
@@ -238,18 +275,7 @@ pub fn fetch_with(
         opts.index_base.trim_end_matches('/')
     );
     check_scheme(&index_url, opts)?;
-    let tls = ureq::tls::TlsConfig::builder()
-        .unversioned_rustls_crypto_provider(std::sync::Arc::new(ring_provider()))
-        .build();
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .tls_config(tls)
-        // Redirects are followed by `http_get`, one at a time, so each target is checked (hard rule: https only).
-        .max_redirects(0)
-        .https_only(!opts.allow_http)
-        .timeout_connect(Some(Duration::from_secs(30)))
-        .timeout_global(Some(Duration::from_secs(1800)))
-        .build()
-        .into();
+    let agent = build_agent(opts.allow_http);
 
     progress(Progress {
         stage: Stage::Index,
@@ -349,6 +375,523 @@ pub fn use_installed(path: &Path) -> Result<Fetched, FetchError> {
         },
         reused: true,
     })
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// `fetch calibration`
+// ---------------------------------------------------------------------------------------------------------------
+
+/// The GitHub repository whose releases carry the calibration assets.
+pub const CALIBRATION_REPO: &str = "bibymaths/ptmlink";
+/// Default base URL of GitHub (release assets are `<base>/<repo>/releases/download/v<version>/<asset>`).
+pub const GITHUB_BASE: &str = "https://github.com";
+/// Upper bound on a calibration file (64 MiB; a real one is a few hundred kilobytes).
+pub const DEFAULT_MAX_CALIBRATION_BYTES: u64 = 64 << 20;
+/// Shown (stderr) before a calibration is downloaded and returned in the provenance of every installed one.
+pub const CALIBRATION_NOTICE: &str = "LICENCE NOTICE: this calibration is derived from Kinase Library scores and is licensed CC BY-NC-SA 3.0: non-commercial use only, attribution required (Johnson et al. 2023, doi:10.1038/s41586-022-05575-3; Yaron-Barir et al. 2024, doi:10.1038/s41586-024-07407-y), share-alike. It also carries the terms of the curated resources it was fitted on; read ATTRIBUTION-calibration.md next to the release asset.";
+
+/// The calibrations the maintainers have published: `(version, sha256 of calibration-<version>.json)`, lower-case hex.
+///
+/// **Empty until the owner publishes a calibration** (`docs/calibration-release.md`): a fitted calibration is derived
+/// from Kinase Library scores and is never built, packaged or committed by the project's automation. An entry is added
+/// by a reviewed pull request after the asset is uploaded and its `sha256sum` recorded. Nothing here was computed by
+/// the code; it is a pin.
+pub const CALIBRATION_PINS: &[(&str, &str)] = &[];
+
+/// The sha256 pinned for `version`, if any.
+#[must_use]
+pub fn pinned_calibration_sha256(version: &str) -> Option<&'static str> {
+    CALIBRATION_PINS
+        .iter()
+        .find(|(v, _)| *v == version)
+        .map(|(_, h)| *h)
+}
+
+/// What is wrong with a pin table, if anything: versions must be valid, unique and the digests 64 lower-case hex.
+///
+/// # Errors
+/// The first malformed entry, as text.
+pub fn check_pin_table(table: &[(&str, &str)]) -> Result<(), String> {
+    let mut seen = std::collections::BTreeSet::new();
+    for (v, h) in table {
+        check_version(v).map_err(|e| e.to_string())?;
+        if h.len() != 64 || !h.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+            return Err(format!(
+                "the pin for {v} is not 64 lower-case hex digits: {h:?}"
+            ));
+        }
+        if !seen.insert(*v) {
+            return Err(format!("the version {v} is pinned twice"));
+        }
+    }
+    Ok(())
+}
+
+/// The asset name of the calibration of release `version`: `calibration-<version>.json`.
+#[must_use]
+pub fn calibration_asset_name(version: &str) -> String {
+    format!("calibration-{version}.json")
+}
+
+/// The download URL of the calibration of release `version` under `base`
+/// (`<base>/bibymaths/ptmlink/releases/download/v<version>/calibration-<version>.json`).
+#[must_use]
+pub fn calibration_url(base: &str, version: &str) -> String {
+    format!(
+        "{}/{CALIBRATION_REPO}/releases/download/v{version}/{}",
+        base.trim_end_matches('/'),
+        calibration_asset_name(version)
+    )
+}
+
+/// Options of [`fetch_calibration`] and [`install_calibration_file`].
+#[derive(Debug, Clone)]
+pub struct CalibrationOptions {
+    /// Base URL of GitHub (tests point it at a local stub).
+    pub base: String,
+    /// The digest to require (lower- or upper-case hex). Takes the place of the pinned table entry.
+    pub sha256: Option<String>,
+    /// Replace what is installed.
+    pub force: bool,
+    /// Accept `http://` URLs (tests against a local stub only).
+    pub allow_http: bool,
+    /// Bound on the download and on a file installed with [`install_calibration_file`].
+    pub max_bytes: u64,
+}
+
+impl Default for CalibrationOptions {
+    fn default() -> Self {
+        Self {
+            base: GITHUB_BASE.to_owned(),
+            sha256: None,
+            force: false,
+            allow_http: false,
+            max_bytes: DEFAULT_MAX_CALIBRATION_BYTES,
+        }
+    }
+}
+
+/// Where an installed calibration came from, written to `provenance.json` next to it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CalibrationProvenance {
+    /// `"github-release"` for a download, `"file"` for [`install_calibration_file`].
+    pub source: String,
+    /// The release version the file is installed under.
+    pub version: String,
+    /// The URL downloaded from (downloads only).
+    pub url: Option<String>,
+    /// The file given (installs only).
+    pub path: Option<String>,
+    /// sha256 of `calibration.json`, lower-case hex.
+    pub sha256: String,
+    /// How the digest was obtained: `"pinned"`, `"given"` (`--sha256`) or `"computed"` (a local file, no pin).
+    pub sha256_from: String,
+    /// The licence the file's licence block names, [`LICENCE`].
+    pub licence: String,
+    /// `generator.version` of the file (the ptmlink that fitted it).
+    pub generator_version: String,
+    /// UTC date of retrieval, `YYYY-MM-DD`.
+    pub retrieved: String,
+    /// Version of ptmlink that wrote this record.
+    pub ptmlink_version: String,
+}
+
+/// An installed (or reused) calibration.
+#[derive(Debug, Clone)]
+pub struct FetchedCalibration {
+    /// `<cache>/calibration/<version>/calibration.json`; pass it to `ptmlink score --calibration`.
+    pub path: PathBuf,
+    /// Its provenance.
+    pub provenance: CalibrationProvenance,
+    /// `true` when the identical file was already installed and nothing was downloaded or written.
+    pub reused: bool,
+}
+
+fn check_version(version: &str) -> Result<(), FetchError> {
+    if version.is_empty()
+        || !version
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '+' | '-' | '_'))
+    {
+        return Err(FetchError::BadVersion(version.to_owned()));
+    }
+    Ok(())
+}
+
+fn normalise_sha256(s: &str) -> Result<String, FetchError> {
+    let t = s.trim().to_ascii_lowercase();
+    if t.len() == 64 && t.bytes().all(|b| b.is_ascii_hexdigit()) {
+        Ok(t)
+    } else {
+        Err(FetchError::BadSha256(s.to_owned()))
+    }
+}
+
+/// The digest a download must have and where it came from: the explicit one, else the pinned one, else an error.
+fn resolve_pin(
+    version: &str,
+    explicit: Option<&str>,
+) -> Result<(String, &'static str), FetchError> {
+    resolve_pin_in(CALIBRATION_PINS, version, explicit)
+}
+
+fn resolve_pin_in(
+    table: &[(&str, &str)],
+    version: &str,
+    explicit: Option<&str>,
+) -> Result<(String, &'static str), FetchError> {
+    if let Some(e) = explicit {
+        return Ok((normalise_sha256(e)?, "given"));
+    }
+    match table.iter().find(|(v, _)| *v == version) {
+        Some((_, h)) => Ok((normalise_sha256(h)?, "pinned")),
+        None => Err(FetchError::NoPinnedCalibration {
+            version: version.to_owned(),
+        }),
+    }
+}
+
+/// What the loader found in a calibration file.
+struct Checked {
+    generator_version: String,
+}
+
+/// The top-level keys `schema/calibration.schema.json` requires (a test compares this list with the schema).
+const REQUIRED_KEYS: [&str; 13] = [
+    "format",
+    "generator",
+    "created",
+    "requires",
+    "settings",
+    "parameters",
+    "model",
+    "context_selection",
+    "folds",
+    "metrics",
+    "data",
+    "inputs",
+    "licence",
+];
+
+/// Validate `path` as a calibration: the loader (format, model, features, isotonic), the schema's required top-level
+/// keys, `generator.version`, and a licence block that names [`LICENCE`]. Nothing is placed anywhere.
+fn check_calibration(path: &Path) -> Result<Checked, FetchError> {
+    let cal = crate::calibrate::model::Calibration::read(path)
+        .map_err(|e| FetchError::InvalidCalibration(e.to_string()))?;
+    let doc = cal.document();
+    let missing: Vec<&str> = REQUIRED_KEYS
+        .iter()
+        .copied()
+        .filter(|k| doc.get(*k).is_none())
+        .collect();
+    if !missing.is_empty() {
+        return Err(FetchError::InvalidCalibration(format!(
+            "required keys missing: {}",
+            missing.join(", ")
+        )));
+    }
+    let generator_version = doc
+        .pointer("/generator/version")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| FetchError::InvalidCalibration("no `generator.version`".into()))?
+        .to_owned();
+    let licence = doc.pointer("/licence/licence").and_then(|v| v.as_str());
+    if !licence.is_some_and(|l| l.contains(LICENCE)) {
+        return Err(FetchError::CalibrationLicence {
+            found: licence.map_or("null".to_owned(), str::to_owned),
+        });
+    }
+    Ok(Checked { generator_version })
+}
+
+fn calibration_dir(cache_dir: &Path, version: &str) -> PathBuf {
+    cache_dir.join("calibration").join(version)
+}
+
+fn calibration_provenance_json(p: &CalibrationProvenance) -> String {
+    let v = serde_json::json!({
+        "source": p.source,
+        "version": p.version,
+        "url": p.url,
+        "path": p.path,
+        "sha256": p.sha256,
+        "sha256_from": p.sha256_from,
+        "licence": p.licence,
+        "generator_version": p.generator_version,
+        "retrieved": p.retrieved,
+        "ptmlink_version": p.ptmlink_version,
+    });
+    format!("{v:#}\n")
+}
+
+fn sha256_of_file(path: &Path) -> Result<String, FetchError> {
+    use std::io::Read;
+    let io = |source| FetchError::Io {
+        path: path.to_path_buf(),
+        source,
+    };
+    let mut f = std::fs::File::open(path).map_err(io)?;
+    let mut h = Sha256::new();
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        let n = f.read(&mut buf).map_err(io)?;
+        if n == 0 {
+            break;
+        }
+        h.update(&buf[..n]);
+    }
+    Ok(hex(&h.finalize()))
+}
+
+/// An installed calibration of `version` whose `calibration.json` has digest `sha256` (and a provenance file).
+fn reuse_calibration(dir: &Path, version: &str, sha256: &str) -> Option<FetchedCalibration> {
+    let text = std::fs::read_to_string(dir.join("provenance.json")).ok()?;
+    let v: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let get = |k: &str| v.get(k).and_then(|x| x.as_str()).map(str::to_owned);
+    let file = dir.join("calibration.json");
+    if get("version")? != version
+        || get("sha256")? != sha256
+        || sha256_of_file(&file).ok()? != sha256
+    {
+        return None;
+    }
+    Some(FetchedCalibration {
+        path: file,
+        provenance: CalibrationProvenance {
+            source: get("source")?,
+            version: get("version")?,
+            url: get("url"),
+            path: get("path"),
+            sha256: get("sha256")?,
+            sha256_from: get("sha256_from")?,
+            licence: get("licence")?,
+            generator_version: get("generator_version")?,
+            retrieved: get("retrieved")?,
+            ptmlink_version: get("ptmlink_version")?,
+        },
+        reused: true,
+    })
+}
+
+/// Move the checked `staged` file to `<cache>/calibration/<version>/calibration.json` and write `provenance.json`
+/// last, so a folder with a provenance file is complete.
+fn place_calibration(
+    staged: &Path,
+    dir: &Path,
+    provenance: CalibrationProvenance,
+) -> Result<FetchedCalibration, FetchError> {
+    std::fs::create_dir_all(dir).map_err(|source| FetchError::Io {
+        path: dir.to_path_buf(),
+        source,
+    })?;
+    let prov_path = dir.join("provenance.json");
+    remove_file_if_exists(&prov_path)?;
+    let file = dir.join("calibration.json");
+    std::fs::rename(staged, &file).map_err(|source| FetchError::Io {
+        path: file.clone(),
+        source,
+    })?;
+    let tmp = dir.join(format!(".provenance-{}.tmp", std::process::id()));
+    std::fs::write(&tmp, calibration_provenance_json(&provenance)).map_err(|source| {
+        FetchError::Io {
+            path: tmp.clone(),
+            source,
+        }
+    })?;
+    std::fs::rename(&tmp, &prov_path).map_err(|source| FetchError::Io {
+        path: prov_path,
+        source,
+    })?;
+    Ok(FetchedCalibration {
+        path: file,
+        provenance,
+        reused: false,
+    })
+}
+
+/// Download the calibration of release `version` into `<cache>/calibration/<version>/`.
+///
+/// The digest is the one pinned in [`CALIBRATION_PINS`] or `opts.sha256`; with neither the call fails before any
+/// network use ([`FetchError::NoPinnedCalibration`]). The bytes are hashed while they stream to a temporary file in
+/// the cache's `calibration/` folder and compared **before** anything is placed; the file is then checked with
+/// the calibration loader and must name [`LICENCE`]. Only then is it moved into place, with `provenance.json` last.
+/// A failure at any step leaves nothing in the version folder. Redirects follow the https-only rules of the
+/// Kinase Library fetch.
+///
+/// # What was checked (2026-12-22, by hand with `curl -I`)
+/// `https://github.com/bibymaths/ptmlink/releases/download/v0.1.0/ptmlink-0.1.0.tar.gz` answers `302` with an
+/// absolute https `Location` on `release-assets.githubusercontent.com`; the release has that asset. That is the URL
+/// form used here. No calibration asset exists yet (none is published).
+///
+/// # Errors
+/// See [`FetchError`].
+pub fn fetch_calibration(
+    version: &str,
+    cache_dir: &Path,
+    opts: &CalibrationOptions,
+    progress: &mut dyn FnMut(Progress),
+) -> Result<FetchedCalibration, FetchError> {
+    check_version(version)?;
+    let (expected, from) = resolve_pin(version, opts.sha256.as_deref())?;
+    let dir = calibration_dir(cache_dir, version);
+    if !opts.force {
+        if let Some(done) = reuse_calibration(&dir, version, &expected) {
+            return Ok(done);
+        }
+    }
+    let url = calibration_url(&opts.base, version);
+    let net = FetchOptions {
+        allow_http: opts.allow_http,
+        max_bytes: opts.max_bytes,
+        ..FetchOptions::default()
+    };
+    check_scheme(&url, &net)?;
+    let parent = cache_dir.join("calibration");
+    std::fs::create_dir_all(&parent).map_err(|source| FetchError::Io {
+        path: parent.clone(),
+        source,
+    })?;
+    let part = Scratch(parent.join(format!(".download-{version}-{}.part", std::process::id())));
+    let agent = build_agent(opts.allow_http);
+    let actual = download(&agent, &url, &part.0, &net, progress)?;
+    progress(Progress {
+        stage: Stage::Verify,
+        done: 0,
+        total: None,
+    });
+    if actual != expected {
+        return Err(FetchError::PinMismatch {
+            what: url,
+            expected,
+            actual,
+        });
+    }
+    let checked = check_calibration(&part.0)?;
+    let provenance = CalibrationProvenance {
+        source: "github-release".into(),
+        version: version.to_owned(),
+        url: Some(url),
+        path: None,
+        sha256: actual,
+        sha256_from: from.into(),
+        licence: LICENCE.into(),
+        generator_version: checked.generator_version,
+        retrieved: today_utc()?,
+        ptmlink_version: crate::VERSION.into(),
+    };
+    place_calibration(&part.0, &dir, provenance)
+}
+
+/// Install a local calibration file as `<cache>/calibration/<version>/calibration.json` (no network), after the same
+/// checks as [`fetch_calibration`]. `version` defaults to the file's `generator.version`. `opts.sha256`, when given,
+/// must match; without it the digest is computed and recorded (`sha256_from = "computed"`): the file is trusted
+/// because the user chose it. A different calibration already installed under that version is an error unless
+/// `opts.force`.
+///
+/// # Errors
+/// See [`FetchError`].
+pub fn install_calibration_file(
+    file: &Path,
+    version: Option<&str>,
+    cache_dir: &Path,
+    opts: &CalibrationOptions,
+) -> Result<FetchedCalibration, FetchError> {
+    if let Some(v) = version {
+        check_version(v)?;
+    }
+    let io = |source| FetchError::Io {
+        path: file.to_path_buf(),
+        source,
+    };
+    let size = std::fs::metadata(file).map_err(io)?.len();
+    if size > opts.max_bytes {
+        return Err(FetchError::TooLarge {
+            what: "calibration file",
+            limit: opts.max_bytes,
+        });
+    }
+    let actual = sha256_of_file(file)?;
+    let from = match &opts.sha256 {
+        Some(e) => {
+            let expected = normalise_sha256(e)?;
+            if expected != actual {
+                return Err(FetchError::PinMismatch {
+                    what: file.display().to_string(),
+                    expected,
+                    actual,
+                });
+            }
+            "given"
+        }
+        None => "computed",
+    };
+    let checked = check_calibration(file)?;
+    let version = match version {
+        Some(v) => v.to_owned(),
+        None => {
+            check_version(&checked.generator_version)?;
+            checked.generator_version.clone()
+        }
+    };
+    let dir = calibration_dir(cache_dir, &version);
+    if let Some(done) = reuse_calibration(&dir, &version, &actual) {
+        if !opts.force {
+            return Ok(done);
+        }
+    } else if !opts.force {
+        let installed = dir.join("calibration.json");
+        if installed.exists() {
+            return Err(FetchError::AlreadyInstalled {
+                have: sha256_of_file(&installed).unwrap_or_else(|e| e.to_string()),
+                path: installed,
+            });
+        }
+    }
+    let parent = cache_dir.join("calibration");
+    std::fs::create_dir_all(&parent).map_err(|source| FetchError::Io {
+        path: parent.clone(),
+        source,
+    })?;
+    let part = Scratch(parent.join(format!(".install-{version}-{}.part", std::process::id())));
+    std::fs::copy(file, &part.0).map_err(|source| FetchError::Io {
+        path: part.0.clone(),
+        source,
+    })?;
+    // The copy is what is checked again and placed: a file changed after the first check is caught here.
+    if sha256_of_file(&part.0)? != actual {
+        return Err(FetchError::InvalidCalibration(
+            "the file changed while it was being installed".into(),
+        ));
+    }
+    let provenance = CalibrationProvenance {
+        source: "file".into(),
+        version,
+        url: None,
+        path: Some(file.display().to_string()),
+        sha256: actual,
+        sha256_from: from.into(),
+        licence: LICENCE.into(),
+        generator_version: checked.generator_version,
+        retrieved: today_utc()?,
+        ptmlink_version: crate::VERSION.into(),
+    };
+    place_calibration(&part.0, &dir, provenance)
+}
+
+/// The HTTP agent: redirects are followed by [`http_get`] one at a time so each target is checked; https only
+/// unless `allow_http` (tests against a local stub).
+fn build_agent(allow_http: bool) -> ureq::Agent {
+    let tls = ureq::tls::TlsConfig::builder()
+        .unversioned_rustls_crypto_provider(std::sync::Arc::new(ring_provider()))
+        .build();
+    ureq::Agent::config_builder()
+        .tls_config(tls)
+        .max_redirects(0)
+        .https_only(!allow_http)
+        .timeout_connect(Some(Duration::from_secs(30)))
+        .timeout_global(Some(Duration::from_secs(1800)))
+        .build()
+        .into()
 }
 
 /// Deletes its path (file or folder) on drop, so a failed fetch leaves no partial download or extraction.
@@ -1533,5 +2076,460 @@ mod tests {
                 .filter(|k| cache.kind(**k).is_some())
                 .count()
         );
+    }
+
+    // ---- fetch calibration (task 9.4). Every calibration here is INVENTED: no Kinase Library value. ----
+
+    /// A minimal invented `calibration.json` that passes the loader (not a fit of anything).
+    fn invented_calibration(licence: &str) -> Vec<u8> {
+        let doc = serde_json::json!({
+            "format": crate::calibrate::model::CALIBRATION_FORMAT,
+            "generator": {"name": "ptmlink", "version": "9.9.9", "git_commit": null},
+            "created": "2026-12-22T00:00:00Z",
+            "requires": {
+                "links_format": "ptmlink-links/1",
+                "matrix": {"package": "kinase-library", "version": "9.9.9", "sdist_sha256": null},
+                "scoring": {"parity": false, "score_decimals": 6, "percentile_decimals": 6, "include_noncanonical": false},
+                "networks": {}, "rwr": null, "gate": false
+            },
+            "settings": {}, "parameters": {}, "context_selection": {}, "folds": {}, "metrics": {}, "data": {},
+            "inputs": {},
+            "model": {
+                "kind": "logistic", "intercept": -1.0, "percentile_clip": 0.001, "context": [], "gate": false,
+                "features": [
+                    {"name": "logit_percentile", "mean": 0.0, "sd": 1.0, "coefficient": 0.5, "constant_in_training": false},
+                    {"name": "log2_score", "mean": 0.0, "sd": 1.0, "coefficient": 0.25, "constant_in_training": false}
+                ],
+                "isotonic": {"used": false}
+            },
+            "licence": {"licence": licence}
+        });
+        serde_json::to_vec_pretty(&doc).unwrap()
+    }
+
+    const CAL_PATH: &str = "/bibymaths/ptmlink/releases/download/v9.9.9/calibration-9.9.9.json";
+
+    fn cal_opts(stub: &Stub, sha: &str) -> CalibrationOptions {
+        CalibrationOptions {
+            base: stub.base.clone(),
+            sha256: Some(sha.to_owned()),
+            allow_http: true,
+            ..CalibrationOptions::default()
+        }
+    }
+
+    fn cal_fetch(
+        stub: &Stub,
+        cache: &Path,
+        o: &CalibrationOptions,
+    ) -> Result<FetchedCalibration, FetchError> {
+        let _ = stub;
+        fetch_calibration("9.9.9", cache, o, &mut noop)
+    }
+
+    fn nothing_cached(cache: &Path) {
+        let l = listing(cache);
+        assert!(
+            l.iter().all(|(p, _)| {
+                let s = p.to_string_lossy();
+                !s.ends_with("calibration.json") && !s.ends_with("provenance.json")
+            }),
+            "something was cached: {l:?}"
+        );
+        assert!(
+            l.iter()
+                .all(|(p, _)| !p.to_string_lossy().contains(".part")),
+            "a partial file is left: {l:?}"
+        );
+    }
+
+    #[test]
+    fn the_pin_is_used_unless_a_sha256_is_given() {
+        let pin = "ab".repeat(32);
+        let table = [("0.2.0", pin.as_str())];
+        assert_eq!(
+            resolve_pin_in(&table, "0.2.0", None).unwrap(),
+            (pin.clone(), "pinned")
+        );
+        let other = "cd".repeat(32);
+        assert_eq!(
+            resolve_pin_in(&table, "0.2.0", Some(&other.to_uppercase())).unwrap(),
+            (other, "given")
+        );
+        // Another version is not covered by the pin of this one.
+        let err = resolve_pin_in(&table, "0.3.0", None).unwrap_err();
+        assert!(
+            matches!(err, FetchError::NoPinnedCalibration { .. }),
+            "{err}"
+        );
+        // A malformed pin is an error, not a pass.
+        let bad = [("0.2.0", "xyz")];
+        assert!(matches!(
+            resolve_pin_in(&bad, "0.2.0", None).unwrap_err(),
+            FetchError::BadSha256(_)
+        ));
+    }
+
+    #[test]
+    fn the_asset_url_has_the_github_release_form() {
+        assert_eq!(
+            calibration_url("https://github.com/", "0.2.0"),
+            "https://github.com/bibymaths/ptmlink/releases/download/v0.2.0/calibration-0.2.0.json"
+        );
+        assert_eq!(calibration_asset_name("0.2.0"), "calibration-0.2.0.json");
+    }
+
+    #[test]
+    fn the_published_pin_table_is_well_formed() {
+        check_pin_table(CALIBRATION_PINS).unwrap();
+    }
+
+    #[test]
+    fn a_malformed_pin_table_is_reported() {
+        let good = "a".repeat(64);
+        let upper = "A".repeat(64);
+        let nonhex = "g".repeat(64);
+        assert!(check_pin_table(&[("0.2.0", good.as_str())]).is_ok());
+        let bad: [Vec<(&str, &str)>; 6] = [
+            vec![("0.2.0", "abc")],
+            vec![("0.2.0", upper.as_str())],
+            vec![("0.2.0", nonhex.as_str())],
+            vec![("", good.as_str())],
+            vec![("0 2", good.as_str())],
+            vec![("0.2.0", good.as_str()), ("0.2.0", good.as_str())],
+        ];
+        for b in &bad {
+            assert!(check_pin_table(b).is_err(), "{b:?}");
+        }
+    }
+
+    #[test]
+    fn an_empty_pin_table_gives_the_clear_error_and_no_request() {
+        // The version of these tests is never pinned.
+        assert!(pinned_calibration_sha256("9.9.9").is_none());
+        let stub = Stub::start();
+        stub.route(CAL_PATH, 200, invented_calibration(LICENCE));
+        let tmp = tempfile::tempdir().unwrap();
+        let mut o = cal_opts(&stub, "");
+        o.sha256 = None;
+        let err = cal_fetch(&stub, tmp.path(), &o).unwrap_err();
+        assert!(
+            matches!(err, FetchError::NoPinnedCalibration { .. }),
+            "{err}"
+        );
+        let text = err.to_string();
+        assert!(
+            text.contains("no calibration is published for this ptmlink version")
+                && text.contains("ptmlink calibrate")
+                && text.contains("--sha256 <hex>"),
+            "{text}"
+        );
+        assert_eq!(stub.hits.load(Ordering::SeqCst), 0);
+        nothing_cached(tmp.path());
+    }
+
+    #[test]
+    fn success_checks_the_pin_then_caches_with_provenance() {
+        let bytes = invented_calibration(LICENCE);
+        let sha = sha_of(&bytes);
+        let stub = Stub::start();
+        stub.route(CAL_PATH, 200, bytes.clone());
+        let tmp = tempfile::tempdir().unwrap();
+        // An upper-case digest is accepted and normalised.
+        let got = cal_fetch(&stub, tmp.path(), &cal_opts(&stub, &sha.to_uppercase())).unwrap();
+        assert!(!got.reused);
+        assert_eq!(
+            got.path,
+            tmp.path().join("calibration/9.9.9/calibration.json")
+        );
+        assert_eq!(std::fs::read(&got.path).unwrap(), bytes);
+        let p = &got.provenance;
+        assert_eq!(p.source, "github-release");
+        assert_eq!(p.sha256, sha);
+        assert_eq!(p.sha256_from, "given");
+        assert_eq!(p.licence, LICENCE);
+        assert_eq!(p.generator_version, "9.9.9");
+        assert_eq!(
+            p.url.as_deref(),
+            Some(format!("{}{CAL_PATH}", stub.base).as_str())
+        );
+        let prov: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(tmp.path().join("calibration/9.9.9/provenance.json")).unwrap(),
+        )
+        .unwrap();
+        for k in ["url", "sha256", "retrieved", "licence", "generator_version"] {
+            assert!(prov[k].is_string(), "{k} missing: {prov}");
+        }
+        // No scratch file is left.
+        nothing_cached_but(tmp.path());
+        // A second call reuses without a request; --force fetches again.
+        let hits = stub.hits.load(Ordering::SeqCst);
+        let again = cal_fetch(&stub, tmp.path(), &cal_opts(&stub, &sha)).unwrap();
+        assert!(again.reused);
+        assert_eq!(stub.hits.load(Ordering::SeqCst), hits);
+        let mut o = cal_opts(&stub, &sha);
+        o.force = true;
+        assert!(!cal_fetch(&stub, tmp.path(), &o).unwrap().reused);
+    }
+
+    fn nothing_cached_but(cache: &Path) {
+        let l = listing(cache);
+        assert!(
+            l.iter()
+                .all(|(p, _)| !p.to_string_lossy().contains(".part")),
+            "{l:?}"
+        );
+    }
+
+    #[test]
+    fn a_sha_mismatch_caches_nothing() {
+        let stub = Stub::start();
+        stub.route(CAL_PATH, 200, invented_calibration(LICENCE));
+        let tmp = tempfile::tempdir().unwrap();
+        let err = cal_fetch(&stub, tmp.path(), &cal_opts(&stub, &"0".repeat(64))).unwrap_err();
+        assert!(matches!(err, FetchError::PinMismatch { .. }), "{err}");
+        assert_eq!(stub.hits.load(Ordering::SeqCst), 1);
+        nothing_cached(tmp.path());
+    }
+
+    #[test]
+    fn a_bad_sha_argument_is_refused_before_any_request() {
+        let stub = Stub::start();
+        let tmp = tempfile::tempdir().unwrap();
+        let err = cal_fetch(&stub, tmp.path(), &cal_opts(&stub, "xyz")).unwrap_err();
+        assert!(matches!(err, FetchError::BadSha256(_)), "{err}");
+        assert_eq!(stub.hits.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn an_invalid_calibration_with_the_right_sha_caches_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        // Not JSON, wrong format, a key missing, no generator version.
+        let mut no_gen: serde_json::Value =
+            serde_json::from_slice(&invented_calibration(LICENCE)).unwrap();
+        no_gen["generator"] = serde_json::json!({"name": "ptmlink"});
+        let mut no_key: serde_json::Value =
+            serde_json::from_slice(&invented_calibration(LICENCE)).unwrap();
+        no_key.as_object_mut().unwrap().remove("metrics");
+        let mut wrong_format: serde_json::Value =
+            serde_json::from_slice(&invented_calibration(LICENCE)).unwrap();
+        wrong_format["format"] = "ptmlink-calibration/9".into();
+        for bytes in [
+            b"not json".to_vec(),
+            serde_json::to_vec(&wrong_format).unwrap(),
+            serde_json::to_vec(&no_key).unwrap(),
+            serde_json::to_vec(&no_gen).unwrap(),
+        ] {
+            let stub = Stub::start();
+            stub.route(CAL_PATH, 200, bytes.clone());
+            let err = cal_fetch(&stub, tmp.path(), &cal_opts(&stub, &sha_of(&bytes))).unwrap_err();
+            assert!(matches!(err, FetchError::InvalidCalibration(_)), "{err}");
+            nothing_cached(tmp.path());
+        }
+    }
+
+    #[test]
+    fn a_calibration_that_is_not_cc_by_nc_sa_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        for licence in ["MIT", "CC BY 4.0", "CC BY-NC-SA 4.0", ""] {
+            let bytes = invented_calibration(licence);
+            let stub = Stub::start();
+            stub.route(CAL_PATH, 200, bytes.clone());
+            let err = cal_fetch(&stub, tmp.path(), &cal_opts(&stub, &sha_of(&bytes))).unwrap_err();
+            assert!(
+                matches!(err, FetchError::CalibrationLicence { .. }),
+                "{licence}: {err}"
+            );
+            nothing_cached(tmp.path());
+        }
+    }
+
+    #[test]
+    fn a_missing_asset_is_an_http_error_naming_the_url() {
+        let stub = Stub::start();
+        let tmp = tempfile::tempdir().unwrap();
+        let err = cal_fetch(&stub, tmp.path(), &cal_opts(&stub, &"1".repeat(64))).unwrap_err();
+        assert!(
+            matches!(&err, FetchError::Http { url, .. } if url.ends_with(CAL_PATH)),
+            "{err}"
+        );
+        nothing_cached(tmp.path());
+    }
+
+    #[test]
+    fn a_redirect_from_https_to_http_is_refused() {
+        // Rule level: a download that is already on https can never be sent to http, whatever `allow_http` says.
+        let lax = opts_http();
+        let e =
+            check_redirect("https://github.com/x", "http://objects.example/y", &lax).unwrap_err();
+        assert!(matches!(e, FetchError::InsecureUrl { .. }));
+        // Live behaviour of the calibration download: a redirect to another scheme is refused, nothing cached.
+        let stub = Stub::start();
+        stub.route(CAL_PATH, 302, b"ftp://x/y".to_vec());
+        let tmp = tempfile::tempdir().unwrap();
+        let err = cal_fetch(&stub, tmp.path(), &cal_opts(&stub, &"1".repeat(64))).unwrap_err();
+        assert!(matches!(err, FetchError::InsecureUrl { .. }), "{err}");
+        nothing_cached(tmp.path());
+        // Plain http is refused by default.
+        let o = CalibrationOptions {
+            base: stub.base.clone(),
+            sha256: Some("1".repeat(64)),
+            ..CalibrationOptions::default()
+        };
+        let before = stub.hits.load(Ordering::SeqCst);
+        let err = cal_fetch(&stub, tmp.path(), &o).unwrap_err();
+        assert!(matches!(err, FetchError::InsecureUrl { .. }), "{err}");
+        assert_eq!(stub.hits.load(Ordering::SeqCst), before);
+    }
+
+    #[test]
+    fn a_redirect_to_https_asset_host_style_path_is_followed_within_the_stub() {
+        // GitHub answers 302 with an absolute Location; an absolute path on the same host is handled the same way.
+        let bytes = invented_calibration(LICENCE);
+        let stub = Stub::start();
+        stub.route(CAL_PATH, 302, b"/objects/abc".to_vec());
+        stub.route("/objects/abc", 200, bytes.clone());
+        let tmp = tempfile::tempdir().unwrap();
+        let got = cal_fetch(&stub, tmp.path(), &cal_opts(&stub, &sha_of(&bytes))).unwrap();
+        assert_eq!(std::fs::read(got.path).unwrap(), bytes);
+    }
+
+    #[test]
+    fn the_download_is_bounded() {
+        let big = vec![b' '; 5000];
+        let stub = Stub::start();
+        stub.route(CAL_PATH, 200, big.clone());
+        let tmp = tempfile::tempdir().unwrap();
+        let mut o = cal_opts(&stub, &sha_of(&big));
+        o.max_bytes = 4999;
+        let err = cal_fetch(&stub, tmp.path(), &o).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                FetchError::TooLarge {
+                    what: "download",
+                    limit: 4999
+                }
+            ),
+            "{err}"
+        );
+        nothing_cached(tmp.path());
+    }
+
+    #[test]
+    fn from_file_installs_without_network_and_records_a_computed_digest() {
+        let bytes = invented_calibration(LICENCE);
+        let src = tempfile::tempdir().unwrap();
+        let file = src.path().join("mine.json");
+        std::fs::write(&file, &bytes).unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let o = CalibrationOptions::default();
+        let got = install_calibration_file(&file, None, tmp.path(), &o).unwrap();
+        // The version defaults to the file's generator.version.
+        assert_eq!(
+            got.path,
+            tmp.path().join("calibration/9.9.9/calibration.json")
+        );
+        assert_eq!(got.provenance.source, "file");
+        assert_eq!(got.provenance.sha256_from, "computed");
+        assert_eq!(got.provenance.sha256, sha_of(&bytes));
+        assert_eq!(
+            got.provenance.path.as_deref(),
+            Some(file.display().to_string().as_str())
+        );
+        assert_eq!(std::fs::read(&got.path).unwrap(), bytes);
+        // Same file again: reused. Another file under the same version: refused unless forced.
+        assert!(
+            install_calibration_file(&file, None, tmp.path(), &o)
+                .unwrap()
+                .reused
+        );
+        let mut other: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        other["created"] = "2027-01-01T00:00:00Z".into();
+        let file2 = src.path().join("other.json");
+        std::fs::write(&file2, serde_json::to_vec(&other).unwrap()).unwrap();
+        let err = install_calibration_file(&file2, None, tmp.path(), &o).unwrap_err();
+        assert!(matches!(err, FetchError::AlreadyInstalled { .. }), "{err}");
+        assert_eq!(std::fs::read(&got.path).unwrap(), bytes);
+        let forced = CalibrationOptions {
+            force: true,
+            ..o.clone()
+        };
+        assert!(
+            !install_calibration_file(&file2, None, tmp.path(), &forced)
+                .unwrap()
+                .reused
+        );
+        // An explicit version names the folder; --sha256 is checked.
+        let tmp2 = tempfile::tempdir().unwrap();
+        let given = CalibrationOptions {
+            sha256: Some(sha_of(&bytes)),
+            ..o.clone()
+        };
+        let got = install_calibration_file(&file, Some("0.2.0"), tmp2.path(), &given).unwrap();
+        assert!(got.path.ends_with("calibration/0.2.0/calibration.json"));
+        assert_eq!(got.provenance.sha256_from, "given");
+    }
+
+    #[test]
+    fn from_file_refuses_a_wrong_sha_a_wrong_licence_and_an_invalid_file() {
+        let src = tempfile::tempdir().unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let good = src.path().join("good.json");
+        std::fs::write(&good, invented_calibration(LICENCE)).unwrap();
+        let wrong = CalibrationOptions {
+            sha256: Some("0".repeat(64)),
+            ..CalibrationOptions::default()
+        };
+        let err = install_calibration_file(&good, None, tmp.path(), &wrong).unwrap_err();
+        assert!(matches!(err, FetchError::PinMismatch { .. }), "{err}");
+        let lic = src.path().join("lic.json");
+        std::fs::write(&lic, invented_calibration("MIT")).unwrap();
+        let err = install_calibration_file(&lic, None, tmp.path(), &CalibrationOptions::default())
+            .unwrap_err();
+        assert!(
+            matches!(err, FetchError::CalibrationLicence { .. }),
+            "{err}"
+        );
+        let bad = src.path().join("bad.json");
+        std::fs::write(&bad, b"{}").unwrap();
+        let err = install_calibration_file(&bad, None, tmp.path(), &CalibrationOptions::default())
+            .unwrap_err();
+        assert!(matches!(err, FetchError::InvalidCalibration(_)), "{err}");
+        let err = install_calibration_file(
+            &src.path().join("none.json"),
+            None,
+            tmp.path(),
+            &CalibrationOptions::default(),
+        )
+        .unwrap_err();
+        assert!(matches!(err, FetchError::Io { .. }), "{err}");
+        let tiny = CalibrationOptions {
+            max_bytes: 10,
+            ..CalibrationOptions::default()
+        };
+        let err = install_calibration_file(&good, None, tmp.path(), &tiny).unwrap_err();
+        assert!(matches!(err, FetchError::TooLarge { .. }), "{err}");
+        nothing_cached(tmp.path());
+    }
+
+    /// `REQUIRED_KEYS` is the schema's own top-level `required` list.
+    #[test]
+    fn required_keys_equal_the_schema() {
+        let schema: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/schema/calibration.schema.json"
+            ))
+            .unwrap(),
+        )
+        .unwrap();
+        let req: Vec<&str> = schema["required"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect();
+        assert_eq!(req, REQUIRED_KEYS);
     }
 }

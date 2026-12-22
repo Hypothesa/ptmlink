@@ -1,8 +1,8 @@
 {
   "title": "ptmlink: Kinase Library motif scores, percentiles and ranks for PTM sites",
-  "description": "ptmlink links each post-translational modification site to the enzymes likely to modify it: Kinase Library motif scores, percentiles and ranks, computed from sequence only (version 0.1; network context, an expression gate and calibrated probabilities are planned for 0.2). Rust core, command line and Python bindings. Contains no third-party data.",
+  "description": "ptmlink links each post-translational modification site to the enzymes likely to modify it: Kinase Library motif scores, percentiles and ranks, computed from sequence only (version 0.2: motif scores, optional network context from OmniPath and STRING, an expression gate and a calibration you fit yourself; no fitted calibration is part of this record). Rust core, command line and Python bindings. Contains no third-party data.",
   "upload_type": "software",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "language": "eng",
   "creators": [
     {

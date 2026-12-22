@@ -7,6 +7,11 @@ Arguments:
           The bundle folder (the one `score --out` wrote)
 
 Options:
+      --calibration <FILE>
+          The calibration.json the bundle was scored with: its sha256 and the facts the manifest
+          copied from it are then compared with the file (without it the block's sha256 cannot be
+          checked)
+
   -q, --quiet
           Show nothing on stdout or as progress, except errors (a warning still prints)
 

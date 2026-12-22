@@ -1,14 +1,22 @@
 //! The streaming bundle writer (see the [module docs](super)).
 
 use super::dedup::{Cand, beats};
-use super::tables::{SITES_COLUMNS, edges_schema, links_schema};
-use super::{EDGE_SCORE_KIND, EDGE_SOURCE_DB, KL_LICENCE, csvw, manifest};
+use super::tables::{GATE_COLUMN, PROBABILITY_COLUMN, SITES_COLUMNS, edges_schema, links_schema};
+use super::{
+    EDGE_SCORE_KIND, EDGE_SCORE_KIND_PROBABILITY, EDGE_SOURCE_DB, KL_LICENCE, csvw, manifest,
+};
+use crate::calibrate::model::{Calibration, CalibrationCounts, LinkInput};
+use crate::context::{CONTEXT_COLUMNS, ContextCounts, ContextTable};
+use crate::data::Kind;
 use crate::data::cache::{Cache, hex};
+use crate::expression::{ExpressionTable, GateCounts};
 use crate::links::{Links, LinksChunk, ScoreStats};
 use crate::score::Options;
 use crate::seq::{ReadReport, SequenceStore};
 use crate::sites::{SiteStatus, SiteTable};
-use arrow_array::builder::{Float64Builder, Int8Builder, StringBuilder, UInt32Builder};
+use arrow_array::builder::{
+    BooleanBuilder, Float64Builder, Int8Builder, StringBuilder, UInt32Builder,
+};
 use arrow_array::{ArrayRef, RecordBatch};
 use parquet::arrow::ArrowWriter;
 use parquet::basic::Compression;
@@ -244,16 +252,25 @@ pub struct BundleSummary {
     pub sites: usize,
     /// Links that have no edge (no enzyme accession or no site id).
     pub edges_not_written: u64,
+    /// The counts of the network context (per network, null links by reason), when the run had context.
+    pub context: Option<ContextCounts>,
+    /// The counts of the expression gate (links by value, kinases detected), when the run had one.
+    pub gate: Option<GateCounts>,
+    /// The counts of the probabilities (links with and without one, imputed features), when a calibration was applied.
+    pub calibration: Option<CalibrationCounts>,
     /// Links that share an (enzyme, site) with a better link and so are not an edge of their own.
     pub edges_collapsed: u64,
 }
 
-struct Pq {
+pub(crate) struct Pq {
     w: ArrowWriter<BufWriter<File>>,
 }
 
 impl Pq {
-    fn create(path: &Path, schema: Arc<arrow_schema::Schema>) -> Result<Pq, BundleError> {
+    pub(crate) fn create(
+        path: &Path,
+        schema: Arc<arrow_schema::Schema>,
+    ) -> Result<Pq, BundleError> {
         let file = File::create(path).map_err(|source| BundleError::Io {
             path: path.to_path_buf(),
             source,
@@ -270,13 +287,13 @@ impl Pq {
         })?;
         Ok(Pq { w })
     }
-    fn write(&mut self, path: &Path, batch: &RecordBatch) -> Result<(), BundleError> {
+    pub(crate) fn write(&mut self, path: &Path, batch: &RecordBatch) -> Result<(), BundleError> {
         self.w.write(batch).map_err(|e| BundleError::Parquet {
             path: path.to_path_buf(),
             message: e.to_string(),
         })
     }
-    fn close(self, path: &Path) -> Result<(), BundleError> {
+    pub(crate) fn close(self, path: &Path) -> Result<(), BundleError> {
         let mut inner = self.w.into_inner().map_err(|e| BundleError::Parquet {
             path: path.to_path_buf(),
             message: e.to_string(),
@@ -302,6 +319,9 @@ pub struct BundleWriter<'a> {
     counters: Counters,
     reference: String,
     write_time: f64,
+    context: Option<(ContextTable, ContextCounts)>,
+    gate: Option<(ExpressionTable, GateCounts)>,
+    calibration: Option<(Calibration, CalibrationCounts)>,
 }
 
 fn io_err(path: &Path) -> impl FnOnce(std::io::Error) -> BundleError + '_ {
@@ -318,6 +338,44 @@ impl<'a> BundleWriter<'a> {
     /// `manifest.json`) are removed first and nothing else is touched; a `manifest.json` that is not a ptmlink manifest
     /// ([`BundleError::NotABundle`]) stops the run before anything is removed.
     pub fn create(dir: &Path, spec: BundleSpec<'a>) -> Result<Self, BundleError> {
+        Self::create_with_context(dir, spec, None)
+    }
+
+    /// As [`BundleWriter::create`], with the network context of the run: `links.parquet` (and `links.csv`) then have
+    /// the four context columns, and the manifest has the `context` block. The columns are present, null where a
+    /// network was omitted, whenever a [`ContextTable`] is given.
+    pub fn create_with_context(
+        dir: &Path,
+        spec: BundleSpec<'a>,
+        context: Option<ContextTable>,
+    ) -> Result<Self, BundleError> {
+        Self::create_with(dir, spec, context, None)
+    }
+
+    /// As [`BundleWriter::create_with_context`], with the expression gate of the run: `links.parquet` (and `links.csv`)
+    /// then have the nullable boolean `gate` column, last, and the manifest has the `gate` block. The kinome counts
+    /// of the block are those of the matrices this run scores (canonical ones unless `include_noncanonical`).
+    pub fn create_with(
+        dir: &Path,
+        spec: BundleSpec<'a>,
+        context: Option<ContextTable>,
+        gate: Option<ExpressionTable>,
+    ) -> Result<Self, BundleError> {
+        Self::create_calibrated(dir, spec, context, gate, None)
+    }
+
+    /// As [`BundleWriter::create_with`], with a calibration to apply: `links.parquet` (and `links.csv`) then have the
+    /// nullable `probability` column, last; `edges.parquet` has the probability as `score` with `score_kind`
+    /// `probability` (the edge of a pair is the link with the highest probability, see `docs/formats.md`); and the
+    /// manifest has the `calibration` block. The caller has already checked the calibration against the run
+    /// ([`Calibration::mismatches`]).
+    pub fn create_calibrated(
+        dir: &Path,
+        spec: BundleSpec<'a>,
+        context: Option<ContextTable>,
+        gate: Option<ExpressionTable>,
+        calibration: Option<Calibration>,
+    ) -> Result<Self, BundleError> {
         std::fs::create_dir_all(dir).map_err(io_err(dir))?;
         let busy = std::fs::read_dir(dir)
             .map_err(io_err(dir))?
@@ -348,17 +406,45 @@ impl<'a> BundleWriter<'a> {
                 std::fs::remove_file(&p).map_err(io_err(&p))?;
             }
         }
-        let links = Pq::create(&dir.join("links.parquet"), links_schema())?;
+        let links = Pq::create(
+            &dir.join("links.parquet"),
+            links_schema(context.is_some(), gate.is_some(), calibration.is_some()),
+        )?;
         let edges = Pq::create(&dir.join("edges.parquet"), edges_schema())?;
         let csv = if spec.csv {
             let p = dir.join("links.csv");
             let mut w = BufWriter::new(File::create(&p).map_err(io_err(&p))?);
-            csvw::row(&mut w, &super::LINKS_COLUMNS).map_err(io_err(&p))?;
+            let mut header: Vec<&str> = super::LINKS_COLUMNS.to_vec();
+            if context.is_some() {
+                header.extend(CONTEXT_COLUMNS);
+            }
+            if gate.is_some() {
+                header.push(GATE_COLUMN);
+            }
+            if calibration.is_some() {
+                header.push(PROBABILITY_COLUMN);
+            }
+            csvw::row(&mut w, &header).map_err(io_err(&p))?;
             Some(w)
         } else {
             None
         };
         let n = spec.sites.records.len();
+        let gate = gate.map(|t| {
+            let o = &spec.options;
+            let ids = [Kind::SerThr, Kind::Tyrosine]
+                .into_iter()
+                .filter_map(|k| spec.cache.kind(k))
+                .flat_map(|kc| {
+                    kc.kinases()
+                        .iter()
+                        .filter(|k| o.include_noncanonical || k.is_canonical())
+                        .map(|k| Some(k.uniprot_id.as_str()))
+                })
+                .collect::<Vec<_>>();
+            let counts = GateCounts::for_kinome(&t, ids);
+            (t, counts)
+        });
         Ok(BundleWriter {
             dir: dir.to_path_buf(),
             spec,
@@ -370,6 +456,12 @@ impl<'a> BundleWriter<'a> {
             counters: Counters::default(),
             reference: manifest::edge_reference(),
             write_time: 0.0,
+            context: context.map(|t| {
+                let c = t.counts();
+                (t, c)
+            }),
+            gate,
+            calibration: calibration.map(|c| (c, CalibrationCounts::default())),
         })
     }
 
@@ -406,6 +498,38 @@ impl<'a> BundleWriter<'a> {
                 )));
             }
         }
+        // Context, gate and probability of every link, in link order, before the edges are chosen: the edge of a pair
+        // is the link with the best edge score, which is the probability when a calibration is applied.
+        let mut ctx_vals: Vec<Option<[Option<f64>; 4]>> = Vec::with_capacity(n);
+        let mut gate_vals: Vec<Option<Option<bool>>> = Vec::with_capacity(n);
+        let mut probs: Vec<Option<f64>> = Vec::with_capacity(n);
+        for i in 0..n {
+            let row = c.site[i];
+            let eid = c.enzyme_id(i);
+            let ctx: Option<[Option<f64>; 4]> = self.context.as_mut().map(|(t, counts)| {
+                t.link(counts, eid, self.spec.sites.records[row].uniprot.as_ref())
+            });
+            let gate: Option<Option<bool>> = self.gate.as_mut().map(|(t, counts)| {
+                let g = t.gate(eid);
+                counts.count_link(g);
+                g.ok()
+            });
+            let prob = self.calibration.as_mut().and_then(|(cal, counts)| {
+                cal.probability(
+                    &LinkInput {
+                        percentile: Some(c.percentile[i]).filter(|x| !x.is_nan()),
+                        log2_score: Some(c.log2_score[i]).filter(|x| !x.is_nan()),
+                        context: ctx.unwrap_or([None; 4]),
+                        gate: gate.flatten(),
+                    },
+                    counts,
+                )
+            });
+            ctx_vals.push(ctx);
+            gate_vals.push(gate);
+            probs.push(prob);
+        }
+        let calibrated = self.calibration.is_some();
         // The edge of each (enzyme, site): the best link among the links of the site (see `dedup`).
         let mut is_edge = vec![false; n];
         let mut at = 0;
@@ -424,7 +548,11 @@ impl<'a> BundleWriter<'a> {
                 for i in at..end {
                     let Some(e) = c.enzyme_id(i) else { continue };
                     let cand = |i: usize| Cand {
-                        percentile: Some(c.percentile[i]).filter(|x| !x.is_nan()),
+                        percentile: if calibrated {
+                            probs[i]
+                        } else {
+                            Some(c.percentile[i]).filter(|x| !x.is_nan())
+                        },
                         log2: Some(c.log2_score[i]).filter(|x| !x.is_nan()),
                         matrix: c.matrix(i),
                     };
@@ -461,7 +589,12 @@ impl<'a> BundleWriter<'a> {
         let mut e_ver = StringBuilder::new();
         let mut e_ref = StringBuilder::new();
         let mut e_lic = StringBuilder::new();
+        let mut ctx_cols: Vec<Float64Builder> = (0..CONTEXT_COLUMNS.len())
+            .map(|_| Float64Builder::new())
+            .collect();
         let mut e_kind = StringBuilder::new();
+        let mut gate_col = BooleanBuilder::new();
+        let mut prob_col = Float64Builder::new();
         let mut csv_line: Vec<String> = Vec::new();
         let version = self.spec.library.version.as_deref();
         let mut edges_in_chunk = 0u64;
@@ -488,6 +621,19 @@ impl<'a> BundleWriter<'a> {
             rank_p.append_option(rp);
             rank_s.append_option(rs);
             input_row.append_value(input);
+            let ctx = ctx_vals[i];
+            if let Some(values) = &ctx {
+                for (b, v) in ctx_cols.iter_mut().zip(values) {
+                    b.append_option(*v);
+                }
+            }
+            let gate = gate_vals[i];
+            if let Some(g) = gate {
+                gate_col.append_option(g);
+            }
+            if calibrated {
+                prob_col.append_option(probs[i]);
+            }
             if p.is_none() {
                 self.counters.missing_percentile += 1;
             }
@@ -504,13 +650,17 @@ impl<'a> BundleWriter<'a> {
                     e_tgt.append_value(s);
                     e_type.append_value("enzyme->site");
                     e_sign.append_value(1);
-                    e_score.append_option(p);
+                    e_score.append_option(if calibrated { probs[i] } else { p });
                     e_class.append_value("predicted");
                     e_db.append_value(EDGE_SOURCE_DB);
                     e_ver.append_option(version);
                     e_ref.append_value(&self.reference);
                     e_lic.append_value(KL_LICENCE);
-                    e_kind.append_value(EDGE_SCORE_KIND);
+                    e_kind.append_value(if calibrated {
+                        EDGE_SCORE_KIND_PROBABILITY
+                    } else {
+                        EDGE_SCORE_KIND
+                    });
                     edges_in_chunk += 1;
                 }
                 (None, _) => self.counters.edges_no_site += 1,
@@ -531,6 +681,19 @@ impl<'a> BundleWriter<'a> {
                     rs.map_or(String::new(), |x| x.to_string()),
                     input.to_string(),
                 ]);
+                if let Some(values) = &ctx {
+                    csv_line.extend(
+                        values
+                            .iter()
+                            .map(|v| v.map_or(String::new(), |x| x.to_string())),
+                    );
+                }
+                if let Some(g) = gate {
+                    csv_line.push(g.map_or(String::new(), |x| x.to_string()));
+                }
+                if calibrated {
+                    csv_line.push(probs[i].map_or(String::new(), |x| x.to_string()));
+                }
                 let refs: Vec<&str> = csv_line.iter().map(String::as_str).collect();
                 csvw::row(w, &refs).map_err(io_err(&self.dir.join("links.csv")))?;
             }
@@ -547,12 +710,29 @@ impl<'a> BundleWriter<'a> {
             Arc::new(rank_s.finish()),
             Arc::new(input_row.finish()),
         ];
+        let mut cols = cols;
+        if self.context.is_some() {
+            cols.extend(
+                ctx_cols
+                    .iter_mut()
+                    .map(|b| Arc::new(b.finish()) as ArrayRef),
+            );
+        }
+        if self.gate.is_some() {
+            cols.push(Arc::new(gate_col.finish()));
+        }
+        if calibrated {
+            cols.push(Arc::new(prob_col.finish()));
+        }
         let lp = self.dir.join("links.parquet");
-        let batch =
-            RecordBatch::try_new(links_schema(), cols).map_err(|e| BundleError::Parquet {
-                path: lp.clone(),
-                message: e.to_string(),
-            })?;
+        let batch = RecordBatch::try_new(
+            links_schema(self.context.is_some(), self.gate.is_some(), calibrated),
+            cols,
+        )
+        .map_err(|e| BundleError::Parquet {
+            path: lp.clone(),
+            message: e.to_string(),
+        })?;
         self.links.write(&lp, &batch)?;
         if edges_in_chunk > 0 {
             let cols: Vec<ArrayRef> = vec![
@@ -695,7 +875,34 @@ impl<'a> BundleWriter<'a> {
                 self.write_time + started.elapsed().as_secs_f64(),
             ),
         ]);
-        let m = manifest::build(&self.spec, stats, &self.counters, &all_timings, &outputs);
+        if let Some((t, _)) = &self.context {
+            all_timings.extend(t.timings());
+        }
+        if let Some((_, c)) = &self.gate {
+            if c.links_true + c.links_false + c.links_null_total() != self.counters.links {
+                return bad("gate counts differ from the links written".into());
+            }
+        }
+        let ctx = self.context.as_ref().map(|(t, c)| (t, c));
+        let gate = self.gate.as_ref().map(|(t, c)| (t, c));
+        let cal = self.calibration.as_ref().map(|(c, k)| (c, k));
+        if let Some((_, k)) = cal {
+            if k.links != self.counters.links
+                || k.with_probability + k.null_total() != self.counters.links
+            {
+                return bad("calibration counts differ from the links written".into());
+            }
+        }
+        let m = manifest::build(
+            &self.spec,
+            stats,
+            &self.counters,
+            &all_timings,
+            &outputs,
+            ctx,
+            gate,
+            cal,
+        );
         let mp = dir.join("manifest.json");
         // `to_string_pretty` cannot fail on a `Value`.
         let mut text = serde_json::to_string_pretty(&m).unwrap_or_default();
@@ -707,12 +914,15 @@ impl<'a> BundleWriter<'a> {
             edges: self.counters.edges,
             sites: self.spec.sites.records.len(),
             edges_not_written,
+            context: self.context.map(|(_, counts)| counts),
+            gate: self.gate.map(|(_, counts)| counts),
+            calibration: self.calibration.map(|(_, counts)| counts),
             edges_collapsed: self.counters.edges_collapsed,
         })
     }
 }
 
-fn digest_file(path: &Path) -> Result<(u64, String), BundleError> {
+pub(crate) fn digest_file(path: &Path) -> Result<(u64, String), BundleError> {
     let mut f = File::open(path).map_err(io_err(path))?;
     let mut h = Sha256::new();
     let mut buf = vec![0u8; 1 << 20];

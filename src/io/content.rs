@@ -4,13 +4,15 @@
 //! is internally consistent and has the values the writer would write for its options.)
 
 use super::check::{Finding, Severity};
+use super::dedup::DEDUP_RULE_PROBABILITY;
 use super::dedup::{Cand, DEDUP_RULE, beats};
 use super::manifest::{LICENCE_NOTES, citations_value};
-use super::{EDGE_SCORE_KIND, EDGE_SOURCE_DB, KL_LICENCE};
+use super::{EDGE_SCORE_KIND, EDGE_SCORE_KIND_PROBABILITY, EDGE_SOURCE_DB, KL_LICENCE};
 use crate::ids::{Accession, SiteId};
 use crate::percentile::{ScoringMode, round_half_even};
 use arrow_array::{
-    Array, Float64Array, Int8Array, RecordBatch, StringArray, UInt32Array, cast::AsArray,
+    Array, BooleanArray, Float64Array, Int8Array, RecordBatch, StringArray, UInt32Array,
+    cast::AsArray,
 };
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -71,6 +73,8 @@ pub(super) struct Facts {
     pub top_k: Option<u64>,
     pub db_version: Option<String>,
     pub db_version_known: bool,
+    /// The manifest has a `calibration` block: the edge score is the probability.
+    pub calibrated: bool,
 }
 
 impl Facts {
@@ -89,6 +93,7 @@ impl Facts {
             top_k: m.pointer("/options/top_k").and_then(Value::as_u64),
             db_version: version.and_then(Value::as_str).map(str::to_owned),
             db_version_known: version.is_some(),
+            calibrated: m.get("calibration").is_some_and(|c| !c.is_null()),
         }
     }
 }
@@ -130,6 +135,8 @@ struct Kept {
     site: Option<String>,
     log2: Option<f64>,
     pct: Option<f64>,
+    /// The edge score of the run: the percentile, or the probability when a calibration was applied.
+    score: Option<f64>,
     rank_score: Option<u32>,
     rank_pct: Option<u32>,
 }
@@ -158,11 +165,48 @@ pub(super) struct LinksAcc<'a> {
     csv: Option<&'a [Vec<String>]>,
     /// Parquet rows seen.
     pub rows: usize,
+    /// The manifest has a `context` block, so the four context columns are expected.
+    context: bool,
+    /// The manifest has a `gate` block, so the `gate` column is expected (last).
+    gate: bool,
+    /// What the `gate` column holds, counted from the rows.
+    pub gate_seen: GateSeen,
+    /// Null probabilities whose percentile is null (calibrated runs).
+    pub prob_null_no_percentile: u64,
+    /// Null probabilities with a percentile and no log2 score.
+    pub prob_null_no_log2: u64,
+    /// For the links that have a probability: how many have each pattern of null context columns (bits 0 to 3, in
+    /// the order of `CONTEXT_COLUMNS`) and a null gate (bit 4). The imputed counts of the `calibration` block are
+    /// recomputed from it.
+    pub prob_null_patterns: [u64; 32],
+}
+
+/// The `gate` column as read from `links.parquet`: counts by value, nulls by the reason the row's enzyme gives, and
+/// the value per distinct enzyme accession (a kinase has one gate: a second value is a finding).
+#[derive(Default)]
+pub(super) struct GateSeen {
+    pub true_links: u64,
+    pub false_links: u64,
+    pub null_by_reason: BTreeMap<&'static str, u64>,
+    pub true_enzymes: BTreeSet<String>,
+    pub false_enzymes: BTreeSet<String>,
 }
 
 impl<'a> LinksAcc<'a> {
-    pub(super) fn new(sites: &'a [SiteRow], facts: Facts, csv: Option<&'a [Vec<String>]>) -> Self {
+    pub(super) fn new(
+        sites: &'a [SiteRow],
+        facts: Facts,
+        csv: Option<&'a [Vec<String>]>,
+        context: bool,
+        gate: bool,
+    ) -> Self {
         LinksAcc {
+            context,
+            gate,
+            gate_seen: GateSeen::default(),
+            prob_null_no_percentile: 0,
+            prob_null_no_log2: 0,
+            prob_null_patterns: [0; 32],
             csv,
             rows: 0,
             sites,
@@ -185,6 +229,48 @@ impl<'a> LinksAcc<'a> {
     pub(super) fn finish(&mut self) -> Vec<u8> {
         self.flush_group();
         std::mem::take(&mut self.hash).finalize().to_vec()
+    }
+
+    /// One row of the `gate` column: null exactly when the row's enzyme has no canonical accession, and one value per
+    /// enzyme.
+    fn gate_row(&mut self, g: &BooleanArray, i: usize, enzyme: Option<&str>, row: u32) {
+        let canonical = enzyme.filter(|e| canonical_accession(e));
+        let value = (!g.is_null(i)).then(|| g.value(i));
+        match (value, canonical, enzyme) {
+            (Some(v), Some(e), _) => {
+                if v {
+                    self.gate_seen.true_links += 1;
+                    self.gate_seen.true_enzymes.insert(e.to_string());
+                } else {
+                    self.gate_seen.false_links += 1;
+                    self.gate_seen.false_enzymes.insert(e.to_string());
+                }
+                let other = if v {
+                    &self.gate_seen.false_enzymes
+                } else {
+                    &self.gate_seen.true_enzymes
+                };
+                if other.contains(e) {
+                    self.issues.add("links.values", "gate_enzyme", || {
+                        format!("enzyme {e} has both gate true and gate false (input_row {row})")
+                    });
+                }
+            }
+            (None, None, enzyme) => {
+                let reason = if enzyme.is_none() {
+                    "no_enzyme_id"
+                } else {
+                    "enzyme_id_not_accession"
+                };
+                *self.gate_seen.null_by_reason.entry(reason).or_insert(0) += 1;
+            }
+            (Some(_), None, _) => self.issues.add("links.values", "gate_null_rule", || {
+                format!("gate has a value for a link without an enzyme accession (input_row {row})")
+            }),
+            (None, Some(e), _) => self.issues.add("links.values", "gate_null_rule", || {
+                format!("gate is null for enzyme {e}, which has an accession (input_row {row})")
+            }),
+        }
     }
 
     pub(super) fn batch(&mut self, b: &RecordBatch) {
@@ -212,6 +298,24 @@ impl<'a> LinksAcc<'a> {
         else {
             return;
         };
+        let gate_col: Option<&BooleanArray> = if self.gate {
+            b.columns()
+                .get(if self.context { 14 } else { 10 })
+                .and_then(|c| c.as_any().downcast_ref::<BooleanArray>())
+        } else {
+            None
+        };
+        let prob_col: Option<&Float64Array> = if self.facts.calibrated {
+            f64s(10 + if self.context { 4 } else { 0 } + usize::from(self.gate))
+        } else {
+            None
+        };
+        let ctx_cols: Option<Vec<&Float64Array>> = if self.context {
+            let cols: Vec<&Float64Array> = (10..14).filter_map(f64s).collect();
+            (cols.len() == 4).then_some(cols)
+        } else {
+            None
+        };
         for i in 0..b.num_rows() {
             let row = input.value(i);
             let sid = cell(site, i);
@@ -225,7 +329,7 @@ impl<'a> LinksAcc<'a> {
 
             if let Some(csv) = self.csv {
                 let text = |v: Option<String>| v.unwrap_or_default();
-                let want = [
+                let mut want = vec![
                     sid.unwrap_or("").to_string(),
                     eid.unwrap_or("").to_string(),
                     cell(gene, i).unwrap_or("").to_string(),
@@ -237,11 +341,99 @@ impl<'a> LinksAcc<'a> {
                     text(rs.map(|x| x.to_string())),
                     row.to_string(),
                 ];
+                if let Some(cols) = &ctx_cols {
+                    want.extend((0..4).map(|c| {
+                        text((!cols[c].is_null(i)).then(|| cols[c].value(i).to_string()))
+                    }));
+                }
+                if let Some(g) = gate_col {
+                    want.push(text((!g.is_null(i)).then(|| g.value(i).to_string())));
+                }
+                if let Some(pc) = prob_col {
+                    want.push(text((!pc.is_null(i)).then(|| pc.value(i).to_string())));
+                }
                 if csv.get(self.rows).is_none_or(|r| r.as_slice() != want) {
                     let at = self.rows + 1;
                     self.issues.add("links.csv", "differs", || {
                         format!("links.csv row {at} is not the same as row {at} of links.parquet")
                     });
+                }
+            }
+            if let Some(cols) = &ctx_cols {
+                let v: Vec<Option<f64>> = (0..4)
+                    .map(|c| (!cols[c].is_null(i)).then(|| cols[c].value(i)))
+                    .collect();
+                for (c, x) in v.iter().enumerate() {
+                    let raw = c % 2 == 0;
+                    if let Some(x) = x {
+                        let bad = !x.is_finite() || *x < 0.0 || (raw && *x > 1.0);
+                        if bad {
+                            self.issues.add("links.values", "context_range", || {
+                                format!(
+                                    "{} is {x} for input_row {row}; a raw context is a probability in 0 to 1 and a degree-corrected one is >= 0",
+                                    crate::context::CONTEXT_COLUMNS[c]
+                                )
+                            });
+                        }
+                    }
+                }
+                for n in [0, 2] {
+                    if v[n].is_none() && v[n + 1].is_some() {
+                        self.issues
+                            .add("links.values", "context_dc_without_raw", || {
+                                format!(
+                                    "{} has a value but {} is null (input_row {row})",
+                                    crate::context::CONTEXT_COLUMNS[n + 1],
+                                    crate::context::CONTEXT_COLUMNS[n]
+                                )
+                            });
+                    }
+                }
+            }
+            if let Some(g) = gate_col {
+                self.gate_row(g, i, eid, row);
+            }
+            let prob = prob_col.and_then(|pc| (!pc.is_null(i)).then(|| pc.value(i)));
+            if prob.is_some() {
+                let mut bits = 0usize;
+                if let Some(cols) = &ctx_cols {
+                    for (c, col) in cols.iter().enumerate() {
+                        if col.is_null(i) {
+                            bits |= 1 << c;
+                        }
+                    }
+                } else {
+                    bits |= 0b1111;
+                }
+                if gate_col.is_none_or(|g| g.is_null(i)) {
+                    bits |= 1 << 4;
+                }
+                self.prob_null_patterns[bits] += 1;
+            }
+            if let Some(pc) = prob_col {
+                let _ = pc;
+                if prob.is_some_and(|v| !v.is_finite() || !(0.0..=1.0).contains(&v)) {
+                    self.issues.add("links.values", "probability_range", || {
+                        format!(
+                            "probability {prob:?} for input_row {row} is not a number from 0 to 1"
+                        )
+                    });
+                }
+                // Null exactly when the percentile or the log2 score is null.
+                match (prob, p, l2) {
+                    (None, None, _) => self.prob_null_no_percentile += 1,
+                    (None, Some(_), None) => self.prob_null_no_log2 += 1,
+                    (None, Some(_), Some(_)) => {
+                        self.issues.add("links.values", "probability_null", || {
+                            format!("probability is null for input_row {row}, which has a percentile and a log2 score")
+                        });
+                    }
+                    (Some(_), None, _) | (Some(_), _, None) => {
+                        self.issues.add("links.values", "probability_null", || {
+                            format!("probability has a value for input_row {row}, which has no percentile or no log2 score")
+                        });
+                    }
+                    (Some(_), Some(_), Some(_)) => {}
                 }
             }
             self.rows += 1;
@@ -382,6 +574,7 @@ impl<'a> LinksAcc<'a> {
                 site: sid.map(str::to_owned),
                 log2: l2,
                 pct: p,
+                score: if self.facts.calibrated { prob } else { p },
                 rank_score: rs,
                 rank_pct: rp,
             });
@@ -413,7 +606,7 @@ impl<'a> LinksAcc<'a> {
             let mut best: BTreeMap<&str, usize> = BTreeMap::new();
             fn cand(k: &Kept) -> Cand<'_> {
                 Cand {
-                    percentile: k.pct,
+                    percentile: k.score,
                     log2: k.log2,
                     matrix: k.matrix.as_str(),
                 }
@@ -438,7 +631,7 @@ impl<'a> LinksAcc<'a> {
             for i in idx {
                 let k = &group[i];
                 if let (Some(e), Some(s)) = (k.enzyme.as_deref(), k.site.as_deref()) {
-                    feed(&mut self.hash, e, s, k.pct);
+                    feed(&mut self.hash, e, s, k.score);
                 }
             }
         }
@@ -554,7 +747,15 @@ impl EdgesAcc {
             constant("evidence_class", cell(class, i), Some("predicted"));
             constant("source_db", cell(db, i), Some(EDGE_SOURCE_DB));
             constant("licence", cell(lic, i), Some(KL_LICENCE));
-            constant("score_kind", cell(kind, i), Some(EDGE_SCORE_KIND));
+            constant(
+                "score_kind",
+                cell(kind, i),
+                Some(if self.facts.calibrated {
+                    EDGE_SCORE_KIND_PROBABILITY
+                } else {
+                    EDGE_SCORE_KIND
+                }),
+            );
             constant(
                 "reference",
                 cell(reference, i),
@@ -571,9 +772,17 @@ impl EdgesAcc {
                     )
                 });
             }
-            if p.is_some_and(|v| !(0.0..=100.0).contains(&v)) {
+            let top = if self.facts.calibrated { 1.0 } else { 100.0 };
+            if p.is_some_and(|v| !v.is_finite() || !(0.0..=top).contains(&v)) {
                 self.issues.add("edges.values", "score", || {
-                    format!("score {p:?} is outside 0 to 100 (v0.1: the percentile)")
+                    format!(
+                        "score {p:?} is outside 0 to {top} ({})",
+                        if self.facts.calibrated {
+                            "the probability of a calibrated run"
+                        } else {
+                            "v0.1: the percentile"
+                        }
+                    )
                 });
             }
             feed(&mut self.hash, source, target, p);
@@ -619,11 +828,57 @@ pub(super) fn manifest_constants(m: &Value, has_scores: bool) -> Vec<String> {
     };
     want("/citations", citations_value());
     want("/edges/source_db", Value::String(EDGE_SOURCE_DB.into()));
-    want("/edges/score_kind", Value::String(EDGE_SCORE_KIND.into()));
-    want("/edges/dedup_rule", Value::String(DEDUP_RULE.into()));
+    let calibrated = m.get("calibration").is_some_and(|c| !c.is_null());
+    want(
+        "/edges/score_kind",
+        Value::String(
+            if calibrated {
+                EDGE_SCORE_KIND_PROBABILITY
+            } else {
+                EDGE_SCORE_KIND
+            }
+            .into(),
+        ),
+    );
+    want(
+        "/edges/dedup_rule",
+        Value::String(
+            if calibrated {
+                DEDUP_RULE_PROBABILITY
+            } else {
+                DEDUP_RULE
+            }
+            .into(),
+        ),
+    );
     want("/generator/name", Value::String("ptmlink".into()));
     want("/licences/notes", serde_json::json!(LICENCE_NOTES));
-    want("/licences/no_redistribution", Value::Bool(false));
+    // No redistribution: false, unless a network input says otherwise (or states no licence at all).
+    let network_forbids = m
+        .pointer("/context/networks")
+        .and_then(Value::as_object)
+        .is_some_and(|nets| {
+            nets.values().filter(|n| !n.is_null()).any(|n| {
+                n.get("kind").and_then(Value::as_str) == Some("omnipath")
+                    && match n.get("licences_block") {
+                        Some(Value::Object(b)) => {
+                            b.get("no_redistribution").and_then(Value::as_bool) == Some(true)
+                                || b.get("licences")
+                                    .and_then(Value::as_array)
+                                    .is_none_or(Vec::is_empty)
+                        }
+                        _ => true,
+                    }
+            })
+        });
+    // ... or a curated resource of the calibration has an unknown licence
+    let curated_unknown = m
+        .pointer("/calibration/licence")
+        .is_some_and(crate::calibrate::model::curated_licence_unknown);
+    want(
+        "/licences/no_redistribution",
+        Value::Bool(network_forbids || curated_unknown),
+    );
     want("/inputs/library/licence", Value::String(KL_LICENCE.into()));
     if has_scores {
         want("/licences/non_commercial", Value::Bool(true));

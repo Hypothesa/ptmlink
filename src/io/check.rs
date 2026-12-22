@@ -52,7 +52,7 @@ use arrow_array::RecordBatch;
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::io::Read;
 use std::panic::AssertUnwindSafe;
@@ -113,9 +113,20 @@ pub struct CheckReport {
 /// `manifest.unreadable`, `manifest.schema`, `file.missing`, `file.unreadable`, `file.bytes`, `file.sha256`,
 /// `outputs.incomplete`, `parquet.unreadable`, `parquet.columns`, `sites.unreadable`, `sites.columns`, `counts.rows`,
 /// `counts.identity`, `licence.kinase_library`, `manifest.constants`, `links.values`, `links.sites`, `links.order`,
-/// `links.csv`, `edges.values`, `edges.derivation`, `sites.links`, `sites.rows`.
+/// `links.csv`, `edges.values`, `edges.derivation`, `sites.links`, `sites.rows`, and for a calibrated bundle
+/// `calibration.features`, `calibration.context` and (with the file) `calibration.file`.
 pub fn check_bundle(dir: &Path) -> CheckReport {
-    let mut c = Checks::default();
+    check_bundle_against(dir, None)
+}
+
+/// As [`check_bundle`], and, when `calibration` is given, the manifest's `calibration` block is also compared with that
+/// `calibration.json` (its sha256 and the facts copied from it: `calibration.file`). Without the file the sha256 of the
+/// block cannot be checked: it is a record of a file the bundle does not hold.
+pub fn check_bundle_against(dir: &Path, calibration: Option<&Path>) -> CheckReport {
+    let mut c = Checks {
+        calibration_file: calibration.map(Path::to_path_buf),
+        ..Checks::default()
+    };
     c.run(dir);
     let ok = !c.findings.iter().any(|f| f.severity == Severity::Error);
     CheckReport {
@@ -127,6 +138,7 @@ pub fn check_bundle(dir: &Path) -> CheckReport {
 #[derive(Default)]
 struct Checks {
     findings: Vec<Finding>,
+    calibration_file: Option<std::path::PathBuf>,
 }
 
 impl Checks {
@@ -185,26 +197,47 @@ impl Checks {
         };
         let declared = self.check_outputs(dir, &manifest, &names);
         let facts = Facts::from_manifest(&manifest);
+        // The context columns are in the tables if and only if the manifest has a `context` block.
+        let has_ctx = manifest.get("context").is_some_and(|c| !c.is_null());
+        // The `gate` column is in the tables if and only if the manifest has a `gate` block (it is the last column).
+        let has_gate = manifest.get("gate").is_some_and(|c| !c.is_null());
+        // The `probability` column is in the links table if and only if the manifest has a `calibration` block (last).
+        let has_cal = manifest.get("calibration").is_some_and(|c| !c.is_null());
         let sites = self.check_sites(dir, &declared);
         let mut content = Issues::default();
         let site_info: Option<Vec<SiteRow>> =
             sites.as_ref().map(|s| site_rows(&s.rows, &mut content));
-        let csv_rows = self.read_links_csv(dir, &declared);
+        let csv_rows = self.read_links_csv(dir, &declared, has_ctx, has_gate, has_cal);
         // The rows of both tables are visited while they are decoded; the content checks need sites.csv, so they
         // are skipped when it cannot be read (reported already).
         let mut links_acc = site_info
             .as_deref()
-            .map(|s| LinksAcc::new(s, facts.clone(), csv_rows.as_deref()));
+            .map(|s| LinksAcc::new(s, facts.clone(), csv_rows.as_deref(), has_ctx, has_gate));
         let mut edges_acc = EdgesAcc::new(facts.clone());
-        let links = self.check_table(dir, "links.parquet", LINKS_SCHEMA, &declared, &mut |b| {
-            if let Some(a) = links_acc.as_mut() {
-                a.batch(b);
-            }
-        });
-        let edges = self.check_table(dir, "edges.parquet", EDGES_SCHEMA, &declared, &mut |b| {
-            edges_acc.batch(b);
-        });
+        let links = self.check_table(
+            dir,
+            "links.parquet",
+            LINKS_SCHEMA,
+            &declared,
+            (has_ctx, has_gate, has_cal),
+            &mut |b| {
+                if let Some(a) = links_acc.as_mut() {
+                    a.batch(b);
+                }
+            },
+        );
+        let edges = self.check_table(
+            dir,
+            "edges.parquet",
+            EDGES_SCHEMA,
+            &declared,
+            (false, false, false),
+            &mut |b| {
+                edges_acc.batch(b);
+            },
+        );
         self.check_identities(&manifest);
+        self.check_context(&manifest, links.as_ref());
         if let Some(rows) = links.as_ref().map(|t| t.rows) {
             if let Some(w) = count(&manifest, "counts.links.written") {
                 if rows != w {
@@ -277,6 +310,8 @@ impl Checks {
                 }
             }
             self.check_links_vs_sites(&acc, site_info, &manifest);
+            self.check_gate(&manifest, &acc, links.as_ref());
+            self.check_calibration(&manifest, &acc, links.as_ref());
             if let Some(w) = count(&manifest, "counts.edges.links_with_ids") {
                 if w != acc.edgeable {
                     self.error(
@@ -326,6 +361,9 @@ impl Checks {
         &mut self,
         dir: &Path,
         declared: &BTreeMap<String, u64>,
+        context: bool,
+        gate: bool,
+        calibration: bool,
     ) -> Option<Vec<Vec<String>>> {
         let p = dir.join("links.csv");
         if !p.is_file() {
@@ -346,7 +384,16 @@ impl Checks {
             }
         };
         let (header, rows) = records.split_first()?;
-        let want: Vec<&str> = super::LINKS_COLUMNS.to_vec();
+        let mut want: Vec<&str> = super::LINKS_COLUMNS.to_vec();
+        if context {
+            want.extend(crate::context::CONTEXT_COLUMNS);
+        }
+        if gate {
+            want.push(super::GATE_COLUMN);
+        }
+        if calibration {
+            want.push(super::PROBABILITY_COLUMN);
+        }
         if header.iter().map(String::as_str).collect::<Vec<_>>() != want
             || rows.iter().any(|r| r.len() != want.len())
         {
@@ -519,6 +566,7 @@ impl Checks {
         file: &str,
         schema_text: &str,
         declared: &BTreeMap<String, u64>,
+        optional: (bool, bool, bool),
         visit: &mut dyn FnMut(&RecordBatch),
     ) -> Option<Table> {
         let p = dir.join(file);
@@ -535,7 +583,7 @@ impl Checks {
                 return None;
             }
         };
-        for problem in column_problems(&table.columns, &schema) {
+        for problem in column_problems(&table.columns, &schema, optional) {
             self.error("parquet.columns", format!("{file}: {problem}"));
         }
         if let Some(d) = declared.get(file) {
@@ -721,6 +769,559 @@ impl Checks {
         );
     }
 
+    /// The `gate` block against the links: the column is there exactly when the block is (checked with the columns), the
+    /// counts of true, false and null links equal the manifest's, the nulls are those of the links without an enzyme
+    /// accession, a kinase has one value, and the block's own sums agree. What the bundle cannot show is whether the
+    /// expressed list was the one named: the file's sha256 is recorded, not checkable here.
+    /// The `calibration` block against the `probability` column: counts, nulls and their reasons.
+    fn check_calibration(
+        &mut self,
+        m: &Value,
+        acc: &super::content::LinksAcc<'_>,
+        links: Option<&Table>,
+    ) {
+        let Some(c) = m.get("calibration").filter(|c| !c.is_null()) else {
+            return;
+        };
+        let get = |p: &str| count(c, p);
+        let written = count(m, "counts.links.written");
+        let mut identity = |ok: Option<bool>, what: &str| {
+            if ok == Some(false) {
+                self.findings.push(Finding {
+                    severity: Severity::Error,
+                    code: "counts.identity",
+                    message: format!("calibration: {what} does not hold"),
+                });
+            }
+        };
+        identity(
+            match (get("counts.links"), written) {
+                (Some(l), Some(w)) => Some(l == w),
+                _ => None,
+            },
+            "counts.links = counts.links.written",
+        );
+        identity(
+            match (
+                get("counts.with_probability"),
+                get("counts.null"),
+                get("counts.links"),
+            ) {
+                (Some(p), Some(n), Some(l)) => Some(p + n == l),
+                _ => None,
+            },
+            "with_probability + null = links",
+        );
+        identity(
+            sum_map(c, "counts.null_by_reason")
+                .zip(get("counts.null"))
+                .map(|(a, b)| a == b),
+            "sum(null_by_reason) = null",
+        );
+        identity(
+            get("counts.null")
+                .zip(links.map(|t| t.nulls.get("probability").copied().unwrap_or(0)))
+                .map(|(a, b)| a == b),
+            "counts.null = the null probabilities of links.parquet",
+        );
+        let by = |k: &str| {
+            c.pointer(&format!("/counts/null_by_reason/{k}"))
+                .and_then(Value::as_u64)
+                .unwrap_or(0)
+        };
+        identity(
+            Some(by("no_percentile") == acc.prob_null_no_percentile),
+            "null_by_reason.no_percentile = the links whose percentile is null",
+        );
+        identity(
+            Some(by("no_log2_score") == acc.prob_null_no_log2),
+            "null_by_reason.no_log2_score = the links with a percentile and no log2 score",
+        );
+        self.check_calibration_features(m, c, acc);
+        self.check_calibration_context(m, c);
+        self.check_calibration_file(c);
+    }
+
+    /// The feature list is the one the model's networks and gate imply, and the imputed counts are what the links show.
+    fn check_calibration_features(
+        &mut self,
+        m: &Value,
+        c: &Value,
+        acc: &super::content::LinksAcc<'_>,
+    ) {
+        let Some(features) = c.get("features").and_then(Value::as_array) else {
+            return;
+        };
+        let names: Vec<&str> = features.iter().filter_map(Value::as_str).collect();
+        // networks of the model, in feature order: `context_N` is followed by `missing_N`
+        let nets: Vec<&str> = names
+            .iter()
+            .filter_map(|n| n.strip_prefix("context_"))
+            .collect();
+        let gate = names.contains(&"gate");
+        let mut expected: Vec<String> = vec!["logit_percentile".into(), "log2_score".into()];
+        for n in &nets {
+            expected.push(format!("context_{n}"));
+            expected.push(format!("missing_{n}"));
+        }
+        if gate {
+            expected.push("gate".into());
+            expected.push("gate_missing".into());
+        }
+        let known = |n: &&str| matches!(*n, "omnipath" | "string");
+        if names != expected || !nets.iter().all(known) || nets.windows(2).any(|w| w[0] >= w[1]) {
+            self.error(
+                "calibration.features",
+                format!(
+                    "calibration.features is {names:?}; a model with the networks {nets:?}{} has the features {expected:?} in that order",
+                    if gate { " and the gate" } else { "" }
+                ),
+            );
+            return;
+        }
+        // the model's networks and the gate are those of the bundle
+        let bundle_nets: Vec<&str> = ["omnipath", "string"]
+            .into_iter()
+            .filter(|n| {
+                m.pointer(&format!("/context/networks/{n}"))
+                    .is_some_and(|v| !v.is_null())
+            })
+            .collect();
+        let has_gate = m.get("gate").is_some_and(|g| !g.is_null());
+        if nets != bundle_nets || gate != has_gate {
+            self.error(
+                "calibration.features",
+                format!(
+                    "calibration.features has the networks {nets:?} and gate {gate}, the bundle has the networks {bundle_nets:?} and gate {has_gate}"
+                ),
+            );
+            return;
+        }
+        // Imputed counts: recomputed from the links that have a probability. Which column enters (raw or
+        // degree-corrected) is not in the manifest, so the counts must agree with at least one choice for each network.
+        let counts = c.pointer("/counts/imputed");
+        let listed = |k: &str| {
+            counts
+                .and_then(|i| i.get(k))
+                .and_then(Value::as_u64)
+                .unwrap_or(0)
+        };
+        let n_pat = |f: &dyn Fn(usize) -> bool| -> u64 {
+            (0..32)
+                .filter(|b| f(*b))
+                .map(|b| acc.prob_null_patterns[b])
+                .sum()
+        };
+        let slot = |n: &str| if n == "omnipath" { 0 } else { 2 };
+        let gate_null = n_pat(&|b| b >> 4 & 1 == 1);
+        let with = c
+            .pointer("/counts/links_with_imputation")
+            .and_then(Value::as_u64);
+        let listed_keys: Vec<&str> = counts
+            .and_then(Value::as_object)
+            .map(|o| o.keys().map(String::as_str).collect())
+            .unwrap_or_default();
+        let mut allowed: BTreeSet<String> = nets.iter().map(|n| format!("context_{n}")).collect();
+        if gate {
+            allowed.insert("gate".into());
+        }
+        let stray = listed_keys.iter().find(|k| !allowed.contains(**k));
+        let mut fits = false;
+        for variant in 0..(1usize << nets.len()) {
+            let used: Vec<usize> = nets
+                .iter()
+                .enumerate()
+                .map(|(j, n)| slot(n) + (variant >> j & 1))
+                .collect();
+            let per_net_ok = nets
+                .iter()
+                .zip(&used)
+                .all(|(n, u)| listed(&format!("context_{n}")) == n_pat(&|b| b >> u & 1 == 1));
+            let gate_ok = !gate || listed("gate") == gate_null;
+            let any = n_pat(&|b| used.iter().any(|u| b >> u & 1 == 1) || (gate && b >> 4 & 1 == 1));
+            if per_net_ok && gate_ok && with == Some(any) {
+                fits = true;
+                break;
+            }
+        }
+        if !fits || stray.is_some() {
+            self.error(
+                "counts.identity",
+                format!(
+                    "calibration: counts.imputed {counts:?} and links_with_imputation {with:?} do not agree with the null context and gate columns of the links that have a probability (for any choice of raw or degree-corrected column){}",
+                    stray.map_or(String::new(), |k| format!("; {k} is not a feature of the model"))
+                ),
+            );
+        }
+    }
+
+    /// A calibration was applied, so the walk and the networks of the bundle must be those it records.
+    fn check_calibration_context(&mut self, m: &Value, c: &Value) {
+        let Some(ctx) = m.get("context").filter(|x| !x.is_null()) else {
+            return;
+        };
+        let mut diffs: Vec<String> = Vec::new();
+        // The restart probability is what the calibration was fitted with; the tolerance and the iteration limit are
+        // numerical and may differ (a calibration is not refused for them).
+        let restart = |v: Option<&Value>| v.and_then(|r| r.get("restart")).and_then(Value::as_f64);
+        if restart(ctx.get("rwr")) != restart(c.get("rwr")) {
+            diffs.push(format!(
+                "rwr.restart: context says {:?}, the calibration block says {:?}",
+                restart(ctx.get("rwr")),
+                restart(c.get("rwr"))
+            ));
+        }
+        for n in ["omnipath", "string"] {
+            let net = ctx
+                .pointer(&format!("/networks/{n}"))
+                .filter(|v| !v.is_null());
+            let cal = c
+                .pointer(&format!("/networks/{n}"))
+                .filter(|v| !v.is_null());
+            if net.is_some() != cal.is_some() {
+                diffs.push(format!(
+                    "{n}: present in only one of context and the calibration block"
+                ));
+                continue;
+            }
+            let (Some(net), Some(cal)) = (net, cal) else {
+                continue;
+            };
+            let files = |v: &Value| -> BTreeMap<String, String> {
+                v.get("files")
+                    .and_then(Value::as_array)
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|f| {
+                                Some((
+                                    f.get("role")?.as_str()?.to_string(),
+                                    f.get("sha256")?.as_str()?.to_string(),
+                                ))
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            };
+            // the calibration records `files` as a role -> sha256 object, the context as a list of records
+            let cal_files: BTreeMap<String, String> = cal
+                .get("files")
+                .and_then(Value::as_object)
+                .map(|o| {
+                    o.iter()
+                        .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string())))
+                        .collect()
+                })
+                .unwrap_or_default();
+            if files(net) != cal_files {
+                diffs.push(format!("{n}: the input file hashes differ"));
+            }
+            if net.get("source_version") != cal.get("source_version") {
+                diffs.push(format!("{n}: source_version differs"));
+            }
+            let (ta, tb) = (net.get("threshold"), cal.get("string_threshold"));
+            if ta != tb {
+                diffs.push(format!(
+                    "{n}: threshold is {ta:?} in context, {tb:?} in the calibration block"
+                ));
+            }
+        }
+        if !diffs.is_empty() {
+            self.error(
+                "calibration.context",
+                format!(
+                    "the context block does not match what the applied calibration records: {}",
+                    diffs.join("; ")
+                ),
+            );
+        }
+    }
+
+    /// With the calibration file at hand: the block is a copy of it.
+    fn check_calibration_file(&mut self, c: &Value) {
+        let Some(path) = self.calibration_file.clone() else {
+            return;
+        };
+        let cal = match crate::calibrate::model::Calibration::read(&path) {
+            Ok(x) => x,
+            Err(e) => {
+                self.error("calibration.file", format!("{}: {e}", path.display()));
+                return;
+            }
+        };
+        let doc = cal.document();
+        let mut diffs: Vec<String> = Vec::new();
+        if c.get("sha256").and_then(Value::as_str) != Some(cal.sha256()) {
+            diffs.push(format!(
+                "sha256: the manifest says {:?}, the file's is {}",
+                c.get("sha256"),
+                cal.sha256()
+            ));
+        }
+        let file_features: Vec<&str> = cal.feature_names();
+        let block_features: Vec<&str> = c
+            .get("features")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
+        if file_features != block_features {
+            diffs.push(format!(
+                "features: the manifest says {block_features:?}, the file has {file_features:?}"
+            ));
+        }
+        for (key, ptr) in [
+            ("created", "/created"),
+            ("fitted_with", "/generator"),
+            ("matrix", "/requires/matrix"),
+            ("networks", "/requires/networks"),
+            ("rwr", "/requires/rwr"),
+        ] {
+            if c.get(key) != doc.pointer(ptr) {
+                diffs.push(format!("{key} differs from the file's {ptr}"));
+            }
+        }
+        if !diffs.is_empty() {
+            self.error(
+                "calibration.file",
+                format!(
+                    "the calibration block does not match {}: {}",
+                    path.display(),
+                    diffs.join("; ")
+                ),
+            );
+        }
+    }
+
+    fn check_gate(&mut self, m: &Value, acc: &super::content::LinksAcc<'_>, links: Option<&Table>) {
+        let Some(g) = m.get("gate").filter(|c| !c.is_null()) else {
+            return;
+        };
+        let mut identity = |ok: Option<bool>, what: &str| {
+            if ok == Some(false) {
+                self.findings.push(Finding {
+                    severity: Severity::Error,
+                    code: "counts.identity",
+                    message: format!("gate: {what} does not hold"),
+                });
+            }
+        };
+        let get = |p: &str| count(g, p);
+        let written = count(m, "counts.links.written");
+        identity(
+            match (
+                get("expressed.rows_read"),
+                get("expressed.accessions"),
+                get("expressed.duplicates"),
+                get("expressed.invalid"),
+            ) {
+                (Some(r), Some(a), Some(d), Some(i)) => Some(r == a + d + i),
+                _ => None,
+            },
+            "expressed.rows_read = accessions + duplicates + invalid",
+        );
+        identity(
+            get("expressed.accessions").map(|a| a >= 1),
+            "expressed.accessions >= 1 (a list with no accession is refused)",
+        );
+        identity(
+            get("expressed.invalid").map(|i| i == 0),
+            "expressed.invalid = 0 (a list with an invalid accession is refused, so none is recorded)",
+        );
+        identity(
+            match (
+                get("links.true"),
+                get("links.false"),
+                get("links.null"),
+                written,
+            ) {
+                (Some(t), Some(f), Some(n), Some(w)) => Some(t + f + n == w),
+                _ => None,
+            },
+            "links.true + false + null = counts.links.written",
+        );
+        identity(
+            sum_map(g, "links.null_by_reason")
+                .zip(get("links.null"))
+                .map(|(a, b)| a == b),
+            "links.null = sum(null_by_reason)",
+        );
+        identity(
+            match (
+                get("kinases.in_kinome"),
+                get("kinases.detected"),
+                get("kinases.not_detected"),
+            ) {
+                (Some(k), Some(d), Some(n)) => Some(k == d + n),
+                _ => None,
+            },
+            "kinases.in_kinome = detected + not_detected",
+        );
+        identity(
+            get("kinases.detected")
+                .zip(get("expressed.accessions"))
+                .map(|(d, a)| d <= a),
+            "kinases.detected <= expressed.accessions",
+        );
+        // The rows.
+        let s = &acc.gate_seen;
+        let null_rows: u64 = s.null_by_reason.values().sum();
+        for (what, rows, want) in [
+            ("true", s.true_links, get("links.true")),
+            ("false", s.false_links, get("links.false")),
+            ("null", null_rows, get("links.null")),
+        ] {
+            if want.is_some_and(|w| w != rows) {
+                self.error(
+                    "counts.rows",
+                    format!(
+                        "{rows} links have gate {what} in links.parquet, the manifest says {}",
+                        want.unwrap_or(0)
+                    ),
+                );
+            }
+        }
+        if let Some(n) = links.and_then(|t| t.nulls.get("gate").copied()) {
+            if n != null_rows {
+                self.error(
+                    "counts.rows",
+                    format!("{n} null gates in links.parquet, but {null_rows} links lack a kinase accession"),
+                );
+            }
+        }
+        for (reason, rows) in &s.null_by_reason {
+            let want = g
+                .pointer(&format!("/links/null_by_reason/{reason}"))
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
+            if want != *rows {
+                self.error(
+                    "counts.rows",
+                    format!("{rows} links have a null gate for {reason} in links.parquet, the manifest says {want}"),
+                );
+            }
+        }
+        // Kinases seen on links are some of the kinome's.
+        for (what, seen, key) in [
+            ("detected", s.true_enzymes.len() as u64, "kinases.detected"),
+            (
+                "not detected",
+                s.false_enzymes.len() as u64,
+                "kinases.not_detected",
+            ),
+        ] {
+            if get(key).is_some_and(|k| seen > k) {
+                self.error(
+                    "counts.identity",
+                    format!(
+                        "gate: links.parquet has {seen} distinct kinases {what}, more than the manifest's {key}"
+                    ),
+                );
+            }
+        }
+    }
+
+    /// The `context` block against the tables: nulls per context column equal the manifest's counts (a network that was
+    /// omitted has only nulls), and the block's own sums agree.
+    fn check_context(&mut self, m: &Value, links: Option<&Table>) {
+        let Some(ctx) = m.get("context").filter(|c| !c.is_null()) else {
+            return;
+        };
+        let written = count(m, "counts.links.written");
+        for (i, name) in ["omnipath", "string"].into_iter().enumerate() {
+            let raw = crate::context::CONTEXT_COLUMNS[2 * i];
+            let dc = crate::context::CONTEXT_COLUMNS[2 * i + 1];
+            let nulls = |c: &str| links.and_then(|t| t.nulls.get(c).copied());
+            let net = ctx.pointer(&format!("/networks/{name}"));
+            let Some(net) = net.filter(|n| n.is_object()) else {
+                // Omitted: every link has a null.
+                if net.is_some() {
+                    for c in [raw, dc] {
+                        if let (Some(n), Some(w)) = (nulls(c), written) {
+                            if n != w {
+                                self.error(
+                                    "counts.rows",
+                                    format!("{name} was omitted, so every link has a null {c}; links.parquet has {n} nulls for {w} links"),
+                                );
+                            }
+                        }
+                    }
+                }
+                continue;
+            };
+            let mut identity = |ok: Option<bool>, what: String| {
+                if ok == Some(false) {
+                    self.findings.push(Finding {
+                        severity: Severity::Error,
+                        code: "counts.identity",
+                        message: format!("context {name}: {what} does not hold"),
+                    });
+                }
+            };
+            let get = |p: &str| count(net, p);
+            identity(
+                get("counts.links").zip(written).map(|(a, b)| a == b),
+                "counts.links = counts.links.written".to_string(),
+            );
+            identity(
+                sum_map(net, "counts.null_by_reason")
+                    .zip(get("counts.links_null_context"))
+                    .map(|(a, b)| a == b),
+                "links_null_context = sum(null_by_reason)".to_string(),
+            );
+            identity(
+                get("counts.links_null_context_dc")
+                    .zip(
+                        get("counts.links_null_context")
+                            .zip(get("counts.dc_null_substrate_isolated")),
+                    )
+                    .map(|(d, (r, i))| d == r + i),
+                "links_null_context_dc = links_null_context + dc_null_substrate_isolated"
+                    .to_string(),
+            );
+            identity(
+                match (
+                    get("counts.kinases.distinct"),
+                    get("counts.kinases.present"),
+                    get("counts.kinases.missing"),
+                    get("counts.kinases.invalid_accession"),
+                ) {
+                    (Some(d), Some(p), Some(x), Some(v)) => Some(d == p + x + v),
+                    _ => None,
+                },
+                "kinases.distinct = present + missing + invalid_accession".to_string(),
+            );
+            identity(
+                match (
+                    get("counts.substrates.distinct"),
+                    get("counts.substrates.present"),
+                    get("counts.substrates.missing"),
+                ) {
+                    (Some(d), Some(p), Some(x)) => Some(d == p + x),
+                    _ => None,
+                },
+                "substrates.distinct = present + missing".to_string(),
+            );
+            identity(
+                get("rwr.kinases_walked")
+                    .zip(get("counts.kinases.present"))
+                    .map(|(a, b)| a == b),
+                "rwr.kinases_walked = kinases.present".to_string(),
+            );
+            for (c, key) in [
+                (raw, "counts.links_null_context"),
+                (dc, "counts.links_null_context_dc"),
+            ] {
+                if let (Some(n), Some(want)) = (nulls(c), get(key)) {
+                    if n != want {
+                        self.error(
+                            "counts.rows",
+                            format!("{n} null {c} in links.parquet, the manifest says {want}"),
+                        );
+                    }
+                }
+            }
+        }
+    }
+
     /// Compare `sites.csv` with the counts: every input row, used and unused by reason, links kept.
     fn check_site_rows(&mut self, s: &Sites, m: &Value) {
         let col = |name: &str| SITES_COLUMNS.iter().position(|c| *c == name).unwrap_or(0);
@@ -890,13 +1491,26 @@ fn guarded<T>(f: impl FnOnce() -> T) -> Result<T, String> {
 }
 
 /// Differences between the table's columns and a schema's `required` list, types and nullability.
-fn column_problems(found: &[(String, String, bool)], schema: &Value) -> Vec<String> {
+fn column_problems(
+    found: &[(String, String, bool)],
+    schema: &Value,
+    (context, gate, probability): (bool, bool, bool),
+) -> Vec<String> {
     let mut out = Vec::new();
-    let want: Vec<&str> = schema
+    let mut want: Vec<&str> = schema
         .get("required")
         .and_then(Value::as_array)
         .map(|a| a.iter().filter_map(Value::as_str).collect())
         .unwrap_or_default();
+    if context {
+        want.extend(crate::context::CONTEXT_COLUMNS);
+    }
+    if gate {
+        want.push(super::GATE_COLUMN);
+    }
+    if probability {
+        want.push(super::PROBABILITY_COLUMN);
+    }
     let names: Vec<&str> = found.iter().map(|c| c.0.as_str()).collect();
     if names != want {
         out.push(format!("columns are {names:?}, expected {want:?}"));
@@ -1055,6 +1669,8 @@ enum T {
     Map(&'static T),
     /// An array of the shape.
     Arr(&'static T),
+    /// Anything (a block copied from another source's manifest).
+    Any,
 }
 
 static SITES_COUNTS: T = T::Obj(&[
@@ -1171,6 +1787,186 @@ static CITATION: T = T::Obj(&[
     ("pages", &T::Str),
     ("doi", &T::Str),
 ]);
+static NET_FILE: T = T::Obj(&[("role", &T::Str), ("file", &T::Str), ("sha256", &T::Sha)]);
+static NET_GRAPH: T = T::Obj(&[
+    ("rows_read", &T::Int),
+    ("edges", &T::Int),
+    ("nodes", &T::Int),
+    ("isolated_nodes", &T::Int),
+    ("duplicates_merged", &T::Int),
+    ("skipped", &T::Map(&T::Int)),
+    ("adjusted", &T::Map(&T::Int)),
+    ("node_rows_read", &T::Int),
+    ("node_skipped", &T::Map(&T::Int)),
+]);
+static NET_MAPPING: T = T::Obj(&[
+    ("alias_rows_read", &T::Int),
+    ("alias_rows_bad", &T::Int),
+    ("alias_rows_uniprot_ac", &T::Int),
+    ("alias_rows_not_accession", &T::Int),
+    ("string_ids_with_uniprot_ac", &T::Int),
+    ("ids_mapped", &T::Int),
+    ("ids_ambiguous", &T::Int),
+    ("ids_not_in_known_set", &T::Int),
+    ("ids_sharing_accession", &T::Int),
+    ("ids_single_accession", &T::Int),
+    ("ids_resolved_by_known", &T::Int),
+    ("known_set", &T::Opt(&NET_KNOWN)),
+]);
+static NET_KNOWN: T = T::Obj(&[
+    ("source", &T::Str),
+    ("size", &T::Int),
+    ("file", &T::Opt(&T::Str)),
+    ("sha256", &T::Opt(&T::Sha)),
+]);
+static NET_COUNTS: T = T::Obj(&[
+    (
+        "kinases",
+        &T::Obj(&[
+            ("distinct", &T::Int),
+            ("present", &T::Int),
+            ("missing", &T::Int),
+            ("invalid_accession", &T::Int),
+            ("without_accession", &T::Int),
+        ]),
+    ),
+    (
+        "substrates",
+        &T::Obj(&[
+            ("distinct", &T::Int),
+            ("present", &T::Int),
+            ("missing", &T::Int),
+        ]),
+    ),
+    ("links", &T::Int),
+    ("links_null_context", &T::Int),
+    ("links_null_context_dc", &T::Int),
+    ("null_by_reason", &T::Map(&T::Int)),
+    ("dc_null_substrate_isolated", &T::Int),
+    ("links_non_converged_source", &T::Int),
+]);
+static NETWORK: T = T::Obj(&[
+    ("kind", &T::Enum(&["omnipath", "string"])),
+    ("format", &T::Opt(&T::Str)),
+    ("source_version", &T::Opt(&T::Str)),
+    ("files", &T::Arr(&NET_FILE)),
+    ("licence", &T::Opt(&T::Str)),
+    ("licence_url", &T::Opt(&T::Str)),
+    ("licences_block", &T::Any),
+    ("changes", &T::Arr(&T::Str)),
+    ("parameters", &T::Map(&T::Str)),
+    ("weights", &T::Str),
+    ("threshold", &T::Opt(&T::Int)),
+    ("credit", &T::Opt(&T::Str)),
+    ("graph", &NET_GRAPH),
+    ("mapping", &T::Opt(&NET_MAPPING)),
+    (
+        "rwr",
+        &T::Obj(&[("kinases_walked", &T::Int), ("not_converged", &T::Int)]),
+    ),
+    ("counts", &NET_COUNTS),
+]);
+static OUTPUT_ROW: T = T::Obj(&[
+    ("file", &T::Str),
+    ("rows", &T::Int),
+    ("bytes", &T::Int),
+    ("sha256", &T::Sha),
+]);
+static CONTEXT_PARENT: T = T::Obj(&[
+    ("manifest_sha256", &T::Sha),
+    ("created", &T::Opt(&T::Ts)),
+    (
+        "generator",
+        &T::Opt(&T::Obj(&[
+            ("name", &T::Const("ptmlink")),
+            ("version", &T::Str),
+            ("git_commit", &T::Opt(&T::Hex(40))),
+        ])),
+    ),
+    ("outputs", &T::Arr(&OUTPUT_ROW)),
+]);
+static CONTEXT: T = T::Obj(&[
+    (
+        "rwr",
+        &T::Obj(&[
+            ("restart", &T::Num),
+            ("tol", &T::Num),
+            ("max_iter", &T::Int),
+        ]),
+    ),
+    ("degree_correction", &T::Str),
+    (
+        "networks",
+        &T::Obj(&[
+            ("omnipath", &T::Opt(&NETWORK)),
+            ("string", &T::Opt(&NETWORK)),
+        ]),
+    ),
+    ("parent", &T::Opt(&CONTEXT_PARENT)),
+]);
+static GATE: T = T::Obj(&[
+    ("rule", &T::Const(crate::expression::GATE_RULE)),
+    ("note", &T::Const(crate::expression::GATE_NOTE)),
+    (
+        "expressed",
+        &T::Obj(&[
+            ("file", &T::Str),
+            ("sha256", &T::Sha),
+            ("rows_read", &T::Int),
+            ("accessions", &T::Int),
+            ("duplicates", &T::Int),
+            ("invalid", &T::Int),
+        ]),
+    ),
+    (
+        "links",
+        &T::Obj(&[
+            ("true", &T::Int),
+            ("false", &T::Int),
+            ("null", &T::Int),
+            ("null_by_reason", &T::Map(&T::Int)),
+        ]),
+    ),
+    (
+        "kinases",
+        &T::Obj(&[
+            ("in_kinome", &T::Int),
+            ("detected", &T::Int),
+            ("not_detected", &T::Int),
+            ("without_accession", &T::Int),
+            ("invalid_accession", &T::Int),
+        ]),
+    ),
+]);
+static CALIBRATION: T = T::Obj(&[
+    ("file", &T::Str),
+    ("sha256", &T::Sha),
+    (
+        "format",
+        &T::Const(crate::calibrate::model::CALIBRATION_FORMAT),
+    ),
+    ("created", &T::Ts),
+    ("fitted_with", &T::Any),
+    ("matrix", &T::Any),
+    ("networks", &T::Any),
+    ("rwr", &T::Any),
+    ("features", &T::Arr(&T::Str)),
+    ("isotonic", &T::Bool),
+    ("score_kind", &T::Const("probability")),
+    (
+        "counts",
+        &T::Obj(&[
+            ("links", &T::Int),
+            ("with_probability", &T::Int),
+            ("null", &T::Int),
+            ("null_by_reason", &T::Map(&T::Int)),
+            ("links_with_imputation", &T::Int),
+            ("imputed", &T::Map(&T::Int)),
+        ]),
+    ),
+    ("licence", &T::Any),
+]);
+
 static MANIFEST: T = T::Obj(&[
     ("format", &T::Const(MANIFEST_FORMAT)),
     (
@@ -1222,7 +2018,29 @@ static MANIFEST: T = T::Obj(&[
 /// Empty when the manifest has the shape.
 pub fn manifest_errors(m: &Value) -> Vec<String> {
     let mut errs = Vec::new();
-    walk(&MANIFEST, m, "", &mut errs);
+    // `context`, `gate` and `calibration` are the optional keys (additive in format 1): each is checked on its own,
+    // present or not.
+    let optional: [(&str, &T); 3] = [
+        ("context", &CONTEXT),
+        ("gate", &GATE),
+        ("calibration", &CALIBRATION),
+    ];
+    match m.as_object() {
+        Some(o) if optional.iter().any(|(k, _)| o.contains_key(*k)) => {
+            let mut rest = o.clone();
+            let taken: Vec<(Option<Value>, &str, &T)> = optional
+                .iter()
+                .map(|(k, t)| (rest.remove(*k), *k, *t))
+                .collect();
+            walk(&MANIFEST, &Value::Object(rest), "", &mut errs);
+            for (v, k, t) in taken {
+                if let Some(v) = v {
+                    walk(t, &v, &format!("/{k}"), &mut errs);
+                }
+            }
+        }
+        _ => walk(&MANIFEST, m, "", &mut errs),
+    }
     errs
 }
 
@@ -1327,6 +2145,7 @@ fn walk(t: &T, v: &Value, path: &str, errs: &mut Vec<String>) {
                 }
             }
         },
+        T::Any => {}
         T::Arr(inner) => match v.as_array() {
             None => fail(errs, "an array"),
             Some(a) => {

@@ -16,7 +16,12 @@ use std::cmp::Ordering;
 /// The text recorded as `edges.dedup_rule` in every manifest (`ptmlink check` compares it with this constant).
 pub(crate) const DEDUP_RULE: &str = "one row per (enzyme_id, site_id); among the links of the pair (one per matrix) the link with the highest score (the percentile in v0.1) wins; a tie goes to the higher log2_score, then to the smaller matrix name in byte order; a missing value is lower than any value";
 
-/// What the rule looks at in one link.
+/// The rule of a run with a calibration (`edges.score_kind = probability`): the same order, with the probability of the
+/// link where v0.1 has the percentile.
+pub(crate) const DEDUP_RULE_PROBABILITY: &str = "one row per (enzyme_id, site_id); among the links of the pair (one per matrix) the link with the highest probability wins; a tie goes to the higher log2_score, then to the smaller matrix name in byte order; a missing value is lower than any value";
+
+/// What the rule looks at in one link. `percentile` holds the edge score of the run: the percentile in v0.1, the
+/// probability when a calibration was applied.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Cand<'a> {
     pub percentile: Option<f64>,

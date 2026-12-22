@@ -1,0 +1,56 @@
+Download the published calibration (CC BY-NC-SA 3.0) of a ptmlink release, checked against a pinned
+sha256
+
+Usage: ptmlink fetch calibration [OPTIONS]
+
+Options:
+      --version <V>
+          Release version whose calibration to fetch (default: the version of this ptmlink; with
+          --from-file, the file's `generator.version`)
+
+      --sha256 <HEX>
+          The sha256 the file must have (64 hex digits). Takes the place of the pinned one; needed
+          for a version that is not pinned in this ptmlink
+
+      --from-file <PATH>
+          Install this local calibration file instead of downloading (no network; same checks)
+
+      --cache <DIR>
+          Cache folder (default: PTMLINK_CACHE, else the platform cache folder)
+
+      --force
+          Download again, or replace a different calibration installed under the same version
+
+  -q, --quiet
+          Show nothing on stdout or as progress, except errors (a warning still prints)
+
+  -v, --verbose...
+          More log lines on stderr: -v info, -vv debug (RUST_LOG overrides)
+
+      --progress <PROGRESS>
+          Progress on stderr: bars and spinners (only when stderr is a terminal), one JSON object
+          per line, or nothing
+
+          Possible values:
+          - terminal: Bars and spinners, drawn only when stderr is a terminal
+          - json:     One JSON object per line on stderr:
+            `{"stage":"score","done":4096,"total":10000}`
+          - none:     No progress output
+          
+          [default: terminal]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+EXAMPLES:
+  ptmlink fetch calibration --version 0.2.0
+  ptmlink fetch calibration --version 0.2.0 --sha256 <hex>
+  ptmlink fetch calibration --from-file my-calibration.json
+
+The file calibration-<version>.json is a GitHub release asset of bibymaths/ptmlink, never part of
+the crate, the wheels or the repository. It is derived from Kinase Library scores (CC BY-NC-SA 3.0:
+non-commercial, attribution required, share-alike) and carries the terms of the curated resources it
+was fitted on. The download is checked against the sha256 pinned in ptmlink (or --sha256) before it
+is cached; with neither, nothing is downloaded. Nothing is published yet: fit your own with `ptmlink
+calibrate`. It is stored as <cache>/calibration/<version>/calibration.json (cache: PTMLINK_CACHE or
+--cache); pass that path to `ptmlink score --calibration`.

@@ -14,10 +14,17 @@ it also looks at everything ever committed on any ref. It checks:
 3. the same 23 column tokens in ANY order, tab or comma separated, optionally after one leading index column. This
    heuristic applies OUTSIDE tests/fixtures/ only, because the invented fake matrices in tests/fixtures/ shuffle
    their column order on purpose (plan 1.1); they may not carry the real order;
-4. any file in tests/fixtures/ (other than its README) that has no README row which names it, or a glob covering it,
+4. a file named calibration*.json outside tests/fixtures/ (any folder), except the two copies of the schema
+   `schema/calibration.schema.json` and `ptmlink-py/python/ptmlink/schema/calibration.schema.json`. A fitted calibration
+   is derived from Kinase Library scores (CC BY-NC-SA 3.0) and from its curated pairs' licences, so it is released
+   separately and never lives in this repository, the crate or the wheels. The check is on the name; the matrix-header
+   rules above still scan every file's content;
+4b. by content: any .json file (outside tests/fixtures/) whose top level is a calibration (`"format":
+   "ptmlink-calibration/1"`), whatever its name: renaming a fitted file to `model.json` does not get it past rule 4;
+5. any file in tests/fixtures/ (other than its README) that has no README row which names it, or a glob covering it,
    and whose "how it was made" cell (the last cell) says, as a whole word and not negated, that it is invented.
 
-With `--history`, `git log -p --all` is scanned line by line with rules 2 and 3 (rule 3 skipped for diffs of
+With `--history`, every file name that ever existed is checked against rule 4 as well, and `git log -p --all` is scanned line by line with rules 2 and 3 (rule 3 skipped for diffs of
 tests/fixtures/), and every file name that ever existed is checked against rule 1's extension list (outside
 tests/fixtures/; .tsv/.csv sizes are not known there, so they are not checked). Archive contents of past commits are
 not opened: `git log -p` does not print binary content, and rule 1 already forbids those names outside fixtures.
@@ -29,6 +36,7 @@ import argparse
 import bz2
 import fnmatch
 import io
+import json
 import lzma
 import re
 import subprocess
@@ -46,6 +54,8 @@ ALWAYS_FLAGGED_SUFFIXES = (
     ".parquet", ".xlsx", ".feather", ".arrow", ".h5", ".hdf5", ".sqlite", ".db",
 )  # fmt: skip
 SIZE_LIMITED_SUFFIXES = (".tsv", ".csv")
+# Rule 4: a fitted calibration is never in the repository; the schema that describes it is.
+CALIBRATION_SCHEMAS = ("schema/calibration.schema.json", "ptmlink-py/python/ptmlink/schema/calibration.schema.json")
 MAX_DATA_BYTES = 8 * 1024
 MAX_STREAM_BYTES = 64 * 1024 * 1024
 MAX_DEPTH = 3
@@ -67,6 +77,30 @@ def git_files(root: Path) -> list[str]:
         return [p for p in out.decode("utf-8").split("\0") if p]
 
     return sorted(set(listed()) | set(listed("--others", "--exclude-standard")))
+
+
+def is_calibration_file(rel: str) -> bool:
+    """True for a file named calibration*.json that is not one of the two schema copies (outside tests/fixtures/)."""
+    name = rel.rsplit("/", 1)[-1].lower()
+    return (
+        name.startswith("calibration")
+        and name.endswith(".json")
+        and not rel.startswith(FIXTURES)
+        and rel not in CALIBRATION_SCHEMAS
+    )
+
+
+CALIBRATION_FORMAT = "ptmlink-calibration/1"
+
+
+def is_calibration_content(data: bytes) -> bool:
+    """True when `data` is a JSON document whose top-level `format` is the calibration format (a fitted file, whatever
+    it is called). The schema that describes the format is not one: its own top level has no `format` string."""
+    try:
+        doc = json.loads(data)
+    except ValueError:
+        return False
+    return isinstance(doc, dict) and doc.get("format") == CALIBRATION_FORMAT
 
 
 def covered_by_readme(rel: str, readme_text: str) -> bool:
@@ -194,6 +228,17 @@ def problems(root: Path, paths: list[str]) -> list[str]:
                 f"{rel}: data file of {path.stat().st_size} bytes outside {FIXTURES} "
                 f"(limit {MAX_DATA_BYTES} bytes; fixtures must be small and invented)"
             )
+        if is_calibration_file(rel):
+            found.append(
+                f"{rel}: a calibration file (calibration*.json) is derived from Kinase Library scores (CC BY-NC-SA 3.0) "
+                f"and must not be in this repository; release it separately (only invented ones under {FIXTURES})"
+            )
+        if lower.endswith(".json") and not in_fixtures and not is_calibration_file(rel):
+            if is_calibration_content(path.read_bytes()):
+                found.append(
+                    f"{rel}: a fitted calibration ({CALIBRATION_FORMAT}) under another name; it is derived from Kinase Library "
+                    "scores (CC BY-NC-SA 3.0) and must not be in this repository"
+                )
         found += [f"{rel}: {r}" for r in blob_problems(path.read_bytes(), allow_reordered=in_fixtures)]
     return found
 
@@ -212,6 +257,8 @@ def history_problems(root: Path) -> list[str]:
                 seen_names.add(name)
                 if not name.startswith(FIXTURES) and name.lower().endswith(ALWAYS_FLAGGED_SUFFIXES):
                     found.append(f"history: {name} was committed (archive or data file outside {FIXTURES})")
+                if is_calibration_file(name):
+                    found.append(f"history: {name} was committed (a calibration file; see rule 4)")
     proc = subprocess.Popen(
         ["git", "-C", str(root), "log", "--all", "-p", "--no-color", "--no-ext-diff", "--pretty=format:"],
         stdout=subprocess.PIPE,

@@ -1,7 +1,8 @@
 //! # ptmlink
 //!
-//! Link each PTM site to the enzymes likely to modify it: Kinase Library motif scores, percentiles and ranks (v0.1,
-//! sequence only). Roadmap, not in this version: network context, an expression gate and a calibrated probability (v0.2).
+//! Link each PTM site to the enzymes likely to modify it: Kinase Library motif scores, percentiles and ranks
+//! from sequence, optionally with network context (OmniPath, STRING), an expression gate and a calibration you fit
+//! yourself (v0.2). No fitted calibration ships with the crate.
 //!
 //! The design is in `docs/superpowers/specs/2026-12-21-ptmlink-design.md`. This crate bundles no Kinase Library data;
 //! each user fetches it (CC BY-NC-SA 3.0).
@@ -9,7 +10,10 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+pub mod calibrate;
+pub mod context;
 pub mod data;
+pub mod expression;
 #[cfg(feature = "fetch")]
 pub mod fetch;
 pub mod ids;

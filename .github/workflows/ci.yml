@@ -92,6 +92,25 @@ jobs:
           key: clippy${{ matrix.features }}
       - run: cargo clippy --locked --all-targets ${{ matrix.features }} -- -D warnings
 
+  # The library crate alone, for no features and each single feature. From the workspace root the bindings crate turns
+  # `fetch` on for every member, so the clippy matrix above can pass while `-p ptmlink --lib` does not build (it did:
+  # a `serde_json` use without a gate). tools/check_features.sh is the same loop for a local run.
+  features:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: features
+      - run: tools/check_features.sh
+      - run: cargo clippy --locked -p ptmlink --lib --no-default-features -- -D warnings
+      - run: |
+          cargo doc --locked -p ptmlink --no-deps --no-default-features
+          cargo doc --locked -p ptmlink --no-deps
+        env:
+          RUSTDOCFLAGS: -D warnings
+
   test:
     name: test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -158,7 +177,7 @@ jobs:
       - name: packaged crate builds and its tests pass
         run: |
           cargo package --locked -p ptmlink
-          cargo test --locked --all-features --no-fail-fast --manifest-path target/package/ptmlink-0.1.0/Cargo.toml
+          cargo test --locked --all-features --no-fail-fast --manifest-path target/package/ptmlink-0.2.0/Cargo.toml
       # --dry-run only: this workflow never publishes.
       - run: cargo publish --locked --dry-run -p ptmlink
 

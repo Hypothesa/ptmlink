@@ -1,11 +1,13 @@
-//! Command line of ptmlink (feature `cli`): `fetch`, `inspect`, `score`, `check`.
+//! Command line of ptmlink (feature `cli`): `fetch`, `inspect`, `score`, `context`, `calibrate`, `check`.
 //!
 //! Exit codes: 0 success; 1 a problem with the input, the output or the library, or a bundle that fails `check`;
 //! 2 a wrong command line (clap's own code). No command panics on user input: every failure is a [`util::Fail`] that
 //! says what happened and what to do.
 
 mod args;
+mod calibrate_cmd;
 mod check_cmd;
+mod context_cmd;
 mod fetch_cmd;
 mod inspect;
 mod score_cmd;
@@ -32,6 +34,9 @@ fn run(cli: Cli) -> Result<ExitCode, Fail> {
         Command::Fetch {
             what: FetchWhat::KinaseLibrary(a),
         } => fetch_cmd::run(a, cli.progress, cli.quiet).map(|()| ExitCode::SUCCESS),
+        Command::Fetch {
+            what: FetchWhat::Calibration(a),
+        } => fetch_cmd::run_calibration(a, cli.progress, cli.quiet).map(|()| ExitCode::SUCCESS),
         Command::Inspect(a) => inspect::run(a).map(|()| ExitCode::SUCCESS),
         Command::Score(a) => {
             let reporter = Reporter::new(cli.progress, cli.quiet);
@@ -39,13 +44,27 @@ fn run(cli: Cli) -> Result<ExitCode, Fail> {
             reporter.finish();
             r.map(|()| ExitCode::SUCCESS)
         }
-        Command::Check { dir } => check_cmd::run(dir).map(|ok| {
-            if ok {
-                ExitCode::SUCCESS
-            } else {
-                ExitCode::from(1)
-            }
-        }),
+        Command::Context(a) => {
+            let reporter = Reporter::new(cli.progress, cli.quiet);
+            let r = context_cmd::run(a, &reporter, cli.quiet);
+            reporter.finish();
+            r.map(|()| ExitCode::SUCCESS)
+        }
+        Command::Calibrate(a) => {
+            let reporter = Reporter::new(cli.progress, cli.quiet);
+            let r = calibrate_cmd::run(a, &reporter, cli.quiet);
+            reporter.finish();
+            r.map(|()| ExitCode::SUCCESS)
+        }
+        Command::Check { dir, calibration } => {
+            check_cmd::run(dir, calibration.as_deref()).map(|ok| {
+                if ok {
+                    ExitCode::SUCCESS
+                } else {
+                    ExitCode::from(1)
+                }
+            })
+        }
     }
 }
 

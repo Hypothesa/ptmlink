@@ -134,47 +134,50 @@ rebased onto `main`). The owner reviews, merges and tags; the agent never pushes
 
 ## Phase 8: network context
 
-- [ ] **8.1** Network readers: ptmweave format v1 directory (`protein-protein` edges, OmniPath) and STRING v12
+- [x] **8.1** Network readers: ptmweave format v1 directory (`protein-protein` edges, OmniPath) and STRING v12
   native files (links + aliases; names and columns checked against the STRING download page and real headers, mapping
   to UniProt with unmapped/ambiguous ids counted); generic edge list. CSR sparse matrix, column normalisation,
   isolated nodes counted. Invented fixtures in both layouts.
-- [ ] **8.2** RWR by power iteration, parallel over kinases; tests against a dense linear solve on small random graphs
+- [x] **8.2** RWR by power iteration, parallel over kinases; tests against a dense linear solve on small random graphs
   (equal to 1e-9) and invariants (probabilities sum to 1, restart = 1 gives the indicator).
-- [ ] **8.3** Degree-corrected context; null for missing nodes, counted per network; both networks in one run
+- [x] **8.3** Degree-corrected context; null for missing nodes, counted per network; both networks in one run
   (`--omnipath <dir> --string-links <f> --string-aliases <f>`), columns per spec 5.2; `ptmlink context` CLI and Python
   function.
-- [ ] **8.4** Speed on an invented graph of 2·10^4 nodes and 5·10^5 edges; report.
+- [x] **8.4** Speed on an invented graph of 2·10^4 nodes and 5·10^5 edges; report.
 
 ## Phase 9: gate and calibration
 
-- [ ] **9.1** Expression table reader; gate flag on links.
-- [ ] **9.2** Logistic regression (IRLS with L2), tests against a closed form / reference values computed in the test
+- [x] **9.1** Expression table reader; gate flag on links.
+- [x] **9.2** Logistic regression (IRLS with L2), tests against a closed form / reference values computed in the test
   from first principles; grouped k-fold by kinase and by substrate protein; optional isotonic step chosen on folds.
-- [ ] **9.3** `calibration.json` (coefficients, features, folds, metrics, matrix and network versions, input
+- [x] **9.3** `calibration.json` (coefficients, features, folds, metrics, matrix and network versions, input
   sha256s, licence block); `ptmlink calibrate` and `score --calibration`, which refuses mismatched versions or
   features; probability column; `edges.parquet` score becomes the probability.
-- [ ] **9.4** `ptmlink fetch calibration` (pinned sha256, in `src/fetch.rs`), and a release workflow step that
+- [x] **9.4** `ptmlink fetch calibration` (pinned sha256, in `src/fetch.rs`), and a release workflow step that
   attaches `calibration.json` + its `LICENSE` (CC BY-NC-SA 3.0) and attribution file as release assets. It is never
   packaged in the crate or wheels; `check_public_safe.py` and a packaging test prove it.
 
 ## Phase 10: benchmark
 
-- [ ] **10.1** `benchmarks/harness/` binary: inputs = ptmlink links, curated pairs (ptmweave edges with
+- [x] **10.1** `benchmarks/harness/` binary: inputs = ptmlink links, curated pairs (ptmweave edges with
   `evidence_class = curated`), both networks, expression; optional pynetworkin TSV mapped to site ids. Arms: motif;
   motif + OmniPath; motif + STRING; motif + both; + gate; pynetworkin. Metrics as spec 5.5. Also write
   `benchmarks/reports/CURATED_SOURCES.md`: each curated-pair resource used, its licence and whether its terms allow a
   derived model to be redistributed (with the source of that statement), for the owner's open decision. Outputs JSON + log per run in
   `benchmarks/results/` (aggregates only) and Markdown in `benchmarks/reports/`.
-- [ ] **10.2** Run it on at least one real public dataset the owner names (ask if none is named; otherwise use the
+- [x] **10.2** Run it on at least one real public dataset the owner names (ask if none is named; otherwise use the
   curated pairs alone). Report honestly, including arms that do not help.
 
 ## Phase 11: docs, release preparation v0.2.0
 
-- [ ] **11.1** Docs for context, gate, calibration, benchmark results and their limits (closed-world negatives, study
+- [x] **11.1** Docs for context, gate, calibration, benchmark results and their limits (closed-world negatives, study
   bias of curated pairs, hubs).
-- [ ] **11.2** Update `docs/INTEGRATION.md` (ptmweave can pass its `protein-protein` edges for context).
+- [x] **11.2** Update `docs/INTEGRATION.md` (ptmweave can pass its `protein-protein` edges for context).
 - [ ] **11.3** CHANGELOG 0.2.0, release notes, versions; push `feat/v0.2`, open the PR with evidence and the release
   commands. Stop.
+  *Status 2026-12-22 (left unticked on purpose): done are the version bump to 0.2.0, the dated CHANGELOG section, the
+  descriptions and `--help`, `release-notes/v0.2.0.md`, `RELEASING.md`, the local gates and the push of `feat/v0.2`. Not done:
+  the pull request (and so CI on GitHub), the merge, the tag, the release and every publication: they are the owner's.*
 
 ---
 

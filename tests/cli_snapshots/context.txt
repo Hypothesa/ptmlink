@@ -1,0 +1,78 @@
+Add network context (OmniPath, STRING) to the links of an existing bundle; the result is a new
+bundle
+
+Usage: ptmlink context [OPTIONS] --links <DIR> --out <DIR>
+
+Options:
+      --links <DIR>
+          The bundle folder to read (written by `ptmlink score`; it is not changed)
+
+  -q, --quiet
+          Show nothing on stdout or as progress, except errors (a warning still prints)
+
+  -v, --verbose...
+          More log lines on stderr: -v info, -vv debug (RUST_LOG overrides)
+
+      --progress <PROGRESS>
+          Progress on stderr: bars and spinners (only when stderr is a terminal), one JSON object
+          per line, or nothing
+
+          Possible values:
+          - terminal: Bars and spinners, drawn only when stderr is a terminal
+          - json:     One JSON object per line on stderr:
+            `{"stage":"score","done":4096,"total":10000}`
+          - none:     No progress output
+          
+          [default: terminal]
+
+      --out <DIR>
+          The new bundle folder
+
+      --overwrite
+          Replace the files of an earlier bundle in a non-empty output folder
+
+      --threads <N>
+          Worker threads (default: one per core)
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Network context:
+      --omnipath <DIR>
+          A ptmweave network folder (the OmniPath network): manifest.json with nodes and edges as
+          parquet or csv
+
+      --string-links <FILE>
+          The STRING v12 human links file (9606.protein.links.v12.0.txt or .gz). Needs
+          --string-aliases and --string-threshold
+
+      --string-aliases <FILE>
+          The STRING v12 human aliases file (9606.protein.aliases.v12.0.txt or .gz)
+
+      --string-threshold <N>
+          Keep STRING links with combined_score at least N (0 to 1000). No default
+
+      --string-known <FILE>
+          A strict one-column (`uniprot`) list of UniProt accessions, for example the reviewed human
+          proteome, that chooses between the accessions of a STRING id with several (an id with one
+          never needs it). Default: the kinome plus the accessions of --sequences. Needs STRING
+          (docs/method.md says how to get the list)
+
+      --rwr-restart <R>
+          Restart probability of the random walk, in (0, 1]. No default
+
+      --rwr-tol <T>
+          L1 tolerance of the walk (a positive number). No default
+
+      --rwr-max-iter <N>
+          Most iterations of the walk (at least 1). No default
+
+EXAMPLE:
+  ptmlink context --links links/ --omnipath omnipath-net/ --rwr-restart R --rwr-tol T --rwr-max-iter
+  N --out links-ctx/
+
+The bundle given is never changed (an expression `gate` column it has is kept, last). There is no
+default for the walk parameters or for the STRING threshold: they are chosen on training folds in
+the calibration phase, so you give them. ptmlink never downloads a network: bring a ptmweave network
+folder (OmniPath) and/or the STRING v12 human links and aliases files. STRING is CC BY 4.0: the
+manifest credits it and lists the changes made.

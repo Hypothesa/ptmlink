@@ -10,6 +10,12 @@
 //! in_input`) is accepted as is: only its `kind == site` rows are read (their `uniprot, residue, position, ptm`
 //! columns); the other rows are counted as `not_site_entity`.
 //!
+//! **Isoforms.** A site on a numbered isoform, `ACC-1` included, is unused with reason `isoform_not_canonical`, in
+//! every shape (a `uniprot` cell `ACC-1`, a site id `ACC-1-S-15-phospho`, a `site_id` or entities `id`): `-1` is not
+//! assumed canonical, because UniProt's canonical isoform can carry another number, so its position is not confirmed
+//! on the canonical sequence (owner decision 2026-12-22, v0.2.0; v0.1.0 stripped `-1`). Only sites: see
+//! [`Accession::parse_site`] and, for protein accessions, [`Accession::parse`].
+//!
 //! Every input row yields exactly one [`SiteRecord`], used or not. A row that cannot be used is never dropped, moved
 //! or guessed: it carries a stable reason code (and a human sentence in ptmweave's wording where ptmweave has the same
 //! case, see `ptmweave/ids.py`), and [`SiteReport`] counts them so that `used + sum(unused) == input_rows`.
@@ -216,9 +222,9 @@ const WANTED: [&str; 8] = [
 ];
 
 /// A table as text cells; a row with the wrong number of cells is `None` (counted as `bad_row`).
-struct RawTable {
-    header: Vec<String>,
-    rows: Vec<Option<Vec<String>>>,
+pub(crate) struct RawTable {
+    pub(crate) header: Vec<String>,
+    pub(crate) rows: Vec<Option<Vec<String>>>,
 }
 
 fn io_err(path: &Path, source: std::io::Error) -> SitesError {
@@ -235,13 +241,17 @@ fn sha256_hex(bytes: &[u8]) -> String {
         .collect()
 }
 
-fn is_parquet(path: &Path) -> bool {
+pub(crate) fn is_parquet(path: &Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| e.eq_ignore_ascii_case("parquet"))
 }
 
-fn read_text(path: &Path, bytes: Vec<u8>, options: &SiteOptions) -> Result<RawTable, SitesError> {
+pub(crate) fn read_text(
+    path: &Path,
+    bytes: Vec<u8>,
+    options: &SiteOptions,
+) -> Result<RawTable, SitesError> {
     let text = String::from_utf8(bytes).map_err(|_| SitesError::NotText {
         path: path.to_path_buf(),
     })?;
@@ -333,6 +343,13 @@ fn parquet_cell(arr: &dyn arrow_array::Array, i: usize) -> Option<String> {
 
 #[cfg(feature = "parquet")]
 fn read_parquet(path: &Path) -> Result<RawTable, SitesError> {
+    read_parquet_columns(path, &WANTED)
+}
+
+/// Read the named columns of a parquet file as text cells (see [`parquet_cell`]); columns the file lacks are absent
+/// from the header.
+#[cfg(feature = "parquet")]
+pub(crate) fn read_parquet_columns(path: &Path, wanted: &[&str]) -> Result<RawTable, SitesError> {
     use arrow_array::{Array, RecordBatch};
     use parquet::arrow::ProjectionMask;
     use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
@@ -349,7 +366,7 @@ fn read_parquet(path: &Path) -> Result<RawTable, SitesError> {
         .fields()
         .iter()
         .map(|f| f.name().clone())
-        .filter(|n| WANTED.contains(&n.as_str()))
+        .filter(|n| wanted.contains(&n.as_str()))
         .collect();
     let mask = ProjectionMask::columns(builder.parquet_schema(), header.iter().map(String::as_str));
     let reader = builder
@@ -385,6 +402,11 @@ fn read_parquet(path: &Path) -> Result<RawTable, SitesError> {
 
 #[cfg(not(feature = "parquet"))]
 fn read_parquet(path: &Path) -> Result<RawTable, SitesError> {
+    read_parquet_columns(path, &[])
+}
+
+#[cfg(not(feature = "parquet"))]
+pub(crate) fn read_parquet_columns(path: &Path, _wanted: &[&str]) -> Result<RawTable, SitesError> {
     Err(SitesError::ParquetDisabled {
         path: path.to_path_buf(),
     })
@@ -491,7 +513,7 @@ fn identity_from_columns(
     cells: &[String],
     rec: &mut SiteRecord,
 ) -> Result<SiteId, Refusal> {
-    let acc = Accession::parse(cell(cells, cols.uniprot).unwrap_or("")).map_err(id_refusal)?;
+    let acc = Accession::parse_site(cell(cells, cols.uniprot).unwrap_or("")).map_err(id_refusal)?;
     rec.uniprot = Some(acc.clone());
     let residue_text = cell(cells, cols.residue).unwrap_or("").trim();
     let mut letters = residue_text.chars();
@@ -1125,6 +1147,40 @@ mod tests {
             "id,kind,uniprot,residue,position,ptm\nQ0SEQ1-S-13-phospho,site,Q0SEQ1,S,13,phospho\n",
         );
         assert!(!r.ptm_assumed);
+    }
+
+    #[test]
+    fn isoform_one_sites_are_refused_in_every_shape() {
+        let s = store();
+        let shapes = [
+            // columns, with and without ptm
+            "uniprot,residue,position,ptm\nQ0SEQ1-1,S,13,phospho\nQ0SEQ1,S,13,phospho\n",
+            "uniprot,residue,position\nQ0SEQ1-1,S,13\nQ0SEQ1,S,13\n",
+            // site id
+            "site_id\nQ0SEQ1-1-S-13-phospho\nQ0SEQ1-S-13-phospho\n",
+            // entities (ptmweave nodes)
+            "id,kind,uniprot,residue,position,ptm\nQ0SEQ1-1-S-13-phospho,site,Q0SEQ1-1,S,13,phospho\nQ0SEQ1-S-13-phospho,site,Q0SEQ1,S,13,phospho\n",
+            // window with a site id, and with identity columns
+            "site_id,window\nQ0SEQ1-1-S-13-phospho,IAKQRQISFVKSHFS\nQ0SEQ1-S-13-phospho,IAKQRQISFVKSHFS\n",
+            "uniprot,residue,position,window\nQ0SEQ1-1,S,13,IAKQRQISFVKSHFS\nQ0SEQ1,S,13,IAKQRQISFVKSHFS\n",
+        ];
+        for (i, text) in shapes.iter().enumerate() {
+            let (_d, p) = write_temp("a.csv", text);
+            let t = read(&p, Some(&s), &SiteOptions::default()).unwrap();
+            assert_eq!(reason(&t, 1), Some("isoform_not_canonical"), "shape {i}");
+            assert_eq!(reason(&t, 2), None, "shape {i}");
+            assert_eq!(t.report.used, 1, "shape {i}");
+            assert!(
+                t.report
+                    .unused
+                    .contains(&("isoform_not_canonical".to_string(), 1)),
+                "shape {i}"
+            );
+            assert_accounted(&t);
+            if let SiteStatus::Unused { detail, .. } = &t.records[0].status {
+                assert!(detail.contains("-1 is not assumed canonical"), "{detail}");
+            }
+        }
     }
 
     #[test]

@@ -287,6 +287,22 @@ directed, signed where known); STRING combines many evidence channels, including
 | `sites.csv` | every input site: used or not, and why |
 | `manifest.json` | `format: "ptmlink-links/1"`, ptmlink version and git commit, inputs with sha256, Kinase Library version and sha256, options (threshold, top-k, parity mode, r, …), counts, rows not used by reason, licence summary, timings |
 
+**Note, 2026-12-22 (what shipped differs from the table above; the table is left as written).** Checked against the
+released 0.1.0 and `feat/v0.2` (`docs/formats.md` is the authority for the formats):
+
+- `source_db` is `kinase_library`, not `ptmlink:kinase_library` (owner change in v0.1; `edges.parquet`, and the name
+  ptmweave's connector expects).
+- `edges.parquet` has an eleventh column, `score_kind` (`percentile`, or `probability` when a calibration is applied),
+  after ptmweave format v1's ten columns. The manifest names its writer `generator` (name, version, git commit), not `ptmlink`.
+- `edges.parquet` has **one edge per (enzyme, site)**: the best link of the pair (manifest `edges.dedup_rule`); a kinase
+  with several matrices has several rows in `links.parquet` and one edge. Kinases without a UniProt accession keep a null
+  `enzyme_id` and have no edge (counted).
+- The v0.2 links columns are `context_omnipath`, `context_omnipath_dc`, `context_string`, `context_string_dc` (raw and
+  degree-corrected walk values per network), `gate` (true, false or null) and `probability`, not `context`,
+  `context_degree_corrected`; all are optional and null, never zero, where they cannot be computed.
+- A site on any numbered isoform, `ACC-1` included, is not used (`isoform_not_canonical`; v0.2.0, owner decision
+  2026-12-22); v0.1.0 accepted `-1` and stripped it.
+
 Which links are kept: `--min-percentile` (default none: keep all) and/or `--top-k` per site. The defaults are a
 convenience, not a recommendation, and the manifest records them.
 

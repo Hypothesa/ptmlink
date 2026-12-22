@@ -6,6 +6,229 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-22
+
+Network context (OmniPath, STRING v12), an expression gate, a calibration you fit yourself (`ptmlink calibrate`) and a first
+benchmark, on top of the 0.1.0 motif scores. Additive for the 0.1 Python and file API, with one deliberate break (`-1` sites are
+refused). No calibration is published: a published calibration is a separate asset (see `docs/calibration-release.md`).
+The notes of this release, with what was and was not run: `release-notes/v0.2.0.md`.
+
+### Added
+
+- `docs/INTEGRATION.md` refreshed (task 11.2, 2026-12-22; every proposal marked proposal only, not applied, for the owner of
+  that repository): I-1 against ptmweave 0.3.0 (applied there, with the differences listed; `-1` sites refused) and I-2
+  against `feat/v0.2` as it is now: Q1 and Q2 answered (expression list = `expressed=`, one strict `uniprot` column; the whole
+  `protein-protein` layer), Q3 left to the owner with the note that format v1 has no context columns and that phoskintime
+  reads only `enzyme->site` edges with sign +1, weight 1, so no context reaches it; `score_kind` is `percentile` without a
+  calibration and `probability` only with `score --calibration`, and ptmweave must not enable calibrated scoring while it
+  refuses `probability`; the v0.2 benchmark facts (STRING helps slightly, OmniPath adds nothing once masked, unmasked numbers
+  are leaked and not to be quoted, walk parameters weakly determined and not defaults, none published: ptmweave passes them
+  explicitly); per-resource names for the calibration's curated pairs kept as a proposal. API statements were run on the
+  invented fixtures with a build of this tree. Not run: the real `ptmlink.fetch` download, anything on real data, ptmweave's
+  tests against this ptmlink.
+- Documentation for v0.2 (task 11.1; unreleased, written 2026-12-22): quick start (context, `--string-known`, the gate,
+  `calibrate`, `--mask-curated`, `fetch calibration`, and a walk-through on the invented fixtures, run with a build of this
+  tree), method (the calibration model's folds, the imputation before standardisation, the measured effect of the mask, the
+  status of the defaults), formats (`mask`, `allow_truncated`, `truncated_bundles` and `no_redistribution` of
+  `calibration.json`, `edges.parquet` with a calibration, exit codes), Python (`expressed`, `calibration`, `string_known`,
+  `check(calibration=)`, what is command line only), limitations (closed-world negatives, study bias, hubs, heavy-tailed
+  context, label leakage and masking, weakly determined walk parameters with no default, one verified licence set,
+  text-mined pairs as sensitivity only, no expression list, numbers from the reports only, Windows and macOS not
+  benchmarked), benchmarks (the v0.2 results with masked and unmasked tables, fold intervals, the per-fold choices, the
+  candidate values as candidates, what did not help, A5 not run and A6 as reported; every number copied from
+  `benchmarks/results/*/results.json` through `BENCHMARK_v0.2.md`, which `make_report.py` regenerates identically), the
+  calibration-release page (resource and masking decisions, nothing published) and the README (0.1.0 released, 0.2.0
+  planned and unreleased). No defaults are claimed for the walk parameters or the STRING threshold, and no calibration is
+  claimed to be published. Not run: the documentation build on Windows or macOS; the external links were not checked.
+- First real-data benchmark (task 10.2, 2026-12-22): `benchmarks/reports/BENCHMARK_v0.2.md`, aggregate `results.json` of nine
+  runs in `benchmarks/results/`, the pre-fixed grids (`GRIDS.toml`) and the data-preparation scripts in `benchmarks/prep/`
+  (no data committed). On SIGNOR pairs with the held-out pairs' own network edges masked, only STRING context helps
+  (AUPRC 0.0305 to 0.0348, better than motif only in 5 of 5 folds); OmniPath context does not; unmasked, motif + both
+  networks looks 3.2 times better (label leakage). Not run: arm A5 (no public expression list), repeated seeds, bootstrap
+  intervals, the `all` mask on dbPTM and the text-mined set; pynetworkin (A6) ran on its own coverage only and is not a
+  clean comparison.
+- Label-leakage guard (review F89 C2): opt-in, off by default `--mask-curated held-out|all` for `ptmlink calibrate` and
+  `ptmlink-bench`. It removes the direct edge between a curated pair's kinase and its protein from the context networks
+  for the pairs being evaluated in each outer fold (`held-out`) or for every curated pair, training too (`all`), and walks
+  again on the masked copy of the graph (one pass over the CSR arrays per fold; the networks and walk parameters must be
+  given again and are checked against the bundles). The mode, the edges removed and the leakage statement are recorded in
+  `calibration.json` (`mask`, optional in the schema, always written) and in `results.json`. New library items:
+  `Graph::without_edges`, `masked_context`, `EvalFeatures`, `cross_validate_with`, `cross_validate_select_with`,
+  `calibrate::mask`. The risk is documented in method, limitations and benchmarks; the masking policy of the headline
+  benchmark stays the owner's decision (CURATED_SOURCES.md question 7). Not run: the mask on real data.
+- Deterministic parallelism (review F89, M6): the inner cross-validation of `ptmlink calibrate` runs its (lambda, inner
+  fold) fits in parallel (at most 16 at a time, so memory stays bounded) and `rwr_many` makes one parallel pass over all
+  sources instead of groups with a barrier. Results are put back by index, so `calibration.json` is byte-identical (except
+  `created`) for any number of threads (a test compares 1 and 4). On the invented 1.05 M-link smoke with the real library
+  (4 500 invented sites, one invented network and gate, 5 folds, 7 lambdas, 48 threads): 88.3 s before, 21.7 s after
+  (4 threads 34.8 s, 1 thread 88.8 s; 1.5 GB peak at 48 threads against 0.25 GB serial). Outer folds and candidates stay
+  sequential (memory, and the per-fold progress and cancel).
+- Calibration guards (review F89): `ptmlink calibrate` refuses bundles scored with `--min-percentile` or `--top-k` unless
+  `--allow-truncated` (recorded in `calibration.json`); an unknown curated licence sets `licence.no_redistribution` in the
+  calibration and `licences.no_redistribution` in the bundles scored with it (`check` expects it; the release tools fail
+  on it); `ptmlink check` now catches a tampered `calibration.counts.imputed`, `calibration.features`, `context.rwr` (and
+  the network hashes and STRING threshold) of a calibrated bundle, and `ptmlink check --calibration FILE` (Python
+  `check(dir, calibration=...)`) compares the block with the file, sha256 included.
+- Minor fixes (review F89): the isotonic step bounds its block values by `1/(n+2)` and `1-1/(n+2)` (never exactly 0 or 1;
+  recorded in `model.isotonic.value_bounds`); a calibration is no longer refused for another walk tolerance or iteration
+  limit (the restart probability and the STRING threshold still must match); `links.parquet` columns are read by name in
+  `ptmlink calibrate`; `tools/check_public_safe.py`, `check_dist.py` and `check_package.py` also refuse a fitted
+  calibration by content (top-level `format: ptmlink-calibration/1`) under any name; docs on autophosphorylation, the
+  L1 convergence bound and what lambda means.
+- STRING mapping (review F89 I1): `--string-known FILE` (Python `string_known=`) on `score`, `context`, `calibrate
+  --mask-curated` and `ptmlink-bench`: a strict one-column `uniprot` list that resolves STRING ids with several accessions.
+  **Changed:** a STRING id with a single accession is now always mapped (the known set no longer removes it; before, the
+  graph was the subgraph induced on the user's proteins); the known set only chooses between several accessions. The
+  manifest `mapping` gains `ids_single_accession`, `ids_resolved_by_known` and `known_set` (source, size, file, sha256), and
+  a run warns when more than half of the ids with a UniProt alias stay unresolved.
+- CI job `features` and `tools/check_features.sh`: `cargo check -p ptmlink --lib` for no features and each single feature,
+  plus clippy and doc without default features (review F89 C1).
+
+- Benchmark harness (task 10.1): the binary crate `ptmlink-bench` in `benchmarks/harness/` (workspace member, `publish =
+  false`, excluded from the crate package and the wheels), `ptmlink-bench --links DIR --curated FILE [--omnipath DIR]
+  [--string-links F --string-aliases F] [--expression F] [--pynetworkin F ...] --r-grid ... --lambda-min ... --out DIR
+  --report FILE`. Arms: A1 motif only, A2 + OmniPath, A3 + STRING, A4 + both, A5 + both + expression gate, A6 pynetworkin
+  (the NetworKIN score as a ranking score; strict reader of pynetworkin's 18-column result file, verified against
+  `bibymaths/pynetworkin` commit `39f012f`). For every arm with context the restart probability, the STRING threshold, the
+  raw or degree-corrected variant of each network and lambda are **chosen inside each outer fold by an inner grouped
+  cross-validation on its training groups only**, from caller-supplied grids (no default grid), and recorded per fold; the
+  choice on all rows is recorded too. Splits grouped by kinase (primary) and by substrate protein. Metrics: AUPRC, AUROC
+  (pooled, per fold, per kinase family), precision at 1, 3 and 10 per site, Brier, reliability curve, coverage, counts and
+  the closed-world caveat; intervals are fold-wise. `results.json` and `run.log` hold aggregates only (a check refuses a
+  document with a per-row key, a long array or a site id); the Markdown report is generated from the JSON. With pynetworkin,
+  the pairs only it finds are written to a local, git-ignored list (`benchmarks/local/`), with only counts in the report.
+  `benchmarks/reports/CURATED_SOURCES.md` lists the curated-pair resources that can appear in ptmweave's curated edges, their
+  licences and the source of each statement, for the owner's open decision. Tests use invented data only (a planted signal
+  and noise). Not run: the harness on real data (task 10.2).
+
+- Calibration release procedure (task 9.4): `docs/calibration-release.md` (linked from `RELEASING.md` and the site): the
+  owner-run steps to fit locally, review `report.md`, write the licence and attribution files, `sha256sum`, upload the
+  three assets (`calibration-<version>.json`, `LICENSE-calibration.txt`, `ATTRIBUTION-calibration.md`) with `gh release
+  upload`, pin the hash in `src/fetch.rs` by pull request, make a separate Zenodo record with its own licence and DOI, and
+  the release-notes sentence. `tools/make_calibration_attribution.py` writes the two text files from the licence block of
+  a calibration (Kinase Library papers and DOIs, STRING credit and changes, OmniPath licences, each curated resource and
+  its licence, "unknown" flagged); `tools/check_calibration_assets.py` checks the assets against the pin table. The
+  read-only workflow `.github/workflows/calibration-assets.yml` (`workflow_dispatch`, input `tag`, `contents: read`)
+  downloads the three assets of a release, fails if one is missing, compares the sha256 with `CALIBRATION_PINS`, checks
+  the licence block and files and validates the asset with a built `ptmlink fetch calibration --from-file`; it never
+  uploads or edits a release. No workflow builds or attaches a calibration, and a test shows the crate's package list
+  holds the pin table and no calibration asset. Not run: the workflow itself (it needs a published calibration).
+
+- `ptmlink fetch calibration [--version V] [--cache DIR] [--sha256 HEX] [--from-file PATH] [--force]` and Python
+  `ptmlink.fetch_calibration(...)` (task 9.4, code in `src/fetch.rs`, the only module that uses the network). It
+  downloads `calibration-<version>.json` from the GitHub release `v<version>` of `bibymaths/ptmlink`
+  (`https://github.com/bibymaths/ptmlink/releases/download/v<version>/calibration-<version>.json`; the URL form was
+  checked on the v0.1.0 assets: a 302 to an https host), follows redirects with the same https-only rules as the Kinase
+  Library fetch, bounds the size, hashes the bytes and compares them with a **pinned sha256** before anything is cached,
+  then validates the file (calibration loader, the schema's required keys, `generator.version`) and refuses it unless
+  its licence block names CC BY-NC-SA 3.0. It is stored as `<cache>/calibration/<version>/calibration.json` with a
+  `provenance.json` (URL, sha256, retrieval date, licence, generator version); `ptmlink score --calibration` takes that
+  path. The pin table `CALIBRATION_PINS` is a constant array in `src/fetch.rs` and is **empty**: no calibration is
+  published, so a fetch fails with "no calibration is published for this ptmlink version; fit your own with `ptmlink
+  calibrate` or pass --sha256 <hex> for a file you trust" unless `--sha256` is given. `--from-file` installs a local file
+  after the same validation, with no network. The CC BY-NC-SA 3.0 notice (non-commercial, attribution, share-alike) is
+  printed on every fetch (a `PtmlinkWarning` in Python). Not run: a download of a real calibration (none exists).
+- Calibration file, `ptmlink calibrate` and `ptmlink score --calibration` (task 9.3). `ptmlink calibrate --links DIR
+  [--links DIR ...] --curated FILE --out DIR --lambda-min L --lambda-max L --lambda-n N --percentile-clip C [--folds N
+  --inner-folds N --seed S ...]` builds the training rows from links bundles that carry the context (and gate) columns
+  (positives: links whose (enzyme, site) is a curated pair; negatives: the other links of the same site and kinase type,
+  a closed-world assumption; sites without a positive are counted and not used), chooses lambda, the raw or
+  degree-corrected context of each network and the isotonic step by inner grouped folds on the training groups only,
+  holds out whole kinases (primary) and whole substrate proteins (second) and reports both, and writes
+  `calibration.json` (format `ptmlink-calibration/1`, JSON Schema `schema/calibration.schema.json`: coefficients on
+  standardised features with means and sds, imputation convention, per-fold choices, fold assignments, per-fold and pooled
+  AUROC / AUPRC / Brier / log-loss / reliability for both splits, matrix and network versions and file sha256s, input
+  sha256s, closed-world statement and a licence block: CC BY-NC-SA 3.0, both Nature papers, the STRING credit and
+  changes, every curated resource with its licence or "unknown", and the note that it is not for the BSD crate) and
+  `report.md` (aggregates only). The lambda grid and the percentile clip have no defaults; the walk parameters and the
+  STRING threshold are recorded as given by the user (`source: "user"`), not tuned. `ptmlink score --calibration FILE`
+  (Python `score(..., calibration=...)`) adds a nullable `probability` column, writes the probability as the edge `score`
+  with `score_kind = probability` (the edge of a pair is the link with the highest probability), adds the manifest's
+  `calibration` block, and **refuses** a calibration whose links format, Kinase Library version or sdist sha256, scoring
+  mode, network file sha256s, STRING threshold, walk parameters or feature set differ from the run, listing every
+  difference; a link with no percentile or log2 score has a null probability and a missing context or gate uses the
+  recorded imputation, both counted. `ptmlink check` verifies the probability column, its nulls and counts, and
+  `edges == dedupe(links)` under the probability. The curated pairs file is read strictly (exactly `source_id`,
+  `target_id`, `evidence_class`, `source_db`, `reference`, optionally `licence`; rows counted by reason; each pair once).
+  Python: `ptmlink.calibrate(...)` and `score(..., calibration=...)`, additive. A fitted calibration is never part of the
+  crate, the wheels or the repository: `tools/check_public_safe.py` (also in history), `tools/check_package.py` and the
+  new `tools/check_dist.py` (run by `wheels.yml`) fail on a `calibration*.json` (only the schema ships). Fixtures: invented
+  (`tests/fixtures/calibration/`, `make_calibration_fixtures.py`). Not run: any fit on real Kinase Library scores or real
+  curated pairs; the real-library smoke test of this task was a timing run on invented sites and pairs, nothing committed.
+
+- Calibration core (task 9.2), library only (`ptmlink::calibrate`; the CLI and `calibration.json` are task 9.3):
+  L2-regularised logistic regression by Newton / IRLS with the exact gradient and Hessian (penalty on the coefficients,
+  not the intercept; step halving; a convergence report with iterations, gradient norm and a `converged` flag that is
+  false for an unpenalised fit on separable data), deterministic grouped k-fold by kinase or by substrate protein
+  (seeded balanced greedy, the assignment is returned for storage), nested selection of lambda from a caller-given grid
+  (`LambdaGrid::log_spaced`; no default grid) by inner grouped folds on the training groups only, an isotonic step
+  (pool-adjacent-violators, linear interpolation, clamped outside the training range) used only when the inner folds
+  show a lower held-out Brier score, and the metrics AUROC (tie-aware, exact), AUPRC (average precision), Brier,
+  log-loss, reliability curve and a per-group breakdown. A missing context is imputed 0 **plus** a per-network missing
+  indicator, a null gate is 0 plus an indicator; standardisation comes from training rows only. Tested against closed
+  forms (intercept only, two-group logit), stationarity at 1e-9, an independent gradient-descent solution, brute-force
+  isotonic and Mann-Whitney counts, and a leakage test (changing held-out labels leaves the fitted model unchanged).
+  Not run: any fit on real Kinase Library scores or curated pairs.
+
+- API stability test (`ptmlink-py/tests/test_ptmweave_contract.py`) pins the Python API that ptmweave 0.2.0 uses (built
+  against 604dc15); it passes on 604dc15 and on feat/v0.2. "API stability" sections in `docs/python.md` and `RELEASING.md`:
+  for 0.1.x the signatures are frozen, later versions only add. I-2 written in `docs/INTEGRATION.md` (task 11.2 stays open).
+
+- Expression gate (task 9.1): `ptmlink score --expressed FILE` (Python `score(..., expressed=...)`, a path or accessions in
+  memory) adds the nullable boolean column `gate` to the links: true when the link's kinase is in the list of proteins
+  detected in the study, false when it is not, null when the link has no kinase accession (counted by reason). A flag,
+  not a filter: no link is dropped, and the edges are unchanged. The input is strict: one column `uniprot` (exactly that
+  header) of canonical UniProt accessions, as `.csv`, `.tsv`, `.txt` or `.parquet`; another column, an invalid accession
+  (the error lists the lines) or an empty list is an error, duplicates are merged and counted. **Detected phosphosites are
+  not evidence of expression of the kinase**; the list must be proteins detected in the study (a warning is given when no
+  kinase of the kinome is in it). Manifest `gate` block (file and sha256, rows, accessions, duplicates, links true, false
+  and null, kinases of the kinome detected and not); `ptmlink check` verifies the column, the block, the counts and one
+  value per kinase; links and manifest schemas additive, format stays `ptmlink-links/1`. `ptmlink context` keeps the
+  `gate` column of its parent bundle (the context columns go in before it); it does not take an expression list.
+
+- Speed of network context (task 8.4): `benches/context.rs` (criterion), `examples/speed_context.rs` (peak memory) and the
+  doc-hidden seeded generator `ptmlink::context::invented` for an invented 2 x 10^4-node, 5 x 10^5-edge graph, with the
+  report `benchmarks/reports/SPEED_CONTEXT.md` (graph build 246 ms, one walk 15 to 22 ms, 300 walks 5.8 s on 1 thread and
+  0.44 s on 16). The walk parameters used there are for the benchmark only, not defaults. Invented data; no network file.
+- `ptmlink::context`: network readers and the sparse graph for v0.2 network context (task 8.1). Readers for a ptmweave
+  network directory (`ptmweave-network/1`, the OmniPath network), the STRING v12 human links and aliases files (names
+  and columns checked against the real files on 2026-12-21; STRING ids mapped to UniProt through the `UniProt_AC`
+  aliases, with unmapped and ambiguous ids counted and never guessed; no default `combined_score` threshold until the
+  calibration phase chooses one) and a generic `a, b[, weight]` edge list. Symmetric CSR graph, column-normalised
+  matrix, isolated nodes counted, every row not used counted with its reason, input hashes and licence provenance
+  (STRING: CC BY 4.0, changes stated). Network files are never downloaded by ptmlink.
+- `ptmlink::context::rwr_from`, `rwr_many`: random walk with restart by power iteration (L1 stopping), parallel over
+  kinases and bit-identical for any thread count (task 8.2). `r`, `tol` and `max_iter` are required (`RwrParams::new`,
+  no default: they come from training folds). Mass of isolated nodes returns to the restart vector (documented);
+  non-convergence, missing and repeated sources are counted. `stationary_no_restart` (degree-proportional, normalised
+  per component) and `degree_corrected` (null when the baseline is 0). Checked against a dense linear solve to 1e-9.
+- Progress stage `context`.
+- Network context columns on the links (task 8.3): `context_omnipath`, `context_omnipath_dc`, `context_string`,
+  `context_string_dc` (random walk with restart from the kinase to the site's protein, raw and degree-corrected; null,
+  never zero, where the kinase or the protein is not in the network or the site has no accession, counted per network
+  and reason; a network not given has null columns). Optional and additive: format stays `ptmlink-links/1`; the schema
+  lists them under `x-context-columns` and the manifest gains an optional `context` block (walk parameters, per
+  network: files with sha256, version, licence, STRING credit and changes, graph and mapping reports, counts of
+  kinases, substrates and null links). `ptmlink score` takes `--omnipath`, `--string-links`, `--string-aliases`,
+  `--string-threshold`, `--rwr-restart`, `--rwr-tol`, `--rwr-max-iter` (no defaults: the walk parameters and the STRING
+  threshold must be given); new `ptmlink context --links DIR` adds the columns to an existing bundle and writes a new
+  one whose manifest records the parent's sha256 values; `ptmlink check` validates both. Python: `score(...,
+  omnipath=, string_links=, string_aliases=, string_threshold=, rwr=)` and `context(bundle, ...)`. STRING ids with
+  several UniProt accessions are mapped through the kinome and sequence accessions.
+- Cargo feature `gzip` (default on) for reading `.gz` network files; `fetch` enables it.
+
+### Changed
+
+- **Breaking: sites on numbered isoform `-1` are refused** (owner decision 2026-12-22; v0.2.0 behaviour; 0.1.0 accepted `-1` and
+  stripped it). A site id `ACC-1-RES-POS-PTM`, a `uniprot` cell `ACC-1` in the sites-table shapes
+  (`uniprot, residue, position[, ptm]`) and the ptmweave entities shape, and the `site_id` column are unused rows with
+  reason `isoform_not_canonical`, counted in `sites.csv` and the manifest, like other isoforms. `-1` is not assumed
+  canonical because UniProt's canonical isoform can carry another number, so its position is not confirmed on the
+  canonical sequence (in PXD054441, 98 of 184 `-1` sites point at a wrong or unconfirmed position). **Breaking for
+  callers who relied on `-1` being accepted and stripped.** Sites only: protein accessions (expression list, network
+  nodes, enzyme accessions, FASTA records) keep the existing rule (`ACC-1` is `ACC`). New `Accession::parse_site` and
+  `IdError::IsoformOneNotAssumed` (same reason code). Docs: `limitations.md`, `formats.md`, `method.md`, `INTEGRATION.md`.
+
 ## [0.1.0] - 2026-12-21
 
 First release. ptmlink v0.1 links each PTM site to the kinases likely to modify it, from Kinase Library motif scores

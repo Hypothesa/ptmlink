@@ -1,0 +1,30 @@
+rows 2853741 (positives 19682, negatives 2834059), sites 10356, kinases 389, proteins 3140
+arm A5 not run: no expression list was given
+omnipath r=0.1: 2853741 rows with context
+omnipath r=0.3: 2853741 rows with context
+omnipath r=0.5: 2853741 rows with context
+omnipath r=0.7: 2853741 rows with context
+string threshold=400 r=0.1: 2831158 rows with context
+evaluated 8 candidates (threshold Some(400), r 0.1)
+string threshold=400 r=0.3: 2831158 rows with context
+evaluated 8 candidates (threshold Some(400), r 0.3)
+string threshold=400 r=0.5: 2831158 rows with context
+evaluated 8 candidates (threshold Some(400), r 0.5)
+string threshold=400 r=0.7: 2831158 rows with context
+evaluated 8 candidates (threshold Some(400), r 0.7)
+string threshold=700 r=0.1: 2667154 rows with context
+evaluated 6 candidates (threshold Some(700), r 0.1)
+string threshold=700 r=0.3: 2667154 rows with context
+evaluated 6 candidates (threshold Some(700), r 0.3)
+string threshold=700 r=0.5: 2667154 rows with context
+evaluated 6 candidates (threshold Some(700), r 0.5)
+string threshold=700 r=0.7: 2667154 rows with context
+evaluated 6 candidates (threshold Some(700), r 0.7)
+string threshold=900 r=0.1: 2286595 rows with context
+evaluated 6 candidates (threshold Some(900), r 0.1)
+string threshold=900 r=0.3: 2286595 rows with context
+evaluated 6 candidates (threshold Some(900), r 0.3)
+string threshold=900 r=0.5: 2286595 rows with context
+evaluated 6 candidates (threshold Some(900), r 0.5)
+string threshold=900 r=0.7: 2286595 rows with context
+evaluated 6 candidates (threshold Some(900), r 0.7)

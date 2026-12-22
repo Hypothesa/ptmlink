@@ -95,8 +95,88 @@ pub fn mode_line(no_parity: bool, version: Option<&str>, verified: bool) -> Stri
     )
 }
 
+/// The gate lines of the summary.
+pub fn gate_summary(g: &ptmlink::expression::GateCounts) -> String {
+    let mut s = String::new();
+    let _ = writeln!(
+        s,
+        "gate: links with the kinase detected {}, not detected {}, unknown (null) {}; kinases of the kinome detected {}, not {} (a flag, no link is dropped)",
+        g.links_true,
+        g.links_false,
+        g.links_null_total(),
+        g.kinases_detected,
+        g.kinases_not_detected,
+    );
+    for (reason, n) in &g.links_null {
+        let _ = writeln!(s, "  null gate: {n:>6}  {reason}");
+    }
+    s
+}
+
+/// The calibration lines of the summary.
+pub fn calibration_summary(c: &ptmlink::calibrate::model::CalibrationCounts, file: &str) -> String {
+    let mut s = String::new();
+    let _ = writeln!(
+        s,
+        "calibration {file}: probability for {} of {} links, null for {} (edges.parquet score is the probability)",
+        c.with_probability,
+        c.links,
+        c.null_total()
+    );
+    for (reason, n) in &c.null_by_reason {
+        let _ = writeln!(s, "  null probability: {n:>6}  {reason}");
+    }
+    for (feature, n) in &c.imputed {
+        let _ = writeln!(
+            s,
+            "  imputed {feature}: {n:>6} links (missing indicator set, never silent zero)"
+        );
+    }
+    s
+}
+
+/// The context lines of the summary, per network.
+pub fn context_summary(counts: &ptmlink::context::ContextCounts) -> String {
+    let mut s = String::new();
+    for (name, c) in [("omnipath", counts.omnipath()), ("string", counts.string())] {
+        match c {
+            None => {
+                let _ = writeln!(s, "context {name}: not given, its columns are null");
+            }
+            Some(c) => {
+                let (sp, sm) = c.substrates();
+                let _ = writeln!(
+                    s,
+                    "context {name}: kinases in the network {}, not {}; substrates in the network {}, not {}; links with null context {} of {}",
+                    c.kinases_present(),
+                    c.kinases_missing(),
+                    sp,
+                    sm,
+                    c.null_raw(),
+                    c.links(),
+                );
+                for (reason, n) in c.null_by_reason() {
+                    let _ = writeln!(s, "  null context: {n:>6}  {reason}");
+                }
+                if c.not_converged() > 0 {
+                    let _ = writeln!(
+                        s,
+                        "  walks that did not converge: {} ({} links); values written, see manifest.json",
+                        c.not_converged(),
+                        c.links_non_converged_source()
+                    );
+                }
+            }
+        }
+    }
+    s
+}
+
 pub fn run(a: &ScoreArgs, reporter: &Reporter, quiet: bool) -> Result<(), Fail> {
     let started = Instant::now();
+    let context = a.network.to_options().map_err(|m| {
+        Fail::new(m).hint("give a network (--omnipath DIR, or --string-links with --string-aliases and --string-threshold) with --rwr-restart, --rwr-tol and --rwr-max-iter")
+    })?;
     if let Some(n) = a.threads {
         rayon::ThreadPoolBuilder::new()
             .num_threads(n)
@@ -116,6 +196,10 @@ pub fn run(a: &ScoreArgs, reporter: &Reporter, quiet: bool) -> Result<(), Fail> 
         csv: a.csv,
         overwrite: a.overwrite,
         verify: a.verify,
+        context,
+        expressed: a.expressed.clone(),
+        expressed_label: None,
+        calibration: a.calibration.clone(),
     };
     let done = run_score(&req, reporter)?;
     tracing::info!(library = %done.databases.display(), "Kinase Library read");
@@ -143,6 +227,16 @@ pub fn run(a: &ScoreArgs, reporter: &Reporter, quiet: bool) -> Result<(), Fail> 
             ),
             &all,
         );
+        let mut text = text;
+        if let Some(c) = &done.summary.context {
+            text.push_str(&context_summary(c));
+        }
+        if let Some(g) = &done.summary.gate {
+            text.push_str(&gate_summary(g));
+        }
+        if let (Some(c), Some(p)) = (&done.summary.calibration, &a.calibration) {
+            text.push_str(&calibration_summary(c, &p.display().to_string()));
+        }
         crate::util::out(&text)
             .map_err(|f| f.hint("the bundle was written; only the summary could not be printed"))?;
     }
@@ -176,6 +270,9 @@ mod tests {
                 sites: 0,
                 edges_not_written: 0,
                 edges_collapsed: 0,
+                context: None,
+                gate: None,
+                calibration: None,
             },
             "scoring: x",
             &[("read".into(), 0.5)],

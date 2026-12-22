@@ -1,0 +1,66 @@
+# The grids and settings of the v0.2 benchmark (task 10.2), FIXED BEFORE ANY OUTER-FOLD RESULT WAS LOOKED AT.
+# Written 2026-12-22 and committed before the first run; the same values are copied into the config.toml of every run.
+# Every value that is a modelling choice is chosen INSIDE each outer fold, on its training groups only, by the harness'
+# inner grouped cross-validation (3 folds), from these grids. Nothing is chosen by hand and nothing on test data
+# (CLAUDE.md rule 5). The "reason" lines say why a grid has the values it has; none comes from looking at a result.
+
+[walk]
+# Restart probability r of the random walk with restart: a modest spread from long-range (0.1) to local (0.7).
+# 0.5 is a common middle in the network-propagation literature; the grid is not centred on a favourite.
+r_grid = [0.1, 0.3, 0.5, 0.7]
+# Convergence criterion (L1), not a modelling choice. With r >= 0.1 the walk contracts by (1 - r) per step, so
+# 1000 iterations (0.9^1000 ~ 1e-46) are far more than 1e-9 needs; the harness records if a walk hits max_iter.
+tol = 1e-9
+max_iter = 1000
+
+[string]
+# STRING combined_score is an integer 0..1000 (the v12.0 human links file read 2026-12-22 holds 150..999).
+# 400 / 700 / 900 are STRING's own "medium / high / highest" confidence cut-offs.
+threshold_grid = [400, 700, 900]
+
+[context]
+# raw or degree-corrected (dc) context of each network: both are always candidates (harness behaviour, arms.rs).
+variants = ["raw", "dc"]
+
+[logistic]
+# lambda (L2 penalty): 7 values, log-spaced, one per decade from 1e-3 to 1e3: wide enough that neither end should be
+# the choice on 10^5..10^6 rows; the chosen lambda is recorded per fold.
+lambda_min = 0.001
+lambda_max = 1000.0
+lambda_n = 7
+# Clip of the percentile before its logit (docs/method.md of calibrate): the value used in the CLI example.
+percentile_clip = 0.001
+# A site is "covered" when it has a link with calibrated probability >= this (a reporting threshold, not fitted).
+coverage_threshold = 0.5
+
+[cv]
+folds = 5          # outer folds of both splits (primary: whole kinases; secondary: whole substrate proteins)
+inner_folds = 3    # inner folds that choose the settings on the training groups
+seed = 1
+class_weighting = "none"
+isotonic = "auto"
+
+[candidate_defaults]
+# The rule that turns the per-fold records into "candidate defaults" (decided before the run): for each setting
+# (r, STRING threshold, variant of each network, lambda) the value chosen in the MAJORITY of the outer folds of the
+# primary (kinase-held-out) split of the headline run (SIGNOR, masked); ties are reported as ties, never broken by hand.
+
+[labels]
+headline = "SIGNOR (CC BY 4.0, verified at source), pairs_signor.csv"
+additional = "dbPTM (licence unresolved), pairs_dbptm.csv, never merged into the headline"
+sensitivity = "ProtMapper family and KEA (text-mined / INDRA-derived), pairs_sensitivity.csv, reported separately"
+excluded = "phosphoELM, HPRD, EPSD (not in OmniPath), every dephosphorylation (sign -1); counted, never used"
+mask_curated = "held-out in every reported run; the unmasked run is reported alongside only to measure the leakage"
+expression_gate = "arm A5 not run unless a defensible public expression list exists (none was supplied)"
+
+[a6_pynetworkin]
+# Added 2026-12-22 BEFORE the A6 run, after the first (SIGNOR, masked) result had been seen but before any A6 number
+# existed. pynetworkin (bibymaths/pynetworkin 39f012f, pynetphorest 0.1.3, STRING v9 best-path file bundled with it)
+# was run once on the 11,414 sites of the union of the label sets (no tuning of anything).
+pynetworkin_threshold = 0.02      # "finds a pair" = NetworKIN score >= its own reporting floor
+pairs_arm = "A4"                  # the ptmlink arm compared in the pair lists: motif + both networks (closest to NetworKIN)
+
+[post_hoc]
+# Added after the headline (SIGNOR, masked) was seen. Sensitivities only; the headline does not depend on them.
+v02-signor-maskall = "--mask-curated all: training rows masked too"
+v02-signor-masked-rext = "r grid extended to 0.01,0.03,0.1,0.3,0.5,0.7 because r = 0.1 (the grid's lower edge) was chosen in every fold"

@@ -6,10 +6,14 @@
 //! [`PipelineError`] with a [`ErrorKind`] (so a front end can pick an exception type or an exit code) and an optional
 //! hint that says what to do. Thread pools, progress rendering and the summary text are the caller's.
 
+use crate::calibrate::facts::RunFacts;
+use crate::calibrate::model::Calibration;
+use crate::context::{ContextOptions, ContextTable, KinaseSet};
 use crate::data::cache::{
     Origin, cache_dir as default_cache_dir, load_or_build_verified, load_or_build_with_progress,
 };
 use crate::data::{DataError, KinaseLibrary};
+use crate::expression::{ExpressionError, ExpressionTable};
 use crate::io::BundleError;
 use crate::io::{BundleSpec, BundleSummary, BundleWriter, LibraryInfo, SequenceInfo, utc_now};
 use crate::links::{ScoreControl, ScoreStats, StreamError, score_stream};
@@ -33,7 +37,7 @@ pub enum ErrorKind {
     /// The Kinase Library folder or the compact cache is missing or unusable.
     Data,
     /// Fetching the Kinase Library failed (network, digest, version). [`run_score`] never returns it; front ends that
-    /// call [`crate::fetch`] use it.
+    /// call `crate::fetch` (feature `fetch`) use it.
     Fetch,
     /// The output folder cannot be used, or the bundle could not be written.
     Bundle,
@@ -259,6 +263,56 @@ pub fn installed_version(databases: &Path) -> Option<String> {
     .then(|| version.to_string())
 }
 
+/// A [`ContextError`](crate::context::ContextError) as a pipeline error: the options and the network files are input.
+pub fn context_err(e: crate::context::ContextError) -> PipelineError {
+    use crate::context::ContextError as C;
+    let hint = match &e {
+        C::RwrMissing => {
+            "give --rwr-restart, --rwr-tol and --rwr-max-iter (Python: rwr=(restart, tol, max_iter)); there are no defaults until the calibration phase has chosen them on training folds"
+        }
+        C::StringThresholdUnset => {
+            "give --string-threshold N (0 to 1000; Python: string_threshold=N)"
+        }
+        C::StringPair => "give both --string-links and --string-aliases",
+        C::NoNetwork(_) => {
+            "give a network (--omnipath DIR, or --string-links and --string-aliases), or drop the parameter"
+        }
+        C::Network { .. } => {
+            "the files are read as downloaded: a ptmweave network directory (manifest.json, nodes and edges as parquet or csv), the STRING v12 human links and aliases (.txt or .txt.gz); ptmlink never downloads them"
+        }
+        C::KnownFile { .. } => {
+            "--string-known is one column `uniprot` of canonical UniProt accessions (for example the accessions of the reviewed human proteome, see docs/method.md); .csv, .tsv, .txt or .parquet"
+        }
+        C::Unavailable(_) => "build ptmlink with the default features",
+    };
+    PipelineError::new(ErrorKind::Input, e.to_string()).hint(hint)
+}
+
+/// An [`ExpressionError`] as a pipeline error: the expression list is input.
+pub fn expression_err(e: ExpressionError) -> PipelineError {
+    PipelineError::new(ErrorKind::Input, e.to_string()).hint(
+        "the expressed list is one column `uniprot` of canonical UniProt accessions, the proteins detected in the study (for example a total proteome; detected phosphosites are not evidence that the kinase is expressed): .csv, .tsv, .txt or .parquet",
+    )
+}
+
+/// The network files of `options` as `(what, path)` for [`check_inputs_outside_out`].
+pub fn context_inputs(options: &ContextOptions) -> Vec<(&'static str, &Path)> {
+    let mut v: Vec<(&'static str, &Path)> = Vec::new();
+    if let Some(p) = &options.omnipath {
+        v.push(("OmniPath network folder", p));
+    }
+    if let Some(p) = &options.string_links {
+        v.push(("STRING links file", p));
+    }
+    if let Some(p) = &options.string_aliases {
+        v.push(("STRING aliases file", p));
+    }
+    if let Some(p) = &options.string_known {
+        v.push(("STRING known-accession list", p));
+    }
+    v
+}
+
 /// Everything [`run_score`] needs.
 #[derive(Debug, Clone)]
 pub struct ScoreRequest {
@@ -287,6 +341,22 @@ pub struct ScoreRequest {
     pub overwrite: bool,
     /// Rebuild the compact cache and compare it with a stored one before use.
     pub verify: bool,
+    /// Network context (v0.2): the networks and the walk parameters. Empty (`ContextOptions::default()`): no context
+    /// columns. With a network, the restart probability, tolerance and iteration limit and, for STRING, the
+    /// threshold are required (there are no defaults).
+    pub context: ContextOptions,
+    /// Expression gate (v0.2): a file with one column `uniprot` of the proteins detected in the study (`.csv`, `.tsv`,
+    /// `.txt` or `.parquet`; see [`crate::expression`]). `None`: no `gate` column. The list is read strictly; detected
+    /// phosphosites are not evidence of expression of the kinase.
+    pub expressed: Option<PathBuf>,
+    /// Recorded in the manifest (and named in errors) instead of the expressed path, for a list given in memory and
+    /// written to a temporary file.
+    pub expressed_label: Option<String>,
+    /// A `calibration.json` to apply (v0.2): the links get a `probability` column and `edges.parquet` carries the
+    /// probability as `score`. Refused, with every difference listed, when the calibration's matrix version, network
+    /// files, walk parameters or feature set do not match this run (see [`crate::calibrate::facts`]). `None`: no
+    /// probability.
+    pub calibration: Option<PathBuf>,
 }
 
 /// What a finished run returns.
@@ -313,6 +383,43 @@ pub struct ScoreOutcome {
     pub parity_library_verified: bool,
 }
 
+/// Everything [`run_context`] needs (`ptmlink context`).
+#[derive(Debug, Clone)]
+pub struct ContextRequest {
+    /// The bundle folder to read (`ptmlink score` without context; never changed).
+    pub bundle: PathBuf,
+    /// The new bundle folder.
+    pub out: PathBuf,
+    /// Replace the files of an earlier bundle in `out`.
+    pub overwrite: bool,
+    /// The networks and parameters (at least one network).
+    pub context: ContextOptions,
+}
+
+/// What [`run_context`] returns.
+#[derive(Debug)]
+pub struct ContextOutcome {
+    /// The new bundle folder.
+    pub out: PathBuf,
+    /// Links written.
+    pub links: u64,
+    /// Per-network counts (null context by reason).
+    pub counts: crate::context::ContextCounts,
+    /// Seconds per stage.
+    pub timings: Vec<(String, f64)>,
+    /// Things worth telling the user (STRING ids left ambiguous).
+    pub warnings: Vec<String>,
+}
+
+/// `ptmlink context`: read a bundle and write a new one with the network context columns added; see
+/// [`crate::io::derive`](crate::io).
+pub fn run_context(
+    req: &ContextRequest,
+    progress: &dyn Progress,
+) -> Result<ContextOutcome, PipelineError> {
+    crate::io::derive::derive_context_bundle(req, progress)
+}
+
 /// What the sink of the scoring stream can fail with.
 #[derive(Debug, thiserror::Error)]
 enum SinkError {
@@ -332,6 +439,7 @@ pub fn run_score(
     req: &ScoreRequest,
     progress: &dyn Progress,
 ) -> Result<ScoreOutcome, PipelineError> {
+    req.context.validate().map_err(context_err)?;
     check_out_dir(&req.out, req.overwrite)?;
     let cache = cache_dir(req.cache.as_deref())?;
     let databases = resolve_library(req.library.as_deref(), &cache, &req.library_version)?;
@@ -340,8 +448,33 @@ pub fn run_score(
     if let Some(p) = &req.sequences {
         inputs.push(("sequences file", p));
     }
+    inputs.extend(context_inputs(&req.context));
+    if let Some(p) = &req.expressed {
+        inputs.push(("expressed list", p));
+    }
     check_inputs_outside_out(&req.out, &inputs)?;
     let mut warnings = Vec::new();
+    // The expression list is read first: a malformed list is refused before any heavy work.
+    let expressed = match &req.expressed {
+        Some(p) => {
+            let label = req
+                .expressed_label
+                .clone()
+                .unwrap_or_else(|| p.display().to_string());
+            Some(ExpressionTable::read_labeled(p, &label).map_err(expression_err)?)
+        }
+        None => None,
+    };
+
+    // A calibration that cannot be read is refused before any heavy work.
+    let calibration = match &req.calibration {
+        Some(p) => Some(Calibration::read(p).map_err(|e| {
+            PipelineError::new(ErrorKind::Input, e.to_string()).hint(
+                "give a calibration.json written by `ptmlink calibrate` (or the released one); its format is ptmlink-calibration/1",
+            )
+        })?),
+        None => None,
+    };
 
     let t0 = Instant::now();
     let lib = KinaseLibrary::open(&databases).map_err(|e: DataError| {
@@ -391,6 +524,7 @@ pub fn run_score(
         total: Some(1),
     });
     let t_read = t1.elapsed().as_secs_f64();
+    let mut t_context = 0.0;
     if table.report.used == 0 {
         warnings.push(format!(
             "no row can be scored ({} rows, all unused); the bundle will list them in sites.csv. Run `ptmlink inspect` for the reasons",
@@ -415,6 +549,62 @@ pub fn run_score(
             ),
         });
     }
+    // The context is computed before scoring: it needs only the kinase set (the kinome) and the networks, so the links
+    // can stream through the writer afterwards (task 8.3).
+    let context = if req.context.is_empty() {
+        None
+    } else {
+        let t2 = Instant::now();
+        let kinases = KinaseSet::new(
+            [crate::data::Kind::SerThr, crate::data::Kind::Tyrosine]
+                .into_iter()
+                .filter_map(|k| kl_cache.kind(k))
+                .flat_map(|kc| kc.kinases().iter().map(|k| Some(k.uniprot_id.as_str()))),
+        );
+        let known: std::collections::BTreeSet<crate::ids::Accession> = seqs
+            .as_ref()
+            .map(|(_, (st, _))| st.iter().map(|(a, _)| a.clone()).collect())
+            .unwrap_or_default();
+        let table =
+            ContextTable::build(&req.context, &kinases, &known, progress).map_err(context_err)?;
+        warnings.extend(table.warnings());
+        t_context = t2.elapsed().as_secs_f64();
+        Some(table)
+    };
+    // The calibration must match this run in every respect it recorded; every difference is listed.
+    if let Some(cal) = &calibration {
+        let probe = serde_json::json!({
+            "format": crate::io::MANIFEST_FORMAT,
+            "inputs": {"library": {"version": library_version, "sdist_sha256": library.sdist_sha256}},
+            "options": {
+                "parity": req.options.parity,
+                "score_decimals": req.options.score_decimals,
+                "percentile_decimals": req.options.percentile_decimals,
+                "include_noncanonical": req.options.include_noncanonical,
+            },
+            "context": context.as_ref().map(|t| t.manifest_block(&t.counts(), None)),
+            "gate": expressed.as_ref().map(|_| serde_json::json!(true)),
+        });
+        let run = RunFacts::from_manifest(&probe);
+        let diff = cal.mismatches(&run);
+        if !diff.is_empty() {
+            return Err(PipelineError::new(
+                ErrorKind::Input,
+                format!(
+                    "the calibration {} does not match this run:\n  {}",
+                    cal.path(),
+                    diff.join("\n  ")
+                ),
+            )
+            .hint("use a calibration fitted on the same matrices, networks and features (`ptmlink calibrate` fits your own), or change the run to match; nothing was written"));
+        }
+    }
+    if progress.cancelled() {
+        return Err(
+            PipelineError::new(ErrorKind::Cancelled, "the run was cancelled")
+                .hint("the output folder holds no manifest.json and is not a complete bundle"),
+        );
+    }
     let label = |label: &Option<String>, p: &Path| label.clone().unwrap_or(p.display().to_string());
     let spec = BundleSpec {
         sites: &table,
@@ -431,10 +621,13 @@ pub fn run_score(
         created: utc_now(),
         deterministic: false,
     };
-    let mut writer = BundleWriter::create(&req.out, spec).map_err(|e| {
-        PipelineError::new(ErrorKind::Bundle, e.to_string())
-            .hint("the --out folder must be writable and empty (or pass --overwrite)")
-    })?;
+    let mut writer =
+        BundleWriter::create_calibrated(&req.out, spec, context, expressed, calibration).map_err(
+            |e| {
+                PipelineError::new(ErrorKind::Bundle, e.to_string())
+                    .hint("the --out folder must be writable and empty (or pass --overwrite)")
+            },
+        )?;
     let control = ScoreControl {
         progress,
         ..ScoreControl::default()
@@ -460,14 +653,25 @@ pub fn run_score(
     if progress.cancelled() {
         return Err(cancelled());
     }
-    let timings = vec![
+    let mut timings = vec![
         ("load_cache".to_string(), t_load),
         ("read".to_string(), t_read),
     ];
+    if !req.context.is_empty() {
+        timings.push(("context".to_string(), t_context));
+    }
     let summary = writer.finish(&stats, &timings).map_err(|e| {
         PipelineError::new(ErrorKind::Bundle, e.to_string())
             .hint("the output folder holds no manifest.json and is not a complete bundle")
     })?;
+    if let Some(g) = &summary.gate {
+        if g.kinases_detected == 0 {
+            warnings.push(
+                "gate: no kinase of the kinome is in the expressed list, so every gate is false (or null); the list must be the proteins detected in the study, for example a total proteome, in canonical UniProt accessions"
+                    .to_string(),
+            );
+        }
+    }
     Ok(ScoreOutcome {
         table,
         stats,
@@ -614,6 +818,10 @@ mod tests {
             csv: false,
             overwrite: false,
             verify: false,
+            context: ContextOptions::default(),
+            expressed: None,
+            expressed_label: None,
+            calibration: None,
         };
         let e = run_score(&req, &crate::progress::NoProgress).unwrap_err();
         assert_eq!(e.kind, ErrorKind::Bundle);
