@@ -21,6 +21,8 @@
 //! The outer test fold is then predicted and scored. Nothing about the test fold's labels reaches steps 1 to 4.
 //! [`fit_calibrator`] runs the same steps on all rows (what `ptmlink calibrate` stores).
 
+use rayon::prelude::*;
+
 use super::{
     CalibrateError,
     features::{Dataset, Standardiser},
@@ -154,6 +156,9 @@ pub struct CvReport {
     pub reliability: Vec<ReliabilityBin>,
 }
 
+/// The most logistic fits that run at the same time inside one inner cross-validation.
+const MAX_CONCURRENT_FITS: usize = 16;
+
 pub(crate) fn gather(x: &[f64], p: usize, rows: &[usize]) -> Vec<f64> {
     let mut out = Vec::with_capacity(rows.len() * p);
     for r in rows {
@@ -217,20 +222,37 @@ pub(crate) fn fit_training(
     let mut nonconverged = 0usize;
     let mut best: Option<(f64, f64, Vec<f64>)> = None; // (lambda, score, oof)
     let mut scores = Vec::new();
+    // Every (lambda, inner fold) fit is a pure function of its inputs, so they run in parallel and are put back **by
+    // index**: the out-of-fold predictions, the scores and the counter are the same for any number of threads.
+    let tasks: Vec<(usize, usize)> = (0..cfg.lambda_grid.values().len())
+        .flat_map(|l| (0..inner.k).map(move |f| (l, f)))
+        .collect();
+    // At most `MAX_CONCURRENT_FITS` run at once: each gathers its training rows (about 50 MB at a million rows and eight
+    // columns), so the memory stays bounded whatever the number of threads.
+    let fit_one = |&(l, f): &(usize, usize)| -> Result<(Vec<f64>, bool), CalibrateError> {
+        let lambda = cfg.lambda_grid.values()[l];
+        let (tr, te) = (inner.train_rows(f), inner.test_rows(f));
+        let (xtr, ytr) = (
+            gather(&x, p, &tr),
+            tr.iter().map(|i| y[*i]).collect::<Vec<_>>(),
+        );
+        let (st, m) = fit_rows(&xtr, tr.len(), p, &ytr, lambda, cfg)?;
+        let pred = m.predict_proba(&st.apply(&gather(&x, p, &te)));
+        Ok((pred, m.report.converged))
+    };
+    let mut fits: Vec<Result<(Vec<f64>, bool), CalibrateError>> = Vec::with_capacity(tasks.len());
+    for wave in tasks.chunks(MAX_CONCURRENT_FITS) {
+        fits.par_extend(wave.par_iter().map(fit_one));
+    }
+    let mut fits = fits.into_iter();
     for &lambda in cfg.lambda_grid.values() {
         let mut oof = vec![0.0; n];
         for f in 0..inner.k {
-            let (tr, te) = (inner.train_rows(f), inner.test_rows(f));
-            let (xtr, ytr) = (
-                gather(&x, p, &tr),
-                tr.iter().map(|i| y[*i]).collect::<Vec<_>>(),
-            );
-            let (st, m) = fit_rows(&xtr, tr.len(), p, &ytr, lambda, cfg)?;
-            if !m.report.converged {
+            let (pred, converged) = fits.next().expect("one fit per task")?;
+            if !converged {
                 nonconverged += 1;
             }
-            let pred = m.predict_proba(&st.apply(&gather(&x, p, &te)));
-            for (k, i) in te.iter().enumerate() {
+            for (k, i) in inner.test_rows(f).iter().enumerate() {
                 oof[*i] = pred[k];
             }
         }
@@ -256,7 +278,7 @@ pub(crate) fn fit_training(
         let mut iso_pred = vec![0.0; n];
         for f in 0..inner.k {
             let (tr, te) = (inner.train_rows(f), inner.test_rows(f));
-            let iso = Isotonic::fit(
+            let iso = Isotonic::fit_bounded(
                 &tr.iter().map(|i| oof[*i]).collect::<Vec<_>>(),
                 &tr.iter().map(|i| y[*i]).collect::<Vec<_>>(),
             )?;
@@ -272,7 +294,7 @@ pub(crate) fn fit_training(
         decision.used = bi < br;
     }
     let iso = if decision.used {
-        Some(Isotonic::fit(&oof, &y)?)
+        Some(Isotonic::fit_bounded(&oof, &y)?)
     } else {
         None
     };

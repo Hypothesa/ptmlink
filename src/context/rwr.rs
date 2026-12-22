@@ -303,23 +303,31 @@ fn table(
         })
     };
     report(0);
-    let mut data = Vec::with_capacity(found.len() * n);
-    let mut stats = Vec::with_capacity(found.len());
-    for (ci, chunk) in found.chunks(CHUNK).enumerate() {
-        let results: Vec<RwrResult> = chunk
-            .par_iter()
-            .map(|&s| rwr_from_matrix(&m, s, params).expect("source checked in range"))
-            .collect();
-        for r in results {
-            data.extend_from_slice(&r.prob);
-            stats.push(Stats {
-                iterations: r.iterations,
-                converged: r.converged,
-                l1_residual: r.l1_residual,
-            });
-        }
-        report(((ci * CHUNK + chunk.len()) as u64).min(total));
-    }
+    // One parallel pass over all sources (no barrier between groups of sources): every source writes its own row of
+    // `data` and its own entry of `stats`, so the table is the same for any number of threads. The progress report is
+    // made by whichever worker finishes every `CHUNK`-th source.
+    let mut data = vec![0.0; found.len() * n];
+    let finished = std::sync::atomic::AtomicU64::new(0);
+    let stats: Vec<Stats> = if n == 0 {
+        Vec::new()
+    } else {
+        data.par_chunks_mut(n)
+            .zip(found.par_iter())
+            .map(|(row, &s)| {
+                let r = rwr_from_matrix(&m, s, params).expect("source checked in range");
+                row.copy_from_slice(&r.prob);
+                let done = finished.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                if done % CHUNK as u64 == 0 || done == total {
+                    report(done);
+                }
+                Stats {
+                    iterations: r.iterations,
+                    converged: r.converged,
+                    l1_residual: r.l1_residual,
+                }
+            })
+            .collect()
+    };
     let not_converged = stats.iter().filter(|s| !s.converged).count();
     RwrTable {
         n_nodes: n,

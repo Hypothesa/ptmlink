@@ -17,12 +17,25 @@ All notable changes to this project are documented here. The format follows
   `Graph::without_edges`, `masked_context`, `EvalFeatures`, `cross_validate_with`, `cross_validate_select_with`,
   `calibrate::mask`. The risk is documented in method, limitations and benchmarks; the masking policy of the headline
   benchmark stays the owner's decision (CURATED_SOURCES.md question 7). Not run: the mask on real data.
+- Deterministic parallelism (review F89, M6): the inner cross-validation of `ptmlink calibrate` runs its (lambda, inner
+  fold) fits in parallel (at most 16 at a time, so memory stays bounded) and `rwr_many` makes one parallel pass over all
+  sources instead of groups with a barrier. Results are put back by index, so `calibration.json` is byte-identical (except
+  `created`) for any number of threads (a test compares 1 and 4). On the invented 1.05 M-link smoke with the real library
+  (4 500 invented sites, one invented network and gate, 5 folds, 7 lambdas, 48 threads): 88.3 s before, 21.7 s after
+  (4 threads 34.8 s, 1 thread 88.8 s; 1.5 GB peak at 48 threads against 0.25 GB serial). Outer folds and candidates stay
+  sequential (memory, and the per-fold progress and cancel).
 - Calibration guards (review F89): `ptmlink calibrate` refuses bundles scored with `--min-percentile` or `--top-k` unless
   `--allow-truncated` (recorded in `calibration.json`); an unknown curated licence sets `licence.no_redistribution` in the
   calibration and `licences.no_redistribution` in the bundles scored with it (`check` expects it; the release tools fail
   on it); `ptmlink check` now catches a tampered `calibration.counts.imputed`, `calibration.features`, `context.rwr` (and
   the network hashes and STRING threshold) of a calibrated bundle, and `ptmlink check --calibration FILE` (Python
   `check(dir, calibration=...)`) compares the block with the file, sha256 included.
+- Minor fixes (review F89): the isotonic step bounds its block values by `1/(n+2)` and `1-1/(n+2)` (never exactly 0 or 1;
+  recorded in `model.isotonic.value_bounds`); a calibration is no longer refused for another walk tolerance or iteration
+  limit (the restart probability and the STRING threshold still must match); `links.parquet` columns are read by name in
+  `ptmlink calibrate`; `tools/check_public_safe.py`, `check_dist.py` and `check_package.py` also refuse a fitted
+  calibration by content (top-level `format: ptmlink-calibration/1`) under any name; docs on autophosphorylation, the
+  L1 convergence bound and what lambda means.
 - STRING mapping (review F89 I1): `--string-known FILE` (Python `string_known=`) on `score`, `context`, `calibrate
   --mask-curated` and `ptmlink-bench`: a strict one-column `uniprot` list that resolves STRING ids with several accessions.
   **Changed:** a STRING id with a single accession is now always mapped (the known set no longer removes it; before, the
