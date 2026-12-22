@@ -121,10 +121,10 @@ benchmarks/reports/BENCHMARK_v0.2.md` regenerates the tables of the report from 
 number below is copied from `benchmarks/results/*/results.json` (aggregates only; the tables between the markers of
 `benchmarks/reports/BENCHMARK_v0.2.md` are written by `benchmarks/prep/make_report.py` from those files, and the
 tables here are copies of them). The full report, with the per-family table and every per-fold record, is
-[`BENCHMARK_v0.2.md`](https://github.com/bibymaths/ptmlink/blob/feat/v0.2/benchmarks/reports/BENCHMARK_v0.2.md); the
+[`BENCHMARK_v0.2.md`](https://github.com/bibymaths/ptmlink/blob/main/benchmarks/reports/BENCHMARK_v0.2.md); the
 resources and their terms are in
-[`CURATED_SOURCES.md`](https://github.com/bibymaths/ptmlink/blob/feat/v0.2/benchmarks/reports/CURATED_SOURCES.md).
-The two files are on branch `feat/v0.2` until it is merged to `main`. **This benchmark chose no default**: the walk
+[`CURATED_SOURCES.md`](https://github.com/bibymaths/ptmlink/blob/main/benchmarks/reports/CURATED_SOURCES.md).
+The two files are in the repository, on `main`. **This benchmark chose no default**: the walk
 parameters and the STRING threshold have none in 0.2.0 (see "Candidate values, not defaults" below).
 
 ### What was run
