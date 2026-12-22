@@ -575,6 +575,18 @@ mapping is outside ptmlink.
   report them (a count and the list, as the study record reports `unmatched`) instead of matching them to the canonical
   entry or dropping them silently.
 
+## P-curated-resources: the OmniPath resource of each curated edge, for the calibration's pairs
+
+**Proposal for ptmweave, not applied.** Read 2026-12-22 from `/home/abhinav/Documents/ptmweave`
+(`docs/sources/omnipath.md`, `docs/sources/kinet.md`, `src/ptmweave/connectors/omnipath.py`): an OmniPath edge has
+`source_db` = `omnipath`; the names of the resources behind it are in the connector's `resources` column, which is not
+one of the ten columns of format v1. `ptmlink calibrate` takes the curated pairs as edges restricted to
+`source_id, target_id, evidence_class, source_db, reference` (and an optional `licence`), so the owner's choice of which
+resources go into the published calibration (`benchmarks/reports/CURATED_SOURCES.md`) cannot be applied per resource
+from a ptmweave network folder. Proposal: ptmweave offers a way to write the resource names of a curated edge (for
+example in `source_db` as the OmniPath resource, or a separate table), and says in its documentation that its `curated`
+class includes text-mining resources (the ProtMapper family) and KEA.
+
 ## Other repositories
 
 Nothing else is required of them. ptmlink depends on none of them and none imports it. They share identifiers and file
