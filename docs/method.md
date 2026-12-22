@@ -262,6 +262,13 @@ edge to follow restarts at once, so `p` stays a probability distribution). ptmli
 leaves its component), and `c_dc(k, s) = c(k, s) / pi(s)`. The two columns are `context_<network>` and
 `context_<network>_dc`.
 
+**Two conventions to know.** (1) *A kinase that is its own substrate* (autophosphorylation: the site's protein is the
+kinase) gets `c(k, k) = p_k(k) >= r`, because the walk restarts at the kinase: that value is large by construction and
+says nothing about the network. It is not special-cased in this version; read such links with that in mind. (2)
+*`converged` is an L1 test*: the walk stops when the L1 change of the iterate is below `tol`, and the error of the iterate
+itself can be up to `(1 - r) / r` times that change (about 19 times for `r = 0.05`), so a value reported as converged at
+`tol = 1e-9` can be off by about `2e-8` there. Choose `tol` with that factor in mind.
+
 **Null is not zero.** A value is null, and counted by reason per network, when the kinase has no accession, its id is not
 a canonical accession, or it is not a node of the network; when the site has no UniProt accession; or when the site's
 protein is not a node of the network. The degree-corrected value is also null where `pi(s) = 0` (a protein listed
@@ -360,6 +367,14 @@ explicitly when you made them; the calibration records them with `source: "user"
 They are not tuned by `ptmlink calibrate`. All bundles of one calibration must have been made the same way (library
 version and sdist sha256, scoring mode, networks and their file sha256s, walk parameters, gate present or not): the
 differences are listed and the run stops.
+
+**What lambda means.** The penalty `lambda` multiplies a **sum** over the training rows (the objective is the summed
+log-loss plus `lambda / 2` times the squared coefficients), not a mean, so the same grid shrinks less at a million rows than at a
+thousand: the grid is yours and the inner folds choose within it, so give a grid that spans the sizes you have. The Newton
+gradient tolerance is absolute (`1e-10`, recorded in `settings.newton`); at a very large number of rows it may need to be
+raised, and a fit that does not reach it is counted (`nonconverged_fits`), never hidden. The isotonic step's block values
+are bounded by `1/(n+2)` and `1 - 1/(n+2)` (recorded in `model.isotonic.value_bounds`), so it never gives a probability
+of exactly 0 or 1.
 
 **Applying it.** The probability of a link is `sigmoid(intercept + sum_k coefficient_k (x_k - mean_k) / sd_k)`, then the
 isotonic map when used (clamped outside its blocks); the formula is in `schema/calibration.schema.json` and the tests

@@ -410,3 +410,23 @@ def test_history_finds_a_calibration_file_committed_then_deleted(tmp_path):
     subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "y"], cwd=root, check=True)
     proc = subprocess.run([sys.executable, str(SCRIPT), "--root", str(root), "--history"], capture_output=True, text=True)
     assert proc.returncode == 1 and "history: calibration.json" in proc.stdout
+
+
+def test_a_fitted_calibration_under_another_name_fails(tmp_path):
+    # content rule: the name `model.json` does not get a calibration past the check
+    fitted = '{"format": "ptmlink-calibration/1", "model": {}}\n'
+    proc = run_check(make_repo(tmp_path / "bad", clean_files(**{"data/model.json": fitted})))
+    assert proc.returncode == 1
+    assert "fitted calibration" in proc.stdout and "model.json" in proc.stdout
+    # invented fixtures are exempt, and other json (a schema, a list, another format) is not a calibration
+    ok = clean_files(
+        **{
+            "tests/fixtures/calibration/fitted.json": fitted,
+            "data/other.json": '{"format": "something-else/1"}\n',
+            "data/list.json": "[1, 2]\n",
+            "schema/s.json": '{"$schema": "x", "properties": {"format": {"const": "ptmlink-calibration/1"}}}\n',
+        }
+    )
+    ok["tests/fixtures/README.md"] = README_OK
+    proc = run_check(make_repo(tmp_path / "ok", ok))
+    assert "fitted calibration" not in proc.stdout, proc.stdout

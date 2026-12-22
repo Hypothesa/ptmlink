@@ -130,6 +130,7 @@
           "type": "object", "additionalProperties": false, "required": ["used", "decision", "blocks"],
           "properties": {
             "used": { "type": "boolean" }, "decision": { "type": "object" },
+            "value_bounds": { "type": ["object", "null"], "description": "the block values are bounded by [1/(n+2), 1-1/(n+2)] so that this step never gives a probability of exactly 0 or 1 (the closed-world reading); null when the step is not used. Absent in older files, whose blocks may be 0 or 1." },
             "blocks": { "type": ["array", "null"], "items": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 }, "description": "[x_lo, x_hi, value] per block, ascending; null when not used" }
           }
         },

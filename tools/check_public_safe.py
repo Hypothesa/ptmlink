@@ -19,6 +19,8 @@ it also looks at everything ever committed on any ref. It checks:
    is derived from Kinase Library scores (CC BY-NC-SA 3.0) and from its curated pairs' licences, so it is released
    separately and never lives in this repository, the crate or the wheels. The check is on the name; the matrix-header
    rules above still scan every file's content;
+4b. by content: any .json file (outside tests/fixtures/) whose top level is a calibration (`"format":
+   "ptmlink-calibration/1"`), whatever its name: renaming a fitted file to `model.json` does not get it past rule 4;
 5. any file in tests/fixtures/ (other than its README) that has no README row which names it, or a glob covering it,
    and whose "how it was made" cell (the last cell) says, as a whole word and not negated, that it is invented.
 
@@ -34,6 +36,7 @@ import argparse
 import bz2
 import fnmatch
 import io
+import json
 import lzma
 import re
 import subprocess
@@ -85,6 +88,19 @@ def is_calibration_file(rel: str) -> bool:
         and not rel.startswith(FIXTURES)
         and rel not in CALIBRATION_SCHEMAS
     )
+
+
+CALIBRATION_FORMAT = "ptmlink-calibration/1"
+
+
+def is_calibration_content(data: bytes) -> bool:
+    """True when `data` is a JSON document whose top-level `format` is the calibration format (a fitted file, whatever
+    it is called). The schema that describes the format is not one: its own top level has no `format` string."""
+    try:
+        doc = json.loads(data)
+    except ValueError:
+        return False
+    return isinstance(doc, dict) and doc.get("format") == CALIBRATION_FORMAT
 
 
 def covered_by_readme(rel: str, readme_text: str) -> bool:
@@ -217,6 +233,12 @@ def problems(root: Path, paths: list[str]) -> list[str]:
                 f"{rel}: a calibration file (calibration*.json) is derived from Kinase Library scores (CC BY-NC-SA 3.0) "
                 f"and must not be in this repository; release it separately (only invented ones under {FIXTURES})"
             )
+        if lower.endswith(".json") and not in_fixtures and not is_calibration_file(rel):
+            if is_calibration_content(path.read_bytes()):
+                found.append(
+                    f"{rel}: a fitted calibration ({CALIBRATION_FORMAT}) under another name; it is derived from Kinase Library "
+                    "scores (CC BY-NC-SA 3.0) and must not be in this repository"
+                )
         found += [f"{rel}: {r}" for r in blob_problems(path.read_bytes(), allow_reordered=in_fixtures)]
     return found
 

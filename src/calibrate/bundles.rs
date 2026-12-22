@@ -312,21 +312,28 @@ fn site_protein(site: &str) -> String {
 }
 
 fn records(b: &RecordBatch, has_ctx: bool, has_gate: bool) -> Option<Vec<(u32, Rec)>> {
-    let s = |i: usize| b.column(i).as_any().downcast_ref::<StringArray>();
-    let f = |i: usize| b.column(i).as_any().downcast_ref::<Float64Array>();
-    let (site, enzyme, kin, log2, pct) = (s(0)?, s(1)?, s(4)?, f(5)?, f(6)?);
-    let input = b.column(9).as_any().downcast_ref::<UInt32Array>()?;
+    // Columns are looked up by name, never by position: a reordered table must not mislabel a column.
+    let col = |name: &str| b.column_by_name(name);
+    let s = |name: &str| col(name)?.as_any().downcast_ref::<StringArray>();
+    let f = |name: &str| col(name)?.as_any().downcast_ref::<Float64Array>();
+    let (site, enzyme, kin, log2, pct) = (
+        s("site_id")?,
+        s("enzyme_id")?,
+        s("kin_type")?,
+        f("log2_score")?,
+        f("percentile")?,
+    );
+    let input = col("input_row")?.as_any().downcast_ref::<UInt32Array>()?;
     let ctx: Vec<&Float64Array> = if has_ctx {
-        (10..14).map(f).collect::<Option<Vec<_>>>()?
+        crate::context::CONTEXT_COLUMNS
+            .iter()
+            .map(|c| f(c))
+            .collect::<Option<Vec<_>>>()?
     } else {
         Vec::new()
     };
     let gate: Option<&BooleanArray> = if has_gate {
-        Some(
-            b.column(if has_ctx { 14 } else { 10 })
-                .as_any()
-                .downcast_ref::<BooleanArray>()?,
-        )
+        Some(col("gate")?.as_any().downcast_ref::<BooleanArray>()?)
     } else {
         None
     };

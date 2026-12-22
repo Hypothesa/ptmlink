@@ -138,3 +138,14 @@ def test_the_pin_table_and_the_fetch_code_are_packaged_but_no_calibration_asset_
     src = (root / "src" / "fetch.rs").read_text(encoding="utf-8")
     assert "pub const CALIBRATION_PINS: &[(&str, &str)]" in src
     assert "include_str!" not in src and "include_bytes!" not in src
+
+
+def test_a_fitted_calibration_under_another_name_fails(tmp_path):
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src/model.json").write_text('{"format": "ptmlink-calibration/1", "model": {}}')
+    (tmp_path / "src/other.json").write_text('{"format": "other/1"}')
+    problems = check_package.check_package(["src/model.json", "src/other.json"], tmp_path)
+    assert any("src/model.json" in p and "another name" in p for p in problems), problems
+    assert not any("other.json" in p for p in problems)
+    # without a root the content is not read (the file list alone cannot show it)
+    assert not any("another name" in p for p in check_package.check_package(["src/model.json"]))

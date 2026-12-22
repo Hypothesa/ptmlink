@@ -12,6 +12,7 @@ This is a check of names, like the greps of `.github/workflows/wheels.yml`, whic
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 import tarfile
 import zipfile
@@ -38,6 +39,25 @@ def is_calibration_file(name: str) -> bool:
     return not (p.name == SCHEMA_NAME and p.parent.name == "schema")
 
 
+CALIBRATION_FORMAT = "ptmlink-calibration/1"
+
+
+def calibration_by_content(path: Path, name: str) -> bool:
+    """True when the .json member `name` of the distribution is a fitted calibration under another name."""
+    try:
+        if path.suffix == ".whl" or zipfile.is_zipfile(path):
+            with zipfile.ZipFile(path) as zf:
+                data = zf.read(name)
+        else:
+            with tarfile.open(path) as tf:
+                f = tf.extractfile(name)
+                data = f.read() if f else b""
+        doc = json.loads(data)
+    except (OSError, KeyError, ValueError, tarfile.TarError, zipfile.BadZipFile):
+        return False
+    return isinstance(doc, dict) and doc.get("format") == CALIBRATION_FORMAT
+
+
 def check_dist(path: Path) -> list[str]:
     try:
         names = members(path)
@@ -47,6 +67,11 @@ def check_dist(path: Path) -> list[str]:
         f"{path.name}: calibration file inside the distribution (never ship a fitted calibration): {n}"
         for n in names
         if is_calibration_file(n)
+    ]
+    problems += [
+        f"{path.name}: a fitted calibration ({CALIBRATION_FORMAT}) under another name inside the distribution: {n}"
+        for n in names
+        if n.lower().endswith(".json") and not is_calibration_file(n) and calibration_by_content(path, n)
     ]
     if not names:
         problems.append(f"{path.name}: the distribution is empty")

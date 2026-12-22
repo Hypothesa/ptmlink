@@ -8,7 +8,8 @@
 //!
 //! What must match: the links format; the Kinase Library version and the sdist sha256 (an unknown version is a mismatch; a
 //! calibration fitted on a copy without an sdist sha256 matches only a run whose copy has none either); how the scores were made (parity, decimals, whether non-canonical matrices are
-//! scored); for each network the sha256 of every input file, the version and, for STRING, the threshold; the walk
+//! scored); for each network the sha256 of every input file, the version and, for STRING, the threshold; the walk's restart
+//! probability (not its tolerance or iteration limit, which are numerical)
 //! parameters; whether there is an expression gate; and the feature set (which networks and the gate exist), which must
 //! be **equal**, because a calibration that ignores a column the bundle carries would let the bundle look calibrated
 //! on features it does not use.
@@ -346,14 +347,11 @@ pub fn mismatches(cal: &RunFacts, run: &RunFacts) -> Vec<String> {
             );
         }
     }
-    let rwr = |r: &Option<RwrFacts>| {
-        r.map_or("none".to_string(), |r| {
-            format!(
-                "restart {}, tol {}, max_iter {}",
-                r.restart, r.tol, r.max_iter
-            )
-        })
-    };
+    // The restart probability changes the feature (a different walk); the tolerance and the iteration limit are
+    // numerical (a convergence criterion), so a run that used another one is not refused: the run's manifest records its
+    // own, and `restart` and the STRING threshold stay compared exactly.
+    let rwr =
+        |r: &Option<RwrFacts>| r.map_or("none".to_string(), |r| format!("restart {}", r.restart));
     cmp(
         &mut out,
         "random walk parameters",

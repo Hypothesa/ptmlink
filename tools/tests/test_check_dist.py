@@ -82,3 +82,20 @@ def test_the_sdist_that_maturin_builds_has_no_calibration_file(tmp_path):
     assert built
     assert check_dist.check_dist(built[0]) == []
     assert any(n.endswith("schema/calibration.schema.json") for n in check_dist.members(built[0]))
+
+
+def test_a_fitted_calibration_under_another_name_fails(tmp_path):
+    fitted = b'{"format": "ptmlink-calibration/1", "model": {}}'
+    w = tmp_path / "x-0.1-py3-none-any.whl"
+    with zipfile.ZipFile(w, "w") as zf:
+        zf.writestr("ptmlink/model.json", fitted)
+        zf.writestr("ptmlink/schema/calibration.schema.json", "{}")
+        zf.writestr("ptmlink/other.json", b'{"format": "other/1"}')
+    problems = check_dist.check_dist(w)
+    assert len(problems) == 1 and "model.json" in problems[0] and "another name" in problems[0], problems
+    t = tmp_path / "x-0.1.tar.gz"
+    with tarfile.open(t, "w:gz") as tf:
+        info = tarfile.TarInfo("x-0.1/data/m.json")
+        info.size = len(fitted)
+        tf.addfile(info, io.BytesIO(fitted))
+    assert any("m.json" in p for p in check_dist.check_dist(t))

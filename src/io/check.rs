@@ -961,11 +961,14 @@ impl Checks {
             return;
         };
         let mut diffs: Vec<String> = Vec::new();
-        if ctx.get("rwr") != c.get("rwr") {
+        // The restart probability is what the calibration was fitted with; the tolerance and the iteration limit are
+        // numerical and may differ (a calibration is not refused for them).
+        let restart = |v: Option<&Value>| v.and_then(|r| r.get("restart")).and_then(Value::as_f64);
+        if restart(ctx.get("rwr")) != restart(c.get("rwr")) {
             diffs.push(format!(
-                "rwr: context says {:?}, the calibration block says {:?}",
-                ctx.get("rwr"),
-                c.get("rwr")
+                "rwr.restart: context says {:?}, the calibration block says {:?}",
+                restart(ctx.get("rwr")),
+                restart(c.get("rwr"))
             ));
         }
         for n in ["omnipath", "string"] {

@@ -801,6 +801,10 @@ fn build_document(b: &Build<'_>) -> Value {
             "isotonic": {
                 "used": cal.isotonic.is_some(),
                 "decision": isotonic_decision_json(cal),
+                "value_bounds": cal.isotonic.as_ref().map(|_| {
+                    let (lo, hi) = super::isotonic::Isotonic::bounds(b.data.rows.len());
+                    json!({"rule": "block values are clamped to [1/(n+2), 1-1/(n+2)], n = the rows the step was fitted on", "n": b.data.rows.len(), "lo": lo, "hi": hi})
+                }),
                 "blocks": iso,
             },
             "fit": {

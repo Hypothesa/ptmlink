@@ -7,6 +7,8 @@
 //! Prediction: inside a block the value is constant; between two neighbouring blocks it is interpolated linearly from
 //! the left block's value at its `x_hi` to the right block's value at its `x_lo` (so it is continuous and
 //! non-decreasing); **outside the training range it is clamped** to the first or last block value, never extrapolated.
+//! [`Isotonic::fit_bounded`] (used by the calibration) bounds the block values by `1 / (n + 2)` and `1 - 1 / (n + 2)`
+//! ([`Isotonic::bounds`]), so a probability is never exactly 0 or 1 because of this step.
 
 use super::CalibrateError;
 
@@ -60,6 +62,29 @@ impl Isotonic {
         Ok(Isotonic {
             blocks: st.into_iter().map(|(lo, hi, _, m)| (lo, hi, m)).collect(),
         })
+    }
+
+    /// [`Isotonic::fit`] with the block values bounded by [`Isotonic::bounds`]`(n)`. A block mean of exactly 0 or 1
+    /// would give a probability of 0 or 1, which contradicts the closed-world reading (a negative may be an uncurated
+    /// true substrate). Clamping a non-decreasing sequence by two constants keeps it non-decreasing. This is what the
+    /// calibration uses.
+    ///
+    /// # Errors
+    /// As [`Isotonic::fit`].
+    pub fn fit_bounded(x: &[f64], y: &[bool]) -> Result<Isotonic, CalibrateError> {
+        let mut iso = Isotonic::fit(x, y)?;
+        let (floor, ceil) = Isotonic::bounds(x.len());
+        for b in &mut iso.blocks {
+            b.2 = b.2.clamp(floor, ceil);
+        }
+        Ok(iso)
+    }
+
+    /// The bounds `(1 / (n + 2), 1 - 1 / (n + 2))` that [`Isotonic::fit`] puts on the block values for `n` training
+    /// points, recorded in `calibration.json`.
+    pub fn bounds(n: usize) -> (f64, f64) {
+        let f = 1.0 / (n as f64 + 2.0);
+        (f, 1.0 - f)
     }
 
     /// Rebuild a fitted function from its blocks (what `calibration.json` stores).

@@ -1901,3 +1901,102 @@ fn check_catches_a_tampered_imputed_count_feature_list_walk_parameter_and_calibr
         r.findings
     );
 }
+
+// ---- deterministic parallelism (review F89, M6) ------------------------------------------------------------------
+
+fn without_created(p: &Path) -> String {
+    let mut v = json_of(p);
+    v["created"] = json!("-");
+    serde_json::to_string_pretty(&v).unwrap()
+}
+
+#[test]
+fn calibration_json_is_byte_identical_for_one_and_four_threads() {
+    let sh = shared();
+    let run = |threads: usize, name: &str| {
+        let out = fresh(name);
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(threads)
+            .build()
+            .unwrap();
+        pool.install(|| calibrate(std::slice::from_ref(&sh.links), &out, settings()).unwrap());
+        without_created(&out.join("calibration.json"))
+    };
+    let one = run(1, "par-1");
+    let four = run(4, "par-4");
+    assert_eq!(
+        one, four,
+        "the calibration must not depend on the number of threads"
+    );
+    // and it is the one the shared (default-pool) run wrote
+    assert_eq!(one, without_created(&sh.cal.join("calibration.json")));
+}
+
+// ---- minor fixes (review F89) ------------------------------------------------------------------------------------
+
+#[test]
+fn a_different_tolerance_or_iteration_limit_is_not_a_mismatch_but_a_different_restart_is() {
+    use ptmlink::calibrate::facts::{RunFacts, mismatches};
+    let sh = shared();
+    let m = manifest_of(&sh.links);
+    let base = RunFacts::from_manifest(&m);
+    let mut other = base.clone();
+    let mut r = other.rwr.unwrap();
+    r.tol *= 10.0;
+    r.max_iter += 1;
+    other.rwr = Some(r);
+    assert_eq!(mismatches(&base, &other), Vec::<String>::new());
+    r.restart += 0.1;
+    other.rwr = Some(r);
+    let d = mismatches(&base, &other);
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert!(
+        d[0].contains("random walk parameters") && d[0].contains("restart"),
+        "{d:?}"
+    );
+}
+
+#[test]
+fn the_isotonic_step_never_gives_exactly_zero_or_one_and_says_so() {
+    use ptmlink::calibrate::Isotonic;
+    // separable data: pure PAV has blocks 0 and 1
+    let x: Vec<f64> = (0..10).map(f64::from).collect();
+    let y: Vec<bool> = (0..10).map(|i| i >= 5).collect();
+    let pure = Isotonic::fit(&x, &y).unwrap();
+    assert_eq!((pure.predict(0.0), pure.predict(9.0)), (0.0, 1.0));
+    let b = Isotonic::fit_bounded(&x, &y).unwrap();
+    let (lo, hi) = Isotonic::bounds(10);
+    assert_eq!((lo, hi), (1.0 / 12.0, 11.0 / 12.0));
+    assert_eq!((b.predict(0.0), b.predict(9.0)), (lo, hi));
+    assert!(
+        b.blocks().windows(2).all(|w| w[0].2 <= w[1].2),
+        "still monotone"
+    );
+    // a calibration that used the step records its bounds
+    let sh = shared();
+    let out = fresh("iso-bounds");
+    let mut r = plain_request(std::slice::from_ref(&sh.links), &out);
+    r.isotonic = IsotonicMode::Auto;
+    run_calibrate(&r, &NoProgress).unwrap();
+    let doc = json_of(&out.join("calibration.json"));
+    if doc["model"]["isotonic"]["used"] == true {
+        let (lo, hi) = (
+            doc["model"]["isotonic"]["value_bounds"]["lo"]
+                .as_f64()
+                .unwrap(),
+            doc["model"]["isotonic"]["value_bounds"]["hi"]
+                .as_f64()
+                .unwrap(),
+        );
+        assert!(
+            doc["model"]["isotonic"]["blocks"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|b| {
+                    let v = b[2].as_f64().unwrap();
+                    v >= lo && v <= hi
+                })
+        );
+    }
+}

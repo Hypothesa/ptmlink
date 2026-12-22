@@ -24,8 +24,9 @@ Rules 4 and 5 are about names only; the content of the fixtures is checked by to
 from __future__ import annotations
 
 import argparse
+import json
 import sys
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 
 REQUIRED = (
     "Cargo.toml",
@@ -74,7 +75,21 @@ INVENTED_PARQUET = ("tests/fixtures/fake_kl/", "tests/fixtures/networks/")
 CALIBRATION_SCHEMA = "schema/calibration.schema.json"
 
 
-def check_package(paths: list[str]) -> list[str]:
+CALIBRATION_FORMAT = "ptmlink-calibration/1"
+
+
+def is_fitted_calibration(root: Path | None, path: str) -> bool:
+    """True when the packaged .json file `path` (read from `root`, when it exists there) is a fitted calibration."""
+    if root is None:
+        return False
+    try:
+        doc = json.loads((root / path).read_bytes())
+    except (OSError, ValueError):
+        return False
+    return isinstance(doc, dict) and doc.get("format") == CALIBRATION_FORMAT
+
+
+def check_package(paths: list[str], root: Path | None = None) -> list[str]:
     """Return the problems found in the list of packaged paths (empty when it is clean)."""
     problems: list[str] = []
     listed = {p.strip() for p in paths if p.strip()}
@@ -95,6 +110,8 @@ def check_package(paths: list[str]) -> list[str]:
         name = PurePosixPath(path).name.lower()
         if name.startswith("calibration") and name.endswith(".json") and path != CALIBRATION_SCHEMA:
             problems.append(f"calibration file in the package (a fitted calibration is never inside the crate): {path}")
+        if name.endswith(".json") and not path.startswith(FIXTURE_ROOT) and is_fitted_calibration(root, path):
+            problems.append(f"fitted calibration ({CALIBRATION_FORMAT}) under another name in the package: {path}")
         if path.startswith(FIXTURE_ROOT) and not path.startswith(FIXTURE_ALLOWED):
             problems.append(f"fixture outside the folders its README describes: {path}")
     return problems
@@ -103,9 +120,10 @@ def check_package(paths: list[str]) -> list[str]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Check the file list of the crate that cargo would package.")
     parser.add_argument("source", help="a file of paths, one per line, or - for standard input")
+    parser.add_argument("--root", type=Path, default=Path("."), help="where the listed files are (default: the current folder); .json files are read from it")
     args = parser.parse_args(argv)
     text = sys.stdin.read() if args.source == "-" else open(args.source, encoding="utf-8").read()
-    problems = check_package(text.splitlines())
+    problems = check_package(text.splitlines(), args.root)
     for problem in problems:
         print(f"package check: FAIL: {problem}")
     if problems:
