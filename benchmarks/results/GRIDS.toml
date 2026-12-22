@@ -52,3 +52,10 @@ sensitivity = "ProtMapper family and KEA (text-mined / INDRA-derived), pairs_sen
 excluded = "phosphoELM, HPRD, EPSD (not in OmniPath), every dephosphorylation (sign -1); counted, never used"
 mask_curated = "held-out in every reported run; the unmasked run is reported alongside only to measure the leakage"
 expression_gate = "arm A5 not run unless a defensible public expression list exists (none was supplied)"
+
+[a6_pynetworkin]
+# Added 2026-12-22 BEFORE the A6 run, after the first (SIGNOR, masked) result had been seen but before any A6 number
+# existed. pynetworkin (bibymaths/pynetworkin 39f012f, pynetphorest 0.1.3, STRING v9 best-path file bundled with it)
+# was run once on the 11,414 sites of the union of the label sets (no tuning of anything).
+pynetworkin_threshold = 0.02      # "finds a pair" = NetworKIN score >= its own reporting floor
+pairs_arm = "A4"                  # the ptmlink arm compared in the pair lists: motif + both networks (closest to NetworKIN)
