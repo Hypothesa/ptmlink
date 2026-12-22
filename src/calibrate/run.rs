@@ -10,7 +10,7 @@
 //!    site and `kin_type`; sites without a positive are not used and are counted.
 //! 3. For each network with context columns the model sees the **raw** or the **degree-corrected** column. Every
 //!    combination is a candidate; the choice is made by the inner grouped cross-validation on the **training** rows
-//!    of each outer fold ([`cross_validate_select`]), and again on all rows for the stored model.
+//!    of each outer fold ([`cross_validate_select_with`]), and again on all rows for the stored model.
 //! 4. Two outer splits run, both with whole groups held out: by kinase (the primary one, and the one the stored
 //!    model's lambda and variants are chosen with) and by substrate protein (reported as well).
 //! 5. The model is fitted on all rows with the settings chosen on the training rows, and written with everything

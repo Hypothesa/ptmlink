@@ -235,3 +235,56 @@ def test_the_calibration_is_never_inside_the_package():
     found = [p for p in pkg.rglob("calibration*.json") if p != pkg / "schema" / "calibration.schema.json"]
     assert not found, found
     assert (pkg / "schema" / "calibration.schema.json").is_file()
+
+
+def test_check_with_the_calibration_file_compares_the_block_with_it(env, tmp_path):
+    out = tmp_path / "scored"
+    score_with(env, env["cal"] / "calibration.json", out=out, cache=env["cache"])
+    cal = env["cal"] / "calibration.json"
+    assert ptmlink.check(out).ok
+    assert ptmlink.check(out, calibration=cal).ok
+    manifest = json.loads((out / "manifest.json").read_text())
+    manifest["calibration"]["sha256"] = "0" * 64
+    (out / "manifest.json").write_text(json.dumps(manifest))
+    assert ptmlink.check(out).ok  # without the file the hash cannot be compared
+    report = ptmlink.check(out, calibration=cal)
+    assert not report.ok and any(f.code == "calibration.file" for f in report.findings)
+
+
+def test_calibrate_refuses_a_truncated_bundle_unless_allowed(env, tmp_path):
+    links = tmp_path / "trunc"
+    ptmlink.score(
+        CAL / "sites.csv", CAL / "sequences.fasta", env["lib"], out=links, cache=env["cache"],
+        expressed=CAL / "expressed.csv", top_k=2, **NETWORK,
+    )
+    with pytest.raises(ptmlink.InputError, match="truncated"):
+        ptmlink.calibrate(links, CAL / "curated.csv", tmp_path / "c1", lambdas=GRID, percentile_clip=0.001, folds=3)
+    ptmlink.calibrate(
+        links, CAL / "curated.csv", tmp_path / "c2", lambdas=GRID, percentile_clip=0.001, folds=3, allow_truncated=True
+    )
+    doc = json.loads((tmp_path / "c2" / "calibration.json").read_text())
+    assert doc["settings"]["allow_truncated"] is True and len(doc["data"]["truncated_bundles"]) == 1
+
+
+def test_string_known_is_strict_and_needs_string(env, tmp_path):
+    bad = tmp_path / "bad.csv"
+    bad.write_text("accession\nQ0FAK1\n")
+    with pytest.raises(ptmlink.InputError, match="string-known"):
+        ptmlink.score(
+            CAL / "sites.csv", CAL / "sequences.fasta", env["lib"], out=tmp_path / "o", cache=env["cache"],
+            string_known=bad, **NETWORK,
+        )
+    good = tmp_path / "good.csv"
+    good.write_text("uniprot\nQ0FAK1\n")
+    with pytest.raises(ptmlink.InputError, match="STRING known-accession list"):
+        ptmlink.score(
+            CAL / "sites.csv", CAL / "sequences.fasta", env["lib"], out=tmp_path / "o2", cache=env["cache"],
+            omnipath=CAL / "omnipath", rwr=(0.3, 1e-12, 100_000), string_known=good,
+        )
+    out = tmp_path / "o3"
+    ptmlink.score(
+        CAL / "sites.csv", CAL / "sequences.fasta", env["lib"], out=out, cache=env["cache"],
+        string_known=good, **NETWORK,
+    )
+    mapping = json.loads((out / "manifest.json").read_text())["context"]["networks"]["string"]["mapping"]
+    assert mapping["known_set"]["file"] == str(good) and len(mapping["known_set"]["sha256"]) == 64
