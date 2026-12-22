@@ -75,7 +75,7 @@ def test_from_file_installs_warns_about_the_licence_and_returns_the_path(tmp_pat
     data = write(src, invented())
     with pytest.warns(ptmlink.PtmlinkWarning, match="CC BY-NC-SA 3.0"):
         info = ptmlink.fetch_calibration(from_file=src, cache=tmp_path / "cache")
-    assert info["path"].endswith("calibration/9.9.9/calibration.json")
+    assert str(info["path"]).replace("\\", "/").endswith("calibration/9.9.9/calibration.json")
     assert info["sha256"] == hashlib.sha256(data).hexdigest()
     assert info["sha256_from"] == "computed"
     assert info["source"] == "file" and info["reused"] is False
@@ -98,7 +98,7 @@ def test_sha256_is_checked_and_a_wrong_one_caches_nothing(tmp_path):
         ok = ptmlink.fetch_calibration(
             from_file=src, cache=tmp_path / "c", sha256=hashlib.sha256(data).hexdigest().upper(), version="0.2.0"
         )
-    assert ok["sha256_from"] == "given" and ok["path"].endswith("calibration/0.2.0/calibration.json")
+    assert ok["sha256_from"] == "given" and str(ok["path"]).replace("\\", "/").endswith("calibration/0.2.0/calibration.json")
 
 
 def test_a_wrong_licence_is_refused(tmp_path):
