@@ -216,6 +216,7 @@ fn request(cache: &Path, out: &Path, expressed: Option<&Path>) -> ScoreRequest {
         context: ContextOptions::default(),
         expressed: expressed.map(Path::to_path_buf),
         expressed_label: None,
+        calibration: None,
     }
 }
 

@@ -31,6 +31,12 @@
 //!   accessions of the scored kinome, detected, not detected, kinases without an accession, ids that are not
 //!   accessions). Additive: the format stays `ptmlink-links/1`.
 //!
+//! * `calibration` (only when the run applied a `calibration.json`): the file and its sha256, `format`, `created`, the
+//!   generator that fitted it, what it was fitted on (`matrix`, `networks`, `rwr`), the `features`, whether it has an
+//!   isotonic step, `score_kind` `probability`, the `counts` of probabilities (links, with a probability, null by reason,
+//!   links with an imputed feature and the imputations per feature) and the calibration's `licence` block, copied.
+//!   With it, `edges.score_kind` is `probability` and `edges.dedup_rule` is the probability rule. Additive.
+//!
 //! Paths are recorded as given (`inputs.*.file`, `inputs.library.path`): the sha256 identifies the file, the path is
 //! provenance and can reveal a folder layout, so remove it before sharing a bundle if that matters (review M3).
 //!
@@ -39,9 +45,13 @@
 //! `links.kept = links.written`, `edges.links_with_ids = edges.written + edges.collapsed`,
 //! `edges.links_with_ids + sum(edges.not_written) = links.written`.
 
-use super::dedup::DEDUP_RULE;
+use super::dedup::{DEDUP_RULE, DEDUP_RULE_PROBABILITY};
 use super::writer::{BundleSpec, Counters};
-use super::{EDGE_SCORE_KIND, EDGE_SOURCE_DB, GIT_COMMIT, KL_LICENCE, MANIFEST_FORMAT};
+use super::{
+    EDGE_SCORE_KIND, EDGE_SCORE_KIND_PROBABILITY, EDGE_SOURCE_DB, GIT_COMMIT, KL_LICENCE,
+    MANIFEST_FORMAT,
+};
+use crate::calibrate::model::{Calibration, CalibrationCounts};
 use crate::context::{ContextCounts, ContextTable};
 use crate::data::Kind;
 use crate::expression::{ExpressionTable, GateCounts};
@@ -146,6 +156,7 @@ fn kind_value(k: Option<Kind>) -> Value {
 }
 
 /// Build the manifest. `outputs` are `(file, rows, bytes, sha256)`.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn build(
     spec: &BundleSpec<'_>,
     stats: &ScoreStats,
@@ -154,6 +165,7 @@ pub(crate) fn build(
     outputs: &[(String, u64, u64, String)],
     context: Option<(&ContextTable, &ContextCounts)>,
     gate: Option<(&ExpressionTable, &GateCounts)>,
+    calibration: Option<(&Calibration, &CalibrationCounts)>,
 ) -> Value {
     let report = &spec.sites.report;
     let o = &spec.options;
@@ -198,6 +210,42 @@ pub(crate) fn build(
         no_redistribution = no_redist;
         input_licences.extend(network.into_iter().map(|l| (l.name, l.licence, l.note)));
     }
+    // The curated resources' licences are those of the calibration's licence block, listed as inputs of the run.
+    if let Some((cal, _)) = calibration {
+        for r in cal
+            .document()
+            .pointer("/licence/curated_resources")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            let name = r.get("source_db").and_then(Value::as_str).unwrap_or("?");
+            let known: Vec<&str> = r
+                .get("licences")
+                .and_then(Value::as_array)
+                .map(|a| a.iter().filter_map(Value::as_str).collect())
+                .unwrap_or_default();
+            if known.is_empty() {
+                input_licences.push((
+                    format!("curated pairs of the calibration: {name}"),
+                    "unknown".to_string(),
+                    Some("the curated file gave no licence for this resource".to_string()),
+                ));
+            }
+            for l in known {
+                input_licences.push((
+                    format!("curated pairs of the calibration: {name}"),
+                    l.to_string(),
+                    None,
+                ));
+            }
+        }
+        input_licences.push((
+            "calibration (derived from the Kinase Library)".to_string(),
+            super::KL_LICENCE.to_string(),
+            Some("see the calibration block".to_string()),
+        ));
+    }
     let mut licences = vec![KL_LICENCE.to_string()];
     for (_, l, _) in &input_licences {
         if !licences.contains(l) {
@@ -219,8 +267,8 @@ pub(crate) fn build(
         "generator": {"name": "ptmlink", "version": crate::VERSION, "git_commit": GIT_COMMIT},
         "edges": {
             "source_db": EDGE_SOURCE_DB,
-            "score_kind": EDGE_SCORE_KIND,
-            "dedup_rule": DEDUP_RULE,
+            "score_kind": if calibration.is_some() { EDGE_SCORE_KIND_PROBABILITY } else { EDGE_SCORE_KIND },
+            "dedup_rule": if calibration.is_some() { DEDUP_RULE_PROBABILITY } else { DEDUP_RULE },
         },
         "created": spec.created,
         "timings_recorded": !spec.deterministic,
@@ -306,6 +354,9 @@ pub(crate) fn build(
     });
     if let Some((table, counts)) = context {
         manifest["context"] = table.manifest_block(counts, None);
+    }
+    if let Some((cal, counts)) = calibration {
+        manifest["calibration"] = cal.manifest_block(counts);
     }
     if let Some((table, counts)) = gate {
         manifest["gate"] = crate::expression::manifest_block(table, counts);

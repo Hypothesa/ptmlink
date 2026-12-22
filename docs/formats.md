@@ -104,6 +104,11 @@ followed by one canonical UniProt accession per line, or a parquet file with the
 other column, another header, an invalid accession (the error lists the lines) or an empty list is an error; duplicates
 are merged and counted.
 
+With a calibration (v0.2) one more column follows, last: `probability`, float64 and nullable, present exactly when the
+manifest has a `calibration` block (`x-calibration-columns`; additive). It is the calibrated probability in [0, 1] that the
+kinase modifies the site; null when the link has no percentile or no log2 score (counted in the manifest), never zero.
+`links.csv` has it too.
+
 The meaning of the values is in [Method](method.md). `input_row` is an addition to the columns of the design (a site
 given only by its window has no id).
 
@@ -147,7 +152,7 @@ gene name; that is ptmweave's job (it owns id resolution), and no consumer shoul
 |---|---|
 | `format` | `ptmlink-links/1` |
 | `generator` | `name` (`ptmlink`), `version`, `git_commit` (null when built outside a git checkout): who wrote the bundle |
-| `edges` | `source_db` (`kinase_library`), `score_kind` (`percentile` in v0.1), `dedup_rule` (the text above) |
+| `edges` | `source_db` (`kinase_library`), `score_kind` (`percentile`; `probability` with a calibration), `dedup_rule` (the text above, with the probability for a calibrated run) |
 | `created`, `timings_recorded`, `timings` | UTC time; seconds per stage (`read`, `load_cache`, `encode`, `score`, `percentile_rank`, `select`, `write`); `timings` is empty when not recorded |
 | `inputs.sites` | file, sha256, rows, shape, `ptm_assumed` |
 | `inputs.sequences` | file, sha256, `records_read`, `records_kept`, `skipped` by reason, `nonstandard` (kept, counted) |
@@ -161,6 +166,7 @@ gene name; that is ptmweave's job (it owns id resolution), and no consumer shoul
 | `licences` | `licences`, `non_commercial`, `no_redistribution`, `notes`, `inputs` (licence blocks of other inputs) |
 | `citations` | the two Kinase Library papers with DOIs |
 | `gate` | only with an expression list: `rule` and `note` (fixed text; the caveat above), `expressed` (`file`, `sha256`, `rows_read`, `accessions`, `duplicates`, `invalid`: always 0, since a list with an invalid accession is refused), `links` (`true`, `false`, `null`, `null_by_reason`: `no_enzyme_id`, `enzyme_id_not_accession`) and `kinases` (`in_kinome`, `detected`, `not_detected`, `without_accession`, `invalid_accession`, of the kinome the run scored) |
+| `calibration` | only with `--calibration`: `file`, `sha256` (of the calibration.json applied), `format`, `created`, `fitted_with` (its generator), `matrix`, `networks`, `rwr` (what it was fitted on), `features`, `isotonic`, `score_kind` (`probability`), `counts` (`links`, `with_probability`, `null`, `null_by_reason`: `no_percentile`, `no_log2_score`; `links_with_imputation`, `imputed` per feature) and `licence` (the calibration's licence block, copied) |
 | `context` | only with network context: `rwr` (`restart`, `tol`, `max_iter`), `degree_correction` (in words), `networks.omnipath` and `networks.string` (null when the network was not given), `parent` (set by `ptmlink context`) |
 
 `context.networks.<name>` records `kind`, the input `files` with sha256, `format` (a ptmweave folder) or `source_version`
@@ -201,11 +207,58 @@ is; `expressed.rows_read = accessions + duplicates + invalid` with `invalid = 0`
 false + null = counts.links.written` and `links.null = sum(null_by_reason)`; `kinases.in_kinome = detected +
 not_detected`; the counts equal those of the column in `links.parquet`, a link has a null gate exactly when it has no
 canonical kinase accession, and one kinase has one value. (The bundle does not contain the list, so `check` cannot tell
-whether it was the one named: its sha256 is recorded.)
+whether it was the one named: its sha256 is recorded.) With a calibration: the `probability` column is present exactly
+when `calibration` is; every probability is in [0, 1] and is null exactly when the link's percentile or log2 score is;
+`counts.links = counts.links.written`, `with_probability + null = links`, `null = sum(null_by_reason)`, and the nulls
+and their reasons equal those of the column; `edges.score_kind` is `probability`, every edge `score` is in [0, 1] and is
+the probability of the winning link (the highest probability of the pair, ties by log2 score, then matrix name), so
+`edges == dedupe(links)` under that score. (The bundle does not contain the calibration, so `check` cannot recompute the
+probabilities: the file's sha256 is recorded, and anyone with the file can.)
+
+## Input: curated pairs
+
+`ptmlink calibrate --curated FILE` reads known (kinase, site) pairs from a `.csv`, `.tsv` or `.parquet` table in the
+shape of ptmweave format-v1 edges **restricted to the columns needed**:
+
+| column | |
+|---|---|
+| `source_id` | the kinase's canonical UniProt accession |
+| `target_id` | the site id, `UNIPROT-RESIDUE-POSITION-PTM` |
+| `evidence_class` | must be `curated`; a row of another class is counted and skipped |
+| `source_db` | the resource the pair comes from (needed for the licence block) |
+| `reference` | the citation or identifier (the column is required, a row may leave it empty) |
+| `licence` | optional: the resource's licence; empty or absent is recorded as **unknown**, never guessed |
+
+Any other column is an error that names it (select the columns from a ptmweave edges table first). Rows are counted by
+reason and never dropped silently: `bad_row`, `not_curated`, `no_source_db`, `source_id_<code>`, `target_id_<code>`;
+a (kinase, site) pair given again is merged (each pair is one pair; the resources of every row are kept) and counted.
+`rows_read = pairs + duplicates_merged + sum(skipped)`.
+
+## `calibration.json`
+
+Written by `ptmlink calibrate` (format `ptmlink-calibration/1`, JSON Schema `schema/calibration.schema.json`, a copy in
+the Python package). It is **derived from Kinase Library scores (CC BY-NC-SA 3.0) and from the curated pairs' licences:
+it is never part of the crate, the wheels or the repository**; it is released separately.
+
+| key | content |
+|---|---|
+| `format`, `generator`, `created` | the format; ptmlink version and commit; UTC time (the only part that differs between two fits with the same inputs and seed) |
+| `requires` | what a run must match: `links_format`, `matrix` (`version`, `sdist_sha256`), `scoring`, `networks` (file sha256s, version, STRING threshold), `rwr`, `gate` |
+| `settings` | folds, inner folds, seed, the lambda grid and the percentile clip (`source: "user"`: no defaults), class weighting, isotonic mode |
+| `parameters` | the walk parameters and the STRING threshold, `source: "user"`, with the record they were read from (not tuned) |
+| `model` | `features` in order, each with `mean`, `sd` and `coefficient` (on the standardised feature), `intercept`, `percentile_clip`, `context` (the raw or `dc` column of each network), `gate`, the imputation convention, `lambda` (chosen value, its scores, what each outer fold chose), `isotonic` (used, the decision with its Brier and log-loss numbers, the blocks), `fit` (convergence) |
+| `context_selection` | the candidates, the chosen variant per network, and per split and outer fold the candidate chosen on the training rows with its scores |
+| `folds` | the outer fold of every kinase and of every protein, and the algorithm |
+| `metrics` | per split (`kinase`, `protein`): per fold and pooled AUROC, AUPRC, Brier, log-loss, and the reliability curve |
+| `data` | rows, positives, negatives, kinases, proteins, sites used and sites without a positive, links skipped by reason, rows with an imputed feature, the curated pairs used and not used by reason, and the closed-world statement |
+| `inputs` | each links bundle (manifest sha256, outputs with sha256, expressed-list sha256) and the curated file (sha256, rows, skipped by reason) |
+| `licence` | `CC BY-NC-SA 3.0`, the attribution (both Kinase Library papers with DOIs), the STRING credit and changes when STRING is used, the OmniPath licences block, every curated resource with its licence (or unknown), warnings, and the note that the file is not for the BSD crate |
+
+`report.md`, next to it, repeats the aggregates in words and tables (no per-link Kinase Library value).
 
 ## Schemas and `check`
 
-JSON schemas for the three tables and the manifest are in the repository's `schema/` folder
+JSON schemas for the three tables, the manifest and `calibration.json` ([`calibration.schema.json`](https://github.com/bibymaths/ptmlink/blob/main/schema/calibration.schema.json)) are in the repository's `schema/` folder
 ([`manifest.schema.json`](https://github.com/bibymaths/ptmlink/blob/main/schema/manifest.schema.json),
 [`links.schema.json`](https://github.com/bibymaths/ptmlink/blob/main/schema/links.schema.json),
 [`edges.schema.json`](https://github.com/bibymaths/ptmlink/blob/main/schema/edges.schema.json)) and in the crate. The

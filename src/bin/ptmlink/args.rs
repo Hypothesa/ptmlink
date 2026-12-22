@@ -12,7 +12,9 @@ Link PTM sites to the kinases likely to modify them. v0.1 scores each phospho-Se
 Kinase Library matrices (log2 score, percentile, ranks) and writes a result bundle: links.parquet (and links.csv), \
 edges.parquet in ptmweave format v1, sites.csv (every input row, used or not, with its reason) and manifest.json. \
 With a network (OmniPath through ptmweave, and/or STRING v12) the links also get context columns, a random walk with \
-restart from the kinase to the site's protein; `ptmlink context` adds them to an existing bundle.
+restart from the kinase to the site's protein; `ptmlink context` adds them to an existing bundle. `ptmlink calibrate` \
+fits a probability per link from curated kinase-site pairs, and `ptmlink score --calibration` applies it (the edges then \
+carry the probability as their score).
 
 The Kinase Library data is not part of ptmlink. `ptmlink fetch kinase-library` downloads it from PyPI into your \
 cache (or use --from-installed for a package you already have). It is licensed CC BY-NC-SA 3.0: results computed \
@@ -25,6 +27,8 @@ EXAMPLES:
   ptmlink score --sites sites.csv --sequences human.fasta --out links/ --top-k 10
   ptmlink score --sites sites.csv --sequences human.fasta --out links/ --min-percentile 90 --csv
   ptmlink context --links links/ --omnipath net/ --rwr-restart R --rwr-tol T --rwr-max-iter N --out links-ctx/
+  ptmlink calibrate --links links-ctx/ --curated pairs.csv --out cal/ --lambda-min L --lambda-max L --lambda-n N --percentile-clip C
+  ptmlink score --sites sites.csv --sequences human.fasta --out links-p/ --omnipath net/ --rwr-restart R --rwr-tol T --rwr-max-iter N --calibration cal/calibration.json
   ptmlink check links/
 
 EXIT CODES:
@@ -90,6 +94,11 @@ pub enum Command {
         after_help = "EXAMPLE:\n  ptmlink context --links links/ --omnipath omnipath-net/ --rwr-restart R --rwr-tol T --rwr-max-iter N --out links-ctx/\n\nThe bundle given is never changed (an expression `gate` column it has is kept, last). There is no default for the walk parameters or for the STRING threshold: they are chosen on training folds in the calibration phase, so you give them. ptmlink never downloads a network: bring a ptmweave network folder (OmniPath) and/or the STRING v12 human links and aliases files. STRING is CC BY 4.0: the manifest credits it and lists the changes made."
     )]
     Context(Box<ContextArgs>),
+    /// Fit a calibration (a probability per link) from links bundles and a table of curated kinase-site pairs.
+    #[command(
+        after_help = "EXAMPLE:\n  ptmlink calibrate --links study1-ctx/ --links study2-ctx/ --curated curated-pairs.csv --out calibration/ --lambda-min 0.001 --lambda-max 100 --lambda-n 13 --percentile-clip 0.001\n\nWrites calibration.json and report.md (aggregate metrics only) to --out. The links bundles carry the context (and gate) columns: `ptmlink score` with a network, or `ptmlink context`. Positives are the links whose (enzyme, site) is a curated pair; negatives are the other links of the same site and kinase type (a closed-world assumption: some are true substrates nobody has curated, so probabilities are lower bounds). Folds hold out whole kinases (primary) and whole substrate proteins (second). There is no default for the lambda grid or the percentile clip. The calibration is derived from Kinase Library scores (CC BY-NC-SA 3.0) and from the curated pairs' own licences: it must not be put into the BSD crate, the wheels or the repository."
+    )]
+    Calibrate(Box<CalibrateArgs>),
     /// Validate a result bundle (manifest, schema, sizes, sha256, row counts); exit 1 on errors.
     #[command(after_help = "EXAMPLE:\n  ptmlink check links/")]
     Check {
@@ -207,6 +216,96 @@ pub struct ContextArgs {
     pub threads: Option<usize>,
 }
 
+/// Arguments of `calibrate`.
+#[derive(Args, Debug)]
+pub struct CalibrateArgs {
+    /// A links bundle folder that carries the context (and gate) columns; repeat for several bundles.
+    #[arg(long, value_name = "DIR", required = true, action = clap::ArgAction::Append)]
+    pub links: Vec<PathBuf>,
+    /// The curated pairs table (.csv, .tsv or .parquet) with exactly the columns source_id, target_id, evidence_class
+    /// (curated), source_db, reference and optionally licence; any other column is an error.
+    #[arg(long, value_name = "FILE")]
+    pub curated: PathBuf,
+    /// Output folder: calibration.json and report.md.
+    #[arg(long, value_name = "DIR")]
+    pub out: PathBuf,
+    /// Outer folds of both splits (by kinase, by substrate protein).
+    #[arg(long, default_value_t = 5, value_name = "N", value_parser = parse_folds)]
+    pub folds: usize,
+    /// Inner folds that choose lambda, the context variants and the isotonic step on the training rows.
+    #[arg(long, default_value_t = 3, value_name = "N", value_parser = parse_folds)]
+    pub inner_folds: usize,
+    /// Seed of every shuffle (the same seed and inputs give the same calibration.json except `created`).
+    #[arg(long, default_value_t = 1, value_name = "S")]
+    pub seed: u64,
+    /// Smallest lambda (L2 penalty) of the log-spaced grid. No default.
+    #[arg(long, value_name = "L", value_parser = parse_positive, help_heading = "Required modelling choices")]
+    pub lambda_min: f64,
+    /// Largest lambda of the grid. No default.
+    #[arg(long, value_name = "L", value_parser = parse_positive, help_heading = "Required modelling choices")]
+    pub lambda_max: f64,
+    /// Number of lambdas in the grid (at least 1). No default.
+    #[arg(long, value_name = "N", value_parser = parse_top_k, help_heading = "Required modelling choices")]
+    pub lambda_n: usize,
+    /// Clip c of the percentile before its logit, logit(clip(p/100, c, 1-c)); in (0, 0.5). No default.
+    #[arg(long, value_name = "C", value_parser = parse_clip, help_heading = "Required modelling choices")]
+    pub percentile_clip: f64,
+    /// Row weights in the fits.
+    #[arg(long, value_enum, default_value = "none")]
+    pub class_weighting: WeightingArg,
+    /// The isotonic step: chosen by the inner folds (auto) or never (off).
+    #[arg(long, value_enum, default_value = "auto")]
+    pub isotonic: IsotonicArg,
+    /// Replace calibration.json and report.md in a non-empty output folder.
+    #[arg(long)]
+    pub overwrite: bool,
+    /// Worker threads (default: one per core).
+    #[arg(long, value_name = "N", value_parser = parse_threads)]
+    pub threads: Option<usize>,
+}
+
+/// `--class-weighting`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum WeightingArg {
+    /// Every row weight 1.
+    None,
+    /// Both classes the same total weight.
+    Balanced,
+}
+
+/// `--isotonic`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum IsotonicArg {
+    /// Chosen by the inner folds.
+    Auto,
+    /// Never.
+    Off,
+}
+
+/// `--folds`: an integer of at least 2.
+pub fn parse_folds(s: &str) -> Result<usize, String> {
+    match s.trim().parse::<usize>() {
+        Ok(k) if k >= 2 => Ok(k),
+        _ => Err(format!("'{s}' is not an integer of at least 2")),
+    }
+}
+
+/// A finite number above 0.
+pub fn parse_positive(s: &str) -> Result<f64, String> {
+    match s.trim().parse::<f64>() {
+        Ok(v) if v.is_finite() && v > 0.0 => Ok(v),
+        _ => Err(format!("'{s}' is not a positive number")),
+    }
+}
+
+/// `--percentile-clip`: a number in (0, 0.5).
+pub fn parse_clip(s: &str) -> Result<f64, String> {
+    match s.trim().parse::<f64>() {
+        Ok(v) if v.is_finite() && v > 0.0 && v < 0.5 => Ok(v),
+        _ => Err(format!("'{s}' is not a number in (0, 0.5)")),
+    }
+}
+
 /// Arguments of `score`.
 #[derive(Args, Debug)]
 pub struct ScoreArgs {
@@ -263,6 +362,12 @@ pub struct ScoreArgs {
     /// proteins of the sites table here. Any other column, or an accession that is not canonical, is an error.
     #[arg(long, value_name = "FILE", help_heading = "Expression gate")]
     pub expressed: Option<PathBuf>,
+    /// Apply a calibration (v0.2): a calibration.json written by `ptmlink calibrate` (or the released one). The links
+    /// get a `probability` column and edges.parquet carries the probability as `score` (`score_kind` probability).
+    /// Refused, listing every difference, when the calibration's Kinase Library version or sha256, networks and their
+    /// files, walk parameters or feature set (which of omnipath, string and the gate this run has) do not match.
+    #[arg(long, value_name = "FILE", help_heading = "Calibration")]
+    pub calibration: Option<PathBuf>,
 }
 
 /// `--string-threshold`: an integer from 0 to 1000 (STRING's combined_score scale).
@@ -486,13 +591,10 @@ mod tests {
 
     #[test]
     fn later_v02_commands_are_not_there_yet() {
-        for c in ["calibrate", "benchmark"] {
-            assert_eq!(
-                parse(&[c]).unwrap_err().kind(),
-                ErrorKind::InvalidSubcommand,
-                "{c}"
-            );
-        }
+        assert_eq!(
+            parse(&["benchmark"]).unwrap_err().kind(),
+            ErrorKind::InvalidSubcommand
+        );
     }
 
     #[test]

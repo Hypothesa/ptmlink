@@ -85,8 +85,11 @@ licence, which the ptmweave manifest states and ptmlink copies into `context.net
 asks to be credited and changes to be indicated: the manifest's `context.networks.string.credit` and `changes` say that
 the links were thresholded, weighted, mapped to UniProt and used as random-walk features. The licence of an OmniPath
 resource that forbids redistribution makes `licences.no_redistribution` true in the manifest; a ptmweave manifest that
-states no licence is recorded as `unknown` and treated the same way. Not yet in this repository: a **published
-calibration**. The fitted calibration is derived from Kinase Library
+states no licence is recorded as `unknown` and treated the same way. Not in this repository: a **published
+calibration**. `ptmlink calibrate` (v0.2) writes a `calibration.json` whose licence block names the two Kinase Library
+papers, the STRING credit and changes, and every curated-pair resource with the licence its rows give (or `unknown`);
+`tools/check_public_safe.py`, `tools/check_package.py` and `tools/check_dist.py` fail if a `calibration*.json` is tracked, packaged
+or shipped (only its schema ships). The fitted calibration is derived from Kinase Library
 scores and from curated pairs, so it will be released **separately** from the code, under CC BY-NC-SA 3.0 (or stricter
 if an input requires it), as a GitHub release asset with its own Zenodo record, never inside the crate, the wheels or
 the repository. Which curated-pair resources go into it is still an open decision of the owner. The calibration is

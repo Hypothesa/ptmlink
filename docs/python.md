@@ -89,6 +89,32 @@ ctx = ptmlink.context(bundle, *, omnipath=None, string_links=None, string_aliase
 values equal those of `score(..., omnipath=..., rwr=...)` on the same inputs, and the new manifest's `context.parent`
 records the parent's sha256 values.
 
+### Calibration
+
+```python
+links = ptmlink.score(sites, sequences, omnipath=..., rwr=..., expressed=..., calibration="calibration.json")
+summary = ptmlink.calibrate(links=["study1-ctx/", "study2-ctx/"], curated="pairs.csv", out="cal/",
+                            lambdas=(1e-3, 1e2, 13), percentile_clip=1e-3, folds=5, seed=1)
+```
+
+`score(..., calibration=PATH)` adds a last nullable float64 column `probability` and makes the edge `score` the
+probability (`score_kind = probability`). It raises `InputError`, listing **every** difference, when the calibration's
+Kinase Library version or sha256, network files, walk parameters, scoring mode or feature set (the networks and the gate
+of the run must be equal to those it was fitted on) do not match; nothing is written then. A link with no percentile or
+log2 score has a null probability; a missing context or gate uses the recorded imputation and is counted in the
+manifest's `calibration` block.
+
+`calibrate(links, curated, out, *, lambdas, percentile_clip, folds=5, inner_folds=3, seed=1, class_weighting="none",
+isotonic="auto", overwrite=False, progress=None, threads=None)` fits a calibration from links bundles (folders made by
+`score(..., out=...)` with a network, which must pass `check` and have been made the same way) and a curated-pairs table
+(columns `source_id`, `target_id`, `evidence_class`, `source_db`, `reference`, optionally `licence`; any other column is
+an error). `lambdas=(min, max, n)` and `percentile_clip` have **no defaults**. It writes `calibration.json` and
+`report.md` to `out` and returns a summary dict (counts, the raw or `dc` context chosen per network, lambda, and the
+pooled out-of-fold AUROC, AUPRC, Brier and log-loss of the by-kinase and by-protein splits). Negatives are a
+closed-world assumption (see [Method](method.md)): the probabilities are lower bounds. **The calibration is derived from
+the Kinase Library (CC BY-NC-SA 3.0) and from the curated pairs' licences: do not put it in a package or a repository of
+BSD code.** The API is additive: nothing that 0.1 or the context and gate functions accept has changed.
+
 ## `fetch`, `read`, `check`
 
 ```python

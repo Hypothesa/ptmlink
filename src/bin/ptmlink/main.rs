@@ -1,10 +1,11 @@
-//! Command line of ptmlink (feature `cli`): `fetch`, `inspect`, `score`, `context`, `check`.
+//! Command line of ptmlink (feature `cli`): `fetch`, `inspect`, `score`, `context`, `calibrate`, `check`.
 //!
 //! Exit codes: 0 success; 1 a problem with the input, the output or the library, or a bundle that fails `check`;
 //! 2 a wrong command line (clap's own code). No command panics on user input: every failure is a [`util::Fail`] that
 //! says what happened and what to do.
 
 mod args;
+mod calibrate_cmd;
 mod check_cmd;
 mod context_cmd;
 mod fetch_cmd;
@@ -43,6 +44,12 @@ fn run(cli: Cli) -> Result<ExitCode, Fail> {
         Command::Context(a) => {
             let reporter = Reporter::new(cli.progress, cli.quiet);
             let r = context_cmd::run(a, &reporter, cli.quiet);
+            reporter.finish();
+            r.map(|()| ExitCode::SUCCESS)
+        }
+        Command::Calibrate(a) => {
+            let reporter = Reporter::new(cli.progress, cli.quiet);
+            let r = calibrate_cmd::run(a, &reporter, cli.quiet);
             reporter.finish();
             r.map(|()| ExitCode::SUCCESS)
         }

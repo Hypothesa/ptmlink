@@ -189,11 +189,13 @@ impl Checks {
         let has_ctx = manifest.get("context").is_some_and(|c| !c.is_null());
         // The `gate` column is in the tables if and only if the manifest has a `gate` block (it is the last column).
         let has_gate = manifest.get("gate").is_some_and(|c| !c.is_null());
+        // The `probability` column is in the links table if and only if the manifest has a `calibration` block (last).
+        let has_cal = manifest.get("calibration").is_some_and(|c| !c.is_null());
         let sites = self.check_sites(dir, &declared);
         let mut content = Issues::default();
         let site_info: Option<Vec<SiteRow>> =
             sites.as_ref().map(|s| site_rows(&s.rows, &mut content));
-        let csv_rows = self.read_links_csv(dir, &declared, has_ctx, has_gate);
+        let csv_rows = self.read_links_csv(dir, &declared, has_ctx, has_gate, has_cal);
         // The rows of both tables are visited while they are decoded; the content checks need sites.csv, so they
         // are skipped when it cannot be read (reported already).
         let mut links_acc = site_info
@@ -205,7 +207,7 @@ impl Checks {
             "links.parquet",
             LINKS_SCHEMA,
             &declared,
-            (has_ctx, has_gate),
+            (has_ctx, has_gate, has_cal),
             &mut |b| {
                 if let Some(a) = links_acc.as_mut() {
                     a.batch(b);
@@ -217,7 +219,7 @@ impl Checks {
             "edges.parquet",
             EDGES_SCHEMA,
             &declared,
-            (false, false),
+            (false, false, false),
             &mut |b| {
                 edges_acc.batch(b);
             },
@@ -297,6 +299,7 @@ impl Checks {
             }
             self.check_links_vs_sites(&acc, site_info, &manifest);
             self.check_gate(&manifest, &acc, links.as_ref());
+            self.check_calibration(&manifest, &acc, links.as_ref());
             if let Some(w) = count(&manifest, "counts.edges.links_with_ids") {
                 if w != acc.edgeable {
                     self.error(
@@ -348,6 +351,7 @@ impl Checks {
         declared: &BTreeMap<String, u64>,
         context: bool,
         gate: bool,
+        calibration: bool,
     ) -> Option<Vec<Vec<String>>> {
         let p = dir.join("links.csv");
         if !p.is_file() {
@@ -374,6 +378,9 @@ impl Checks {
         }
         if gate {
             want.push(super::GATE_COLUMN);
+        }
+        if calibration {
+            want.push(super::PROBABILITY_COLUMN);
         }
         if header.iter().map(String::as_str).collect::<Vec<_>>() != want
             || rows.iter().any(|r| r.len() != want.len())
@@ -547,7 +554,7 @@ impl Checks {
         file: &str,
         schema_text: &str,
         declared: &BTreeMap<String, u64>,
-        optional: (bool, bool),
+        optional: (bool, bool, bool),
         visit: &mut dyn FnMut(&RecordBatch),
     ) -> Option<Table> {
         let p = dir.join(file);
@@ -754,6 +761,72 @@ impl Checks {
     /// counts of true, false and null links equal the manifest's, the nulls are those of the links without an enzyme
     /// accession, a kinase has one value, and the block's own sums agree. What the bundle cannot show is whether the
     /// expressed list was the one named: the file's sha256 is recorded, not checkable here.
+    /// The `calibration` block against the `probability` column: counts, nulls and their reasons.
+    fn check_calibration(
+        &mut self,
+        m: &Value,
+        acc: &super::content::LinksAcc<'_>,
+        links: Option<&Table>,
+    ) {
+        let Some(c) = m.get("calibration").filter(|c| !c.is_null()) else {
+            return;
+        };
+        let get = |p: &str| count(c, p);
+        let written = count(m, "counts.links.written");
+        let mut identity = |ok: Option<bool>, what: &str| {
+            if ok == Some(false) {
+                self.findings.push(Finding {
+                    severity: Severity::Error,
+                    code: "counts.identity",
+                    message: format!("calibration: {what} does not hold"),
+                });
+            }
+        };
+        identity(
+            match (get("counts.links"), written) {
+                (Some(l), Some(w)) => Some(l == w),
+                _ => None,
+            },
+            "counts.links = counts.links.written",
+        );
+        identity(
+            match (
+                get("counts.with_probability"),
+                get("counts.null"),
+                get("counts.links"),
+            ) {
+                (Some(p), Some(n), Some(l)) => Some(p + n == l),
+                _ => None,
+            },
+            "with_probability + null = links",
+        );
+        identity(
+            sum_map(c, "counts.null_by_reason")
+                .zip(get("counts.null"))
+                .map(|(a, b)| a == b),
+            "sum(null_by_reason) = null",
+        );
+        identity(
+            get("counts.null")
+                .zip(links.map(|t| t.nulls.get("probability").copied().unwrap_or(0)))
+                .map(|(a, b)| a == b),
+            "counts.null = the null probabilities of links.parquet",
+        );
+        let by = |k: &str| {
+            c.pointer(&format!("/counts/null_by_reason/{k}"))
+                .and_then(Value::as_u64)
+                .unwrap_or(0)
+        };
+        identity(
+            Some(by("no_percentile") == acc.prob_null_no_percentile),
+            "null_by_reason.no_percentile = the links whose percentile is null",
+        );
+        identity(
+            Some(by("no_log2_score") == acc.prob_null_no_log2),
+            "null_by_reason.no_log2_score = the links with a percentile and no log2 score",
+        );
+    }
+
     fn check_gate(&mut self, m: &Value, acc: &super::content::LinksAcc<'_>, links: Option<&Table>) {
         let Some(g) = m.get("gate").filter(|c| !c.is_null()) else {
             return;
@@ -1157,7 +1230,7 @@ fn guarded<T>(f: impl FnOnce() -> T) -> Result<T, String> {
 fn column_problems(
     found: &[(String, String, bool)],
     schema: &Value,
-    (context, gate): (bool, bool),
+    (context, gate, probability): (bool, bool, bool),
 ) -> Vec<String> {
     let mut out = Vec::new();
     let mut want: Vec<&str> = schema
@@ -1170,6 +1243,9 @@ fn column_problems(
     }
     if gate {
         want.push(super::GATE_COLUMN);
+    }
+    if probability {
+        want.push(super::PROBABILITY_COLUMN);
     }
     let names: Vec<&str> = found.iter().map(|c| c.0.as_str()).collect();
     if names != want {
@@ -1589,6 +1665,35 @@ static GATE: T = T::Obj(&[
         ]),
     ),
 ]);
+static CALIBRATION: T = T::Obj(&[
+    ("file", &T::Str),
+    ("sha256", &T::Sha),
+    (
+        "format",
+        &T::Const(crate::calibrate::model::CALIBRATION_FORMAT),
+    ),
+    ("created", &T::Ts),
+    ("fitted_with", &T::Any),
+    ("matrix", &T::Any),
+    ("networks", &T::Any),
+    ("rwr", &T::Any),
+    ("features", &T::Arr(&T::Str)),
+    ("isotonic", &T::Bool),
+    ("score_kind", &T::Const("probability")),
+    (
+        "counts",
+        &T::Obj(&[
+            ("links", &T::Int),
+            ("with_probability", &T::Int),
+            ("null", &T::Int),
+            ("null_by_reason", &T::Map(&T::Int)),
+            ("links_with_imputation", &T::Int),
+            ("imputed", &T::Map(&T::Int)),
+        ]),
+    ),
+    ("licence", &T::Any),
+]);
+
 static MANIFEST: T = T::Obj(&[
     ("format", &T::Const(MANIFEST_FORMAT)),
     (
@@ -1640,18 +1745,25 @@ static MANIFEST: T = T::Obj(&[
 /// Empty when the manifest has the shape.
 pub fn manifest_errors(m: &Value) -> Vec<String> {
     let mut errs = Vec::new();
-    // `context` and `gate` are the optional keys (additive in format 1): each is checked on its own, present or not.
+    // `context`, `gate` and `calibration` are the optional keys (additive in format 1): each is checked on its own,
+    // present or not.
+    let optional: [(&str, &T); 3] = [
+        ("context", &CONTEXT),
+        ("gate", &GATE),
+        ("calibration", &CALIBRATION),
+    ];
     match m.as_object() {
-        Some(o) if o.contains_key("context") || o.contains_key("gate") => {
+        Some(o) if optional.iter().any(|(k, _)| o.contains_key(*k)) => {
             let mut rest = o.clone();
-            let ctx = rest.remove("context");
-            let gate = rest.remove("gate");
+            let taken: Vec<(Option<Value>, &str, &T)> = optional
+                .iter()
+                .map(|(k, t)| (rest.remove(*k), *k, *t))
+                .collect();
             walk(&MANIFEST, &Value::Object(rest), "", &mut errs);
-            if let Some(ctx) = ctx {
-                walk(&CONTEXT, &ctx, "/context", &mut errs);
-            }
-            if let Some(gate) = gate {
-                walk(&GATE, &gate, "/gate", &mut errs);
+            for (v, k, t) in taken {
+                if let Some(v) = v {
+                    walk(t, &v, &format!("/{k}"), &mut errs);
+                }
             }
         }
         _ => walk(&MANIFEST, m, "", &mut errs),

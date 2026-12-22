@@ -54,6 +54,7 @@ def run_score(
     rwr: tuple[float, float, int] | None,
     expressed: str | None,
     expressed_label: str | None,
+    calibration: str | None,
 ) -> dict[str, Any]: ...
 def run_context(
     bundle: str,
@@ -64,6 +65,21 @@ def run_context(
     string_aliases: str | None,
     string_threshold: int | None,
     rwr: tuple[float, float, int] | None,
+    threads: int | None,
+    progress: Callable[[dict[str, Any]], None] | None,
+) -> dict[str, Any]: ...
+def run_calibrate(
+    links: list[str],
+    curated: str,
+    out: str,
+    folds: int,
+    inner_folds: int,
+    seed: int,
+    lambdas: tuple[float, float, int],
+    percentile_clip: float,
+    class_weighting: str,
+    isotonic: str,
+    overwrite: bool,
     threads: int | None,
     progress: Callable[[dict[str, Any]], None] | None,
 ) -> dict[str, Any]: ...

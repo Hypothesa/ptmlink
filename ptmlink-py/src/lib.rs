@@ -209,7 +209,7 @@ fn thread_pool(py: Python<'_>, threads: Option<usize>) -> PyResult<Option<rayon:
 #[pyo3(signature = (
     sites, sites_label, sequences, sequences_label, library, library_version, cache, out,
     min_percentile, top_k, include_noncanonical, parity, csv, overwrite, verify, threads, progress,
-    omnipath, string_links, string_aliases, string_threshold, rwr, expressed, expressed_label
+    omnipath, string_links, string_aliases, string_threshold, rwr, expressed, expressed_label, calibration
 ))]
 #[allow(clippy::too_many_arguments)]
 fn run_score<'py>(
@@ -238,6 +238,7 @@ fn run_score<'py>(
     rwr: Option<(f64, f64, usize)>,
     expressed: Option<PathBuf>,
     expressed_label: Option<String>,
+    calibration: Option<PathBuf>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let context = context_options(
         py,
@@ -268,6 +269,7 @@ fn run_score<'py>(
         context,
         expressed,
         expressed_label,
+        calibration,
     };
     let reporter = PyProgress::new(progress);
     let pool = thread_pool(py, threads)?;
@@ -306,7 +308,37 @@ fn run_score<'py>(
     d.set_item("timings", t)?;
     d.set_item("context", context_dict(py, done.summary.context.as_ref())?)?;
     d.set_item("gate", gate_dict(py, done.summary.gate.as_ref())?)?;
+    d.set_item(
+        "calibration",
+        calibration_dict(py, done.summary.calibration.as_ref())?,
+    )?;
     Ok(d)
+}
+
+/// The probability counts of a run as a dict, or `None` when no calibration was applied.
+fn calibration_dict<'py>(
+    py: Python<'py>,
+    c: Option<&ptmlink::calibrate::model::CalibrationCounts>,
+) -> PyResult<Option<Bound<'py, PyDict>>> {
+    let Some(c) = c else {
+        return Ok(None);
+    };
+    let d = PyDict::new(py);
+    d.set_item("links", c.links)?;
+    d.set_item("with_probability", c.with_probability)?;
+    d.set_item("null", c.null_total())?;
+    let r = PyDict::new(py);
+    for (k, v) in &c.null_by_reason {
+        r.set_item(k, v)?;
+    }
+    d.set_item("null_by_reason", r)?;
+    let i = PyDict::new(py);
+    for (k, v) in &c.imputed {
+        i.set_item(k, v)?;
+    }
+    d.set_item("imputed", i)?;
+    d.set_item("links_with_imputation", c.links_with_imputation)?;
+    Ok(Some(d))
 }
 
 /// The gate counts of a run as a dict, or `None` when no expression list was given.
@@ -426,6 +458,120 @@ fn run_context<'py>(
     Ok(d)
 }
 
+/// The metrics of one split as a dict.
+fn split_dict<'py>(
+    py: Python<'py>,
+    s: &ptmlink::calibrate::run::SplitSummary,
+) -> PyResult<Bound<'py, PyDict>> {
+    let d = PyDict::new(py);
+    let m = &s.pooled;
+    d.set_item("folds", s.folds)?;
+    d.set_item("n", m.n)?;
+    d.set_item("n_positive", m.n_pos)?;
+    d.set_item("auroc", m.auroc)?;
+    d.set_item("auprc", m.auprc)?;
+    d.set_item("brier", m.brier)?;
+    d.set_item("log_loss", m.log_loss)?;
+    Ok(d)
+}
+
+/// Fit a calibration; returns a summary dict. See `ptmlink.calibrate`.
+#[pyfunction]
+#[pyo3(signature = (
+    links, curated, out, folds, inner_folds, seed, lambdas, percentile_clip, class_weighting, isotonic, overwrite,
+    threads, progress
+))]
+#[allow(clippy::too_many_arguments)]
+fn run_calibrate<'py>(
+    py: Python<'py>,
+    links: Vec<PathBuf>,
+    curated: PathBuf,
+    out: PathBuf,
+    folds: usize,
+    inner_folds: usize,
+    seed: u64,
+    lambdas: (f64, f64, usize),
+    percentile_clip: f64,
+    class_weighting: String,
+    isotonic: String,
+    overwrite: bool,
+    threads: Option<usize>,
+    progress: Option<Py<PyAny>>,
+) -> PyResult<Bound<'py, PyDict>> {
+    use ptmlink::calibrate::{ClassWeighting, IsotonicMode};
+    let weighting = match class_weighting.as_str() {
+        "none" => ClassWeighting::None,
+        "balanced" => ClassWeighting::Balanced,
+        o => {
+            return Err(raise(
+                py,
+                Kind::Input,
+                &format!("class_weighting: {o:?} is not \"none\" or \"balanced\""),
+                None,
+            ));
+        }
+    };
+    let isotonic = match isotonic.as_str() {
+        "auto" => IsotonicMode::Auto,
+        "off" => IsotonicMode::Off,
+        o => {
+            return Err(raise(
+                py,
+                Kind::Input,
+                &format!("isotonic: {o:?} is not \"auto\" or \"off\""),
+                None,
+            ));
+        }
+    };
+    let req = ptmlink::calibrate::run::CalibrateRequest {
+        links,
+        curated,
+        out,
+        folds,
+        inner_folds,
+        seed,
+        lambda: lambdas,
+        percentile_clip,
+        weighting,
+        isotonic,
+        overwrite,
+    };
+    let reporter = PyProgress::new(progress);
+    let pool = thread_pool(py, threads)?;
+    let result = py.detach(|| {
+        no_panic(|| match &pool {
+            Some(p) => p.install(|| ptmlink::calibrate::run::run_calibrate(&req, &reporter)),
+            None => ptmlink::calibrate::run::run_calibrate(&req, &reporter),
+        })
+    });
+    if let Some(e) = reporter.take_error() {
+        return Err(e);
+    }
+    let o = result.map_err(|e| pipeline_err(py, &e))?;
+    let d = PyDict::new(py);
+    d.set_item("out", o.out.display().to_string())?;
+    d.set_item("calibration", o.calibration.display().to_string())?;
+    d.set_item("report", o.report.display().to_string())?;
+    d.set_item("rows", o.rows)?;
+    d.set_item("positives", o.positives)?;
+    d.set_item("negatives", o.negatives)?;
+    d.set_item("sites_used", o.sites_used)?;
+    d.set_item("sites_without_positive", o.sites_without_positive)?;
+    d.set_item("kinases", o.kinases)?;
+    d.set_item("proteins", o.proteins)?;
+    let v = PyDict::new(py);
+    for (n, variant) in &o.variants {
+        v.set_item(n, variant)?;
+    }
+    d.set_item("context_variants", v)?;
+    d.set_item("lambda", o.lambda)?;
+    d.set_item("isotonic", o.isotonic)?;
+    d.set_item("kinase", split_dict(py, &o.kinase_split)?)?;
+    d.set_item("protein", split_dict(py, &o.protein_split)?)?;
+    d.set_item("warnings", PyList::new(py, &o.warnings)?)?;
+    Ok(d)
+}
+
 /// Fetch (or reuse) the Kinase Library; returns the provenance as a dict. See `ptmlink.fetch`.
 #[pyfunction]
 #[pyo3(signature = (version, cache, from_installed, force, progress))]
@@ -532,6 +678,7 @@ fn _ptmlink(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("BundleError", py.get_type::<BundleError>())?;
     m.add_function(wrap_pyfunction!(run_score, m)?)?;
     m.add_function(wrap_pyfunction!(run_context, m)?)?;
+    m.add_function(wrap_pyfunction!(run_calibrate, m)?)?;
     m.add_function(wrap_pyfunction!(run_fetch, m)?)?;
     m.add_function(wrap_pyfunction!(run_check, m)?)?;
     Ok(())

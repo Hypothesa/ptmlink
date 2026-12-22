@@ -25,7 +25,7 @@ import json as _json
 import os as _os
 import tempfile as _tempfile
 import warnings as _warnings
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path as _Path
 from typing import TYPE_CHECKING, Any
@@ -54,6 +54,7 @@ __all__ = [
     "PtmlinkError",
     "PtmlinkWarning",
     "__version__",
+    "calibrate",
     "check",
     "context",
     "fetch",
@@ -169,6 +170,7 @@ def score(
     string_threshold: int | None = None,
     rwr: tuple[float, float, int] | Mapping[str, float] | None = None,
     expressed: Any = None,
+    calibration: str | _os.PathLike[str] | None = None,
 ) -> "pa.Table":
     """Score PTM sites against the Kinase Library and return the links.
 
@@ -232,6 +234,16 @@ def score(
         every accession must be canonical (``-1`` accepted), a file with any other column is an error, a list
         with an invalid accession is refused with its lines, duplicates are merged and counted, and an empty list is
         refused. The gate is a flag, not a filter: no link is dropped.
+    calibration : str or os.PathLike, optional
+        A ``calibration.json`` written by :func:`calibrate` (or the released one): the links get a last nullable
+        float64 column ``probability``, and in ``edges.parquet`` the edge ``score`` becomes the probability with
+        ``score_kind`` ``probability`` (the edge of a pair is the link with the highest probability). The run is
+        **refused** (``InputError`` listing every difference) when the calibration's Kinase Library version or sdist
+        sha256, network files and versions, walk parameters, scoring mode or feature set (which of omnipath, string and
+        the gate this run has; it must be equal) do not match. A link with no percentile or no log2 score has a null
+        probability; a link with a missing context or gate uses the recorded imputation and missing indicator, and
+        both are counted in the manifest's ``calibration`` block. The calibration is derived from the Kinase Library
+        (CC BY-NC-SA 3.0) and from its curated pairs' licences; it is not part of this package.
 
     Returns
     -------
@@ -245,7 +257,8 @@ def score(
         the network or the site has no UniProt accession, and null in both columns of a network that was not given;
         the manifest counts each reason per network). With ``expressed``, a last nullable boolean column ``gate``
         follows: true when the link's ``enzyme_id`` is in the list, false when it is not, null when the link has no
-        kinase accession (the manifest's ``gate`` block counts all three). The run's ``manifest.json`` text is in
+        kinase accession (the manifest's ``gate`` block counts all three). With ``calibration``, a last nullable float64
+        column ``probability`` follows (null for a link with no percentile or no log2 score). The run's ``manifest.json`` text is in
         ``table.schema.metadata[b"ptmlink.manifest"]``. Use ``.to_pandas()`` for a DataFrame.
 
     Raises
@@ -301,6 +314,7 @@ def score(
             *_network_args(omnipath, string_links, string_aliases, string_threshold, rwr),
             None if expressed_path is None else str(expressed_path),
             expressed_label,
+            None if calibration is None else _os.fspath(calibration),
         )
         try:
             table = pq.read_table(bundle / "links.parquet", memory_map=False)
@@ -464,6 +478,110 @@ def context(
     metadata = dict(table.schema.metadata or {})
     metadata[MANIFEST_METADATA_KEY] = manifest_text.encode("utf-8")
     return table.replace_schema_metadata(metadata)
+
+
+def calibrate(
+    links: str | _os.PathLike[str] | Iterable[str | _os.PathLike[str]],
+    curated: str | _os.PathLike[str],
+    out: str | _os.PathLike[str],
+    *,
+    lambdas: tuple[float, float, int],
+    percentile_clip: float,
+    folds: int = 5,
+    inner_folds: int = 3,
+    seed: int = 1,
+    class_weighting: str = "none",
+    isotonic: str = "auto",
+    overwrite: bool = False,
+    progress: Callable[[dict[str, Any]], None] | None = None,
+    threads: int | None = None,
+) -> dict[str, Any]:
+    """Fit a calibration: a probability per link from curated kinase-site pairs (the Python form of ``ptmlink calibrate``).
+
+    Writes ``calibration.json`` and ``report.md`` (aggregate metrics only, no per-link Kinase Library value) to ``out``
+    and returns a summary. The calibration is derived from the Kinase Library (CC BY-NC-SA 3.0) and from the curated
+    pairs' own licences: **never put it into a package, a wheel or a git repository of BSD code**; it is distributed
+    separately, and ``score(..., calibration=...)`` applies it.
+
+    Parameters
+    ----------
+    links : str, os.PathLike or iterable of them
+        Links bundle folders that carry the context (and gate) columns: :func:`score` with a network (and ``out=``), or
+        :func:`context`. All of them must pass :func:`check` and must have been made the same way (library, scoring
+        mode, networks and their files, walk parameters, gate); the differences are listed, else the call raises.
+    curated : str or os.PathLike
+        The curated pairs: a ``.csv``, ``.tsv`` or ``.parquet`` table with exactly the columns ``source_id`` (kinase
+        accession), ``target_id`` (site id), ``evidence_class`` (``curated``; other rows are counted and skipped),
+        ``source_db``, ``reference`` and optionally ``licence``. Any other column is an error. Positives are the links
+        whose (enzyme, site) is a curated pair; negatives are the other links of the same site and kinase type (a
+        **closed-world assumption**: some are true substrates nobody has curated, so probabilities are lower bounds).
+        Sites with no positive are not used and are counted.
+    out : str or os.PathLike
+        Output folder (``calibration.json``, ``report.md``).
+    lambdas : tuple (min, max, n)
+        The log-spaced grid of the L2 penalty. **Required, no default**: it is a modelling decision recorded in the file.
+    percentile_clip : float
+        Clip ``c`` in (0, 0.5) of the percentile before its logit. **Required, no default.**
+    folds : int, default 5
+        Outer folds of both splits: whole kinases held out (the primary split) and whole substrate proteins.
+    inner_folds : int, default 3
+        Inner folds that choose lambda, the raw or degree-corrected context of each network and the isotonic step, on
+        the training groups only (never on a held-out fold).
+    seed : int, default 1
+        Seed of every shuffle: the same inputs and seed give the same ``calibration.json`` except ``created``.
+    class_weighting : {"none", "balanced"}, default "none"
+        Row weights in the fits.
+    isotonic : {"auto", "off"}, default "auto"
+        The isotonic step: chosen by the inner folds, or never.
+    overwrite : bool, default False
+        Replace ``calibration.json`` and ``report.md`` in a non-empty ``out``.
+    progress : callable, optional
+        As in :func:`score` (stages ``read`` for the bundles and ``calibrate`` for the folds).
+    threads : int, optional
+        Worker threads for this call.
+
+    Returns
+    -------
+    dict
+        ``out``, ``calibration`` and ``report`` (paths), ``rows``, ``positives``, ``negatives``, ``sites_used``,
+        ``sites_without_positive``, ``kinases``, ``proteins``, ``context_variants`` (network to ``"raw"`` or ``"dc"``,
+        chosen on the training folds), ``lambda``, ``isotonic`` and, for ``kinase`` and ``protein`` splits, the pooled
+        out-of-fold ``folds``, ``n``, ``n_positive``, ``auroc``, ``auprc`` (a random scorer's is the share of
+        positives), ``brier`` and ``log_loss``; and ``warnings``.
+
+    Raises
+    ------
+    InputError
+        Unusable bundles (not intact, made differently, no curated pair among the links), a curated file with an unknown
+        or missing column, too few kinases for the folds, or bad options.
+    BundleError
+        The output folder cannot be used or written.
+    """
+    if isinstance(links, (str, _os.PathLike)):
+        links = [links]
+    paths = [_os.fspath(p) for p in links]
+    if isinstance(lambdas, (str, bytes)) or len(tuple(lambdas)) != 3:
+        raise InputError("lambdas: expected (min, max, n)")
+    lo, hi, n = lambdas
+    try:
+        grid = (float(lo), float(hi), int(n))
+    except (TypeError, ValueError) as e:
+        raise InputError("lambdas: expected (min, max, n) with numbers") from e
+    return _ptmlink.run_calibrate(
+        paths,
+        _os.fspath(curated),
+        _os.fspath(out),
+        folds,
+        inner_folds,
+        seed,
+        grid,
+        float(percentile_clip),
+        class_weighting,
+        isotonic,
+        overwrite,
+        threads,
+        progress,
+    )
 
 
 def fetch(

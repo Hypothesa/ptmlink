@@ -13,6 +13,9 @@ Options:
   -v, --verbose...
           More log lines on stderr: -v info, -vv debug (RUST_LOG overrides)
 
+      --out <DIR>
+          The new bundle folder
+
       --progress <PROGRESS>
           Progress on stderr: bars and spinners (only when stderr is a terminal), one JSON object
           per line, or nothing
@@ -24,9 +27,6 @@ Options:
           - none:     No progress output
           
           [default: terminal]
-
-      --out <DIR>
-          The new bundle folder
 
       --overwrite
           Replace the files of an earlier bundle in a non-empty output folder

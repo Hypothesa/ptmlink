@@ -132,6 +132,28 @@ ptmlink score --sites sites.csv --sequences human.fasta --out links/ --expressed
 in the table. Any other column or an accession that is not canonical stops the run with the line numbers. See
 [Method](method.md).
 
+## 8. Fit and apply a calibration (v0.2)
+
+A calibration gives each link a **probability**, learned from curated kinase-site pairs you bring (a table with the columns
+`source_id`, `target_id`, `evidence_class` = `curated`, `source_db`, `reference` and optionally `licence`; any other
+column is an error). It needs links bundles that carry the context (and gate) columns:
+
+```bash
+ptmlink calibrate --links links-ctx/ --curated curated-pairs.csv --out cal/ \
+    --lambda-min L1 --lambda-max L2 --lambda-n N --percentile-clip C        # no defaults for these four
+ptmlink score --sites other-sites.csv --sequences human.fasta --out links-p/ \
+    --omnipath omnipath-net/ --rwr-restart R --rwr-tol T --rwr-max-iter M --calibration cal/calibration.json
+ptmlink check links-p/
+```
+
+`calibrate` writes `calibration.json` and `report.md` (aggregate metrics for kinases and proteins held out as whole
+groups, no per-link value). `score --calibration` adds a `probability` column and puts the probability in `edges.parquet`
+as the edge `score` (`score_kind = probability`); it **refuses** a calibration fitted on other matrices, networks, walk
+parameters or features than the run has, and lists every difference. Negatives are the scored kinases that are not
+curated for a site, a closed-world assumption: some are real substrates nobody curated, so the probabilities are lower
+bounds. A calibration is derived from the Kinase Library (CC BY-NC-SA 3.0) and from the curated pairs' licences; keep it
+out of any BSD package or repository. See [Method](method.md) and [Formats](formats.md).
+
 ## The same in Python
 
 ```python
@@ -146,7 +168,8 @@ print(ptmlink.check("links/").ok, ptmlink.read("links/").manifest["counts"]["sit
 `ptmlink.score(..., omnipath="omnipath-net/", rwr=(R, T, M))` returns the links with the context columns, and
 `ptmlink.context("links/", omnipath=..., rwr=...)` adds them to an existing bundle, and
 `ptmlink.score(..., expressed=detected_accessions)` adds the `gate` column (a path, a list or a pandas Series of the
-proteins detected in the study). See [Python](python.md).
+proteins detected in the study); `ptmlink.calibrate(links=[...], curated=..., out=..., lambdas=(lo, hi, n),
+percentile_clip=c)` fits a calibration and `ptmlink.score(..., calibration=...)` applies it. See [Python](python.md).
 
 ## Licence of the outputs
 

@@ -26,14 +26,20 @@ Options:
       --out <DIR>
           Output folder for the bundle
 
-  -q, --quiet
-          Show nothing on stdout or as progress, except errors (a warning still prints)
-
       --min-percentile <P>
           Keep a link only if its percentile is at least this (0 to 100). Default: keep all
 
+  -q, --quiet
+          Show nothing on stdout or as progress, except errors (a warning still prints)
+
+      --top-k <K>
+          Keep at most this many links per site, the best by percentile. Default: keep all
+
   -v, --verbose...
           More log lines on stderr: -v info, -vv debug (RUST_LOG overrides)
+
+      --csv
+          Also write links.csv
 
       --progress <PROGRESS>
           Progress on stderr: bars and spinners (only when stderr is a terminal), one JSON object
@@ -46,12 +52,6 @@ Options:
           - none:     No progress output
           
           [default: terminal]
-
-      --top-k <K>
-          Keep at most this many links per site, the best by percentile. Default: keep all
-
-      --csv
-          Also write links.csv
 
       --include-noncanonical
           Also score the non-canonical tyrosine matrices
@@ -105,6 +105,15 @@ Expression gate:
           when the link has no kinase accession. A flag, not a filter: no link is dropped. Detected
           phosphosites are NOT evidence that the kinase is expressed: do not give the proteins of
           the sites table here. Any other column, or an accession that is not canonical, is an error
+
+Calibration:
+      --calibration <FILE>
+          Apply a calibration (v0.2): a calibration.json written by `ptmlink calibrate` (or the
+          released one). The links get a `probability` column and edges.parquet carries the
+          probability as `score` (`score_kind` probability). Refused, listing every difference, when
+          the calibration's Kinase Library version or sha256, networks and their files, walk
+          parameters or feature set (which of omnipath, string and the gate this run has) do not
+          match
 
 EXAMPLE:
   ptmlink score --sites sites.csv --sequences human.fasta --out links/ --top-k 10

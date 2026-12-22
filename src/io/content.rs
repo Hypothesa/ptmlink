@@ -4,9 +4,10 @@
 //! is internally consistent and has the values the writer would write for its options.)
 
 use super::check::{Finding, Severity};
+use super::dedup::DEDUP_RULE_PROBABILITY;
 use super::dedup::{Cand, DEDUP_RULE, beats};
 use super::manifest::{LICENCE_NOTES, citations_value};
-use super::{EDGE_SCORE_KIND, EDGE_SOURCE_DB, KL_LICENCE};
+use super::{EDGE_SCORE_KIND, EDGE_SCORE_KIND_PROBABILITY, EDGE_SOURCE_DB, KL_LICENCE};
 use crate::ids::{Accession, SiteId};
 use crate::percentile::{ScoringMode, round_half_even};
 use arrow_array::{
@@ -72,6 +73,8 @@ pub(super) struct Facts {
     pub top_k: Option<u64>,
     pub db_version: Option<String>,
     pub db_version_known: bool,
+    /// The manifest has a `calibration` block: the edge score is the probability.
+    pub calibrated: bool,
 }
 
 impl Facts {
@@ -90,6 +93,7 @@ impl Facts {
             top_k: m.pointer("/options/top_k").and_then(Value::as_u64),
             db_version: version.and_then(Value::as_str).map(str::to_owned),
             db_version_known: version.is_some(),
+            calibrated: m.get("calibration").is_some_and(|c| !c.is_null()),
         }
     }
 }
@@ -131,6 +135,8 @@ struct Kept {
     site: Option<String>,
     log2: Option<f64>,
     pct: Option<f64>,
+    /// The edge score of the run: the percentile, or the probability when a calibration was applied.
+    score: Option<f64>,
     rank_score: Option<u32>,
     rank_pct: Option<u32>,
 }
@@ -165,6 +171,10 @@ pub(super) struct LinksAcc<'a> {
     gate: bool,
     /// What the `gate` column holds, counted from the rows.
     pub gate_seen: GateSeen,
+    /// Null probabilities whose percentile is null (calibrated runs).
+    pub prob_null_no_percentile: u64,
+    /// Null probabilities with a percentile and no log2 score.
+    pub prob_null_no_log2: u64,
 }
 
 /// The `gate` column as read from `links.parquet`: counts by value, nulls by the reason the row's enzyme gives, and
@@ -190,6 +200,8 @@ impl<'a> LinksAcc<'a> {
             context,
             gate,
             gate_seen: GateSeen::default(),
+            prob_null_no_percentile: 0,
+            prob_null_no_log2: 0,
             csv,
             rows: 0,
             sites,
@@ -288,6 +300,11 @@ impl<'a> LinksAcc<'a> {
         } else {
             None
         };
+        let prob_col: Option<&Float64Array> = if self.facts.calibrated {
+            f64s(10 + if self.context { 4 } else { 0 } + usize::from(self.gate))
+        } else {
+            None
+        };
         let ctx_cols: Option<Vec<&Float64Array>> = if self.context {
             let cols: Vec<&Float64Array> = (10..14).filter_map(f64s).collect();
             (cols.len() == 4).then_some(cols)
@@ -326,6 +343,9 @@ impl<'a> LinksAcc<'a> {
                 }
                 if let Some(g) = gate_col {
                     want.push(text((!g.is_null(i)).then(|| g.value(i).to_string())));
+                }
+                if let Some(pc) = prob_col {
+                    want.push(text((!pc.is_null(i)).then(|| pc.value(i).to_string())));
                 }
                 if csv.get(self.rows).is_none_or(|r| r.as_slice() != want) {
                     let at = self.rows + 1;
@@ -367,6 +387,33 @@ impl<'a> LinksAcc<'a> {
             }
             if let Some(g) = gate_col {
                 self.gate_row(g, i, eid, row);
+            }
+            let prob = prob_col.and_then(|pc| (!pc.is_null(i)).then(|| pc.value(i)));
+            if let Some(pc) = prob_col {
+                let _ = pc;
+                if prob.is_some_and(|v| !v.is_finite() || !(0.0..=1.0).contains(&v)) {
+                    self.issues.add("links.values", "probability_range", || {
+                        format!(
+                            "probability {prob:?} for input_row {row} is not a number from 0 to 1"
+                        )
+                    });
+                }
+                // Null exactly when the percentile or the log2 score is null.
+                match (prob, p, l2) {
+                    (None, None, _) => self.prob_null_no_percentile += 1,
+                    (None, Some(_), None) => self.prob_null_no_log2 += 1,
+                    (None, Some(_), Some(_)) => {
+                        self.issues.add("links.values", "probability_null", || {
+                            format!("probability is null for input_row {row}, which has a percentile and a log2 score")
+                        });
+                    }
+                    (Some(_), None, _) | (Some(_), _, None) => {
+                        self.issues.add("links.values", "probability_null", || {
+                            format!("probability has a value for input_row {row}, which has no percentile or no log2 score")
+                        });
+                    }
+                    (Some(_), Some(_), Some(_)) => {}
+                }
             }
             self.rows += 1;
             // The row's place in sites.csv.
@@ -506,6 +553,7 @@ impl<'a> LinksAcc<'a> {
                 site: sid.map(str::to_owned),
                 log2: l2,
                 pct: p,
+                score: if self.facts.calibrated { prob } else { p },
                 rank_score: rs,
                 rank_pct: rp,
             });
@@ -537,7 +585,7 @@ impl<'a> LinksAcc<'a> {
             let mut best: BTreeMap<&str, usize> = BTreeMap::new();
             fn cand(k: &Kept) -> Cand<'_> {
                 Cand {
-                    percentile: k.pct,
+                    percentile: k.score,
                     log2: k.log2,
                     matrix: k.matrix.as_str(),
                 }
@@ -562,7 +610,7 @@ impl<'a> LinksAcc<'a> {
             for i in idx {
                 let k = &group[i];
                 if let (Some(e), Some(s)) = (k.enzyme.as_deref(), k.site.as_deref()) {
-                    feed(&mut self.hash, e, s, k.pct);
+                    feed(&mut self.hash, e, s, k.score);
                 }
             }
         }
@@ -678,7 +726,15 @@ impl EdgesAcc {
             constant("evidence_class", cell(class, i), Some("predicted"));
             constant("source_db", cell(db, i), Some(EDGE_SOURCE_DB));
             constant("licence", cell(lic, i), Some(KL_LICENCE));
-            constant("score_kind", cell(kind, i), Some(EDGE_SCORE_KIND));
+            constant(
+                "score_kind",
+                cell(kind, i),
+                Some(if self.facts.calibrated {
+                    EDGE_SCORE_KIND_PROBABILITY
+                } else {
+                    EDGE_SCORE_KIND
+                }),
+            );
             constant(
                 "reference",
                 cell(reference, i),
@@ -695,9 +751,17 @@ impl EdgesAcc {
                     )
                 });
             }
-            if p.is_some_and(|v| !(0.0..=100.0).contains(&v)) {
+            let top = if self.facts.calibrated { 1.0 } else { 100.0 };
+            if p.is_some_and(|v| !v.is_finite() || !(0.0..=top).contains(&v)) {
                 self.issues.add("edges.values", "score", || {
-                    format!("score {p:?} is outside 0 to 100 (v0.1: the percentile)")
+                    format!(
+                        "score {p:?} is outside 0 to {top} ({})",
+                        if self.facts.calibrated {
+                            "the probability of a calibrated run"
+                        } else {
+                            "v0.1: the percentile"
+                        }
+                    )
                 });
             }
             feed(&mut self.hash, source, target, p);
@@ -743,8 +807,29 @@ pub(super) fn manifest_constants(m: &Value, has_scores: bool) -> Vec<String> {
     };
     want("/citations", citations_value());
     want("/edges/source_db", Value::String(EDGE_SOURCE_DB.into()));
-    want("/edges/score_kind", Value::String(EDGE_SCORE_KIND.into()));
-    want("/edges/dedup_rule", Value::String(DEDUP_RULE.into()));
+    let calibrated = m.get("calibration").is_some_and(|c| !c.is_null());
+    want(
+        "/edges/score_kind",
+        Value::String(
+            if calibrated {
+                EDGE_SCORE_KIND_PROBABILITY
+            } else {
+                EDGE_SCORE_KIND
+            }
+            .into(),
+        ),
+    );
+    want(
+        "/edges/dedup_rule",
+        Value::String(
+            if calibrated {
+                DEDUP_RULE_PROBABILITY
+            } else {
+                DEDUP_RULE
+            }
+            .into(),
+        ),
+    );
     want("/generator/name", Value::String("ptmlink".into()));
     want("/licences/notes", serde_json::json!(LICENCE_NOTES));
     // No redistribution: false, unless a network input says otherwise (or states no licence at all).

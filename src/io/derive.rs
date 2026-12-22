@@ -159,6 +159,16 @@ pub fn derive_context_bundle(
             manifest_path.display()
         )));
     }
+    if parent_manifest
+        .get("calibration")
+        .is_some_and(|c| !c.is_null())
+    {
+        return Err(input(format!(
+            "{} has a calibration (probability column)",
+            parent.display()
+        ))
+        .hint("a probability depends on the context it was computed with; run `ptmlink context` on a bundle without a calibration, then `ptmlink score --calibration` with the networks"));
+    }
     if parent_manifest.get("context").is_some_and(|c| !c.is_null()) {
         return Err(input(format!(
             "{} already has context columns",
@@ -263,7 +273,7 @@ pub fn derive_context_bundle(
         }
     }
     let out_links = out.join("links.parquet");
-    let mut pq = Pq::create(&out_links, links_schema(true, parent_has_gate))
+    let mut pq = Pq::create(&out_links, links_schema(true, parent_has_gate, false))
         .map_err(|e| bundle(e.to_string()))?;
     let mut csv = if parent_has_csv {
         let p = out.join("links.csv");
@@ -331,7 +341,7 @@ pub fn derive_context_bundle(
                 csvw::row(w, &refs).map_err(|e| io(p, e))?;
             }
         }
-        let new = RecordBatch::try_new(links_schema(true, parent_has_gate), cols)
+        let new = RecordBatch::try_new(links_schema(true, parent_has_gate, false), cols)
             .map_err(|e| io(&out_links, e))?;
         pq.write(&out_links, &new)
             .map_err(|e| bundle(e.to_string()))?;

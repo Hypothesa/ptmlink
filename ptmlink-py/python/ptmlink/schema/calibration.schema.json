@@ -1,0 +1,253 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://bibymaths.github.io/ptmlink/schema/calibration.schema.json",
+  "title": "ptmlink calibration (ptmlink-calibration/1): calibration.json",
+  "description": "A fitted calibration: an L2-regularised logistic regression (optionally followed by an isotonic step) from the features of a link (motif percentile and log2 score, network context, expression gate) to the probability that the kinase modifies the site. The probability of a link is sigmoid(intercept + sum_k coefficient_k * (x_k - mean_k) / sd_k), then the isotonic map when model.isotonic.used (clamped outside its blocks). `requires` is what a run must match for `ptmlink score --calibration` to accept the file; every difference is listed and the run is refused. THIS FILE IS DERIVED FROM KINASE LIBRARY SCORES (CC BY-NC-SA 3.0) AND FROM THE CURATED PAIRS' OWN LICENCES: it is never part of the ptmlink crate, its wheels or its git repository (the `licence` block says so), except invented ones under tests/fixtures.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "generator", "created", "requires", "settings", "parameters", "model", "context_selection",
+               "folds", "metrics", "data", "inputs", "licence"],
+  "properties": {
+    "format": { "const": "ptmlink-calibration/1" },
+    "generator": {
+      "type": "object", "additionalProperties": false, "required": ["name", "version", "git_commit"],
+      "properties": {
+        "name": { "const": "ptmlink" },
+        "version": { "type": "string" },
+        "git_commit": { "type": ["string", "null"], "description": "commit the fitting binary was built from; null outside a git checkout" }
+      }
+    },
+    "created": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$", "description": "UTC time of the fit (the only part of the file that differs between two runs with the same inputs and seed)" },
+    "requires": {
+      "type": "object", "additionalProperties": false,
+      "required": ["links_format", "matrix", "scoring", "networks", "rwr", "gate"],
+      "description": "what a run must equal; an unknown version or a different sha256 is a mismatch",
+      "properties": {
+        "links_format": { "const": "ptmlink-links/1", "description": "format of the links bundles the features were read from" },
+        "matrix": {
+          "type": "object", "additionalProperties": false, "required": ["package", "version", "sdist_sha256"],
+          "properties": {
+            "package": { "const": "kinase-library" },
+            "version": { "type": ["string", "null"] },
+            "sdist_sha256": { "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$" }
+          }
+        },
+        "scoring": {
+          "type": "object", "additionalProperties": false,
+          "required": ["parity", "score_decimals", "percentile_decimals", "include_noncanonical"],
+          "properties": {
+            "parity": { "type": ["boolean", "null"] }, "score_decimals": { "type": ["integer", "null"] },
+            "percentile_decimals": { "type": ["integer", "null"] }, "include_noncanonical": { "type": ["boolean", "null"] }
+          }
+        },
+        "networks": {
+          "type": "object", "propertyNames": { "enum": ["omnipath", "string"] },
+          "description": "the networks whose context is a feature; an empty object when the model uses none",
+          "additionalProperties": {
+            "type": "object", "additionalProperties": false, "required": ["files", "source_version", "string_threshold", "licence"],
+            "properties": {
+              "files": { "type": "object", "additionalProperties": { "type": "string", "pattern": "^[0-9a-f]{64}$" }, "description": "sha256 of each input file by role (omnipath: manifest, nodes, edges; string: links, aliases)" },
+              "source_version": { "type": ["string", "null"] },
+              "string_threshold": { "type": ["integer", "null"], "description": "STRING combined_score threshold the context was computed with" },
+              "licence": { "type": ["string", "null"] }
+            }
+          }
+        },
+        "rwr": {
+          "type": ["object", "null"], "additionalProperties": false, "required": ["restart", "tol", "max_iter"],
+          "properties": { "restart": { "type": "number" }, "tol": { "type": "number" }, "max_iter": { "type": "integer" } }
+        },
+        "gate": { "type": "boolean", "description": "the model uses the expression gate (a run needs an expressed list, and the reverse)" }
+      }
+    },
+    "settings": {
+      "type": "object", "additionalProperties": false,
+      "required": ["folds", "inner_folds", "seed", "lambda_grid", "percentile_clip", "class_weighting", "isotonic_mode", "newton", "reliability_bins", "primary_split"],
+      "description": "what the caller of `ptmlink calibrate` stated; there is no default for the lambda grid or the percentile clip",
+      "properties": {
+        "folds": { "type": "integer", "minimum": 2 }, "inner_folds": { "type": "integer", "minimum": 2 }, "seed": { "type": "integer", "minimum": 0 },
+        "lambda_grid": {
+          "type": "object", "additionalProperties": false, "required": ["min", "max", "n", "values", "spacing", "source"],
+          "properties": {
+            "min": { "type": "number" }, "max": { "type": "number" }, "n": { "type": "integer", "minimum": 1 },
+            "values": { "type": "array", "items": { "type": "number" } }, "spacing": { "const": "log" }, "source": { "const": "user" }
+          }
+        },
+        "percentile_clip": { "type": "object", "additionalProperties": false, "required": ["value", "source"], "properties": { "value": { "type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 0.5 }, "source": { "const": "user" } } },
+        "class_weighting": { "enum": ["none", "balanced"] },
+        "isotonic_mode": { "enum": ["off", "auto"] },
+        "newton": { "type": "object", "additionalProperties": false, "required": ["max_iter", "grad_tol"], "properties": { "max_iter": { "type": "integer" }, "grad_tol": { "type": "number" } } },
+        "reliability_bins": { "type": "integer" },
+        "primary_split": { "const": "kinase" }
+      }
+    },
+    "parameters": {
+      "type": "object", "additionalProperties": false, "required": ["rwr", "string_threshold"],
+      "description": "parameters of the context that were NOT chosen by this fit: they are those the links bundles were made with, recorded as given by the user",
+      "properties": {
+        "rwr": { "type": ["object", "null"], "required": ["restart", "tol", "max_iter", "source", "record"], "properties": { "source": { "const": "user" }, "record": { "type": "string" } } },
+        "string_threshold": { "type": ["object", "null"], "required": ["value", "source", "record"], "properties": { "source": { "const": "user" }, "record": { "type": "string" } } }
+      }
+    },
+    "model": {
+      "type": "object", "additionalProperties": false,
+      "required": ["kind", "features", "intercept", "percentile_clip", "context", "gate", "imputation", "lambda", "isotonic", "fit"],
+      "properties": {
+        "kind": { "type": "string" },
+        "features": {
+          "type": "array", "minItems": 2,
+          "description": "in model order: logit_percentile, log2_score, then per network context_<network> and missing_<network>, then gate and gate_missing",
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["name", "mean", "sd", "coefficient", "constant_in_training"],
+            "properties": {
+              "name": { "type": "string" }, "mean": { "type": "number" }, "sd": { "type": "number", "exclusiveMinimum": 0 },
+              "coefficient": { "type": "number", "description": "on the standardised feature (x - mean) / sd" },
+              "constant_in_training": { "type": "boolean", "description": "the column was constant in the training rows (sd recorded as 1)" }
+            }
+          }
+        },
+        "intercept": { "type": "number" },
+        "percentile_clip": { "type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 0.5, "description": "logit_percentile = logit(clip(percentile / 100, c, 1 - c))" },
+        "context": {
+          "type": "array", "description": "the context column of each network that enters the model",
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["network", "variant", "column"],
+            "properties": { "network": { "enum": ["omnipath", "string"] }, "variant": { "enum": ["raw", "dc"] }, "column": { "type": "string" } }
+          }
+        },
+        "gate": { "type": "boolean" },
+        "imputation": { "type": "string", "description": "how a null context or gate enters the model (never silently as zero: a missing indicator is a feature)" },
+        "lambda": {
+          "type": "object", "additionalProperties": false, "required": ["value", "chosen_on", "scores", "outer_folds"],
+          "properties": {
+            "value": { "type": "number" }, "chosen_on": { "type": "string" },
+            "scores": { "type": "array", "items": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 }, "description": "[lambda, pooled inner out-of-fold log-loss] for the grid" },
+            "outer_folds": { "type": "object", "description": "the lambda each outer fold chose on its training rows, by split (kinase, protein)" }
+          }
+        },
+        "isotonic": {
+          "type": "object", "additionalProperties": false, "required": ["used", "decision", "blocks"],
+          "properties": {
+            "used": { "type": "boolean" }, "decision": { "type": "object" },
+            "blocks": { "type": ["array", "null"], "items": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 }, "description": "[x_lo, x_hi, value] per block, ascending; null when not used" }
+          }
+        },
+        "fit": { "type": "object", "description": "what the Newton fit of the stored model did (converged, iterations, gradient norm, separation certificate)" }
+      }
+    },
+    "context_selection": {
+      "type": "object", "additionalProperties": false, "required": ["rule", "candidates", "chosen_candidate", "chosen", "chosen_on", "folds_chosen"],
+      "description": "the raw or degree-corrected context per network, chosen on training folds",
+      "properties": {
+        "rule": { "type": "string" },
+        "candidates": { "type": "array", "items": { "type": "object", "required": ["id", "variants", "score_all_rows"] } },
+        "chosen_candidate": { "type": "integer", "minimum": 0 },
+        "chosen": { "type": "object", "additionalProperties": { "enum": ["raw", "dc"] } },
+        "chosen_on": { "type": "string" },
+        "folds_chosen": { "type": "object", "description": "per split (kinase, protein) and outer fold: the candidate chosen on the training rows, its inner scores, the lambda, the isotonic decision" }
+      }
+    },
+    "folds": {
+      "type": "object", "additionalProperties": false, "required": ["kinase", "protein"],
+      "description": "the outer fold of every group, by split",
+      "properties": {
+        "kinase": { "$ref": "#/$defs/assignment" },
+        "protein": { "$ref": "#/$defs/assignment" }
+      }
+    },
+    "metrics": {
+      "type": "object", "additionalProperties": false, "required": ["kinase", "protein"],
+      "description": "metrics on held-out groups only, per outer fold and pooled, by split. AUPRC of a random scorer is the share of positives.",
+      "properties": { "kinase": { "$ref": "#/$defs/split_metrics" }, "protein": { "$ref": "#/$defs/split_metrics" } }
+    },
+    "data": {
+      "type": "object", "additionalProperties": false,
+      "required": ["rows", "positives", "negatives", "kinases", "proteins", "sites_used", "sites_without_positive", "links_in_sites_without_positive",
+                   "duplicate_sites", "links_in_duplicate_sites", "links_read", "links_skipped", "links_of_other_kin_type", "rows_with_imputed_feature",
+                   "curated_pairs", "closed_world"],
+      "properties": {
+        "rows": { "type": "integer", "minimum": 1 }, "positives": { "type": "integer", "minimum": 1 }, "negatives": { "type": "integer", "minimum": 0 },
+        "kinases": { "type": "integer" }, "proteins": { "type": "integer" }, "sites_used": { "type": "integer" },
+        "sites_without_positive": { "type": "integer", "description": "sites with links and no curated pair: not used, counted" },
+        "links_in_sites_without_positive": { "type": "integer" }, "duplicate_sites": { "type": "integer" }, "links_in_duplicate_sites": { "type": "integer" },
+        "links_read": { "type": "integer" },
+        "links_skipped": { "type": "object", "additionalProperties": { "type": "integer" }, "description": "by reason: no_site_id, no_enzyme_id, no_percentile, no_log2_score" },
+        "links_of_other_kin_type": { "type": "integer" },
+        "rows_with_imputed_feature": { "type": "object", "additionalProperties": { "type": "integer" }, "description": "training rows whose context or gate was null (imputed, with the missing indicator set), by feature" },
+        "curated_pairs": {
+          "type": "object", "additionalProperties": false, "required": ["in_file", "used_as_positive", "not_used", "not_used_by_reason"],
+          "properties": { "in_file": { "type": "integer" }, "used_as_positive": { "type": "integer" }, "not_used": { "type": "integer" }, "not_used_by_reason": { "type": "object", "additionalProperties": { "type": "integer" } } }
+        },
+        "closed_world": { "type": "string", "description": "the closed-world assumption of the negatives, the study bias of curated pairs and the hub caveat, in words" }
+      }
+    },
+    "inputs": {
+      "type": "object", "additionalProperties": false, "required": ["links_bundles", "curated"],
+      "properties": {
+        "links_bundles": { "type": "array", "minItems": 1, "items": { "type": "object", "required": ["path", "manifest_sha256", "created", "generator", "links", "sites", "outputs", "expressed_sha256"], "properties": { "manifest_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" } } } },
+        "curated": {
+          "type": "object", "additionalProperties": false, "required": ["file", "sha256", "rows_read", "pairs", "duplicates_merged", "skipped"],
+          "properties": {
+            "file": { "type": "string" }, "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }, "rows_read": { "type": "integer" },
+            "pairs": { "type": "integer" }, "duplicates_merged": { "type": "integer" }, "skipped": { "type": "object", "additionalProperties": { "type": "integer" } }
+          }
+        }
+      }
+    },
+    "licence": {
+      "type": "object", "additionalProperties": false,
+      "required": ["licence", "attribution", "string", "omnipath", "curated_resources", "not_for_redistribution_inside_crate", "warnings"],
+      "properties": {
+        "licence": { "const": "CC BY-NC-SA 3.0" },
+        "attribution": {
+          "type": "object", "additionalProperties": false, "required": ["text", "citations"],
+          "properties": { "text": { "type": "string" }, "citations": { "type": "array", "minItems": 2, "items": { "type": "object", "required": ["authors", "title", "journal", "year", "volume", "pages", "doi"] } } }
+        },
+        "string": { "type": ["object", "null"], "description": "STRING credit and the changes ptmlink made (CC BY 4.0), when STRING features are used" },
+        "omnipath": { "type": ["object", "null"], "description": "the licences block of the ptmweave network, when OmniPath features are used" },
+        "curated_resources": {
+          "type": "array", "description": "every curated-pair resource used, with the licence its rows give",
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["source_db", "rows", "licences", "rows_without_licence", "licence_unknown"],
+            "properties": {
+              "source_db": { "type": "string" }, "rows": { "type": "integer" }, "licences": { "type": "array", "items": { "type": "string" } },
+              "rows_without_licence": { "type": "integer" }, "licence_unknown": { "type": "boolean" }
+            }
+          }
+        },
+        "not_for_redistribution_inside_crate": { "type": "string" },
+        "warnings": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  },
+  "$defs": {
+    "metrics": {
+      "type": "object", "required": ["n", "n_positive", "auroc", "auprc", "brier", "log_loss"],
+      "properties": {
+        "n": { "type": "integer" }, "n_positive": { "type": "integer" },
+        "auroc": { "type": ["number", "null"], "description": "null when a class is absent" }, "auprc": { "type": ["number", "null"] },
+        "brier": { "type": "number" }, "log_loss": { "type": "number" }
+      }
+    },
+    "split_metrics": {
+      "type": "object", "additionalProperties": false, "required": ["folds", "pooled", "reliability", "reliability_of"],
+      "properties": {
+        "folds": { "type": "array", "items": { "$ref": "#/$defs/metrics", "required": ["fold", "n_train"] } },
+        "pooled": { "$ref": "#/$defs/metrics" },
+        "reliability": {
+          "type": "array",
+          "items": { "type": "object", "required": ["lo", "hi", "n", "mean_predicted", "observed"], "properties": { "mean_predicted": { "type": ["number", "null"] }, "observed": { "type": ["number", "null"] } } }
+        },
+        "reliability_of": { "type": "string" }
+      }
+    },
+    "assignment": {
+      "type": "object", "additionalProperties": false, "required": ["k", "seed", "algorithm", "rows_per_fold", "groups"],
+      "properties": {
+        "k": { "type": "integer" }, "seed": { "type": "integer" }, "algorithm": { "type": "string" },
+        "rows_per_fold": { "type": "array", "items": { "type": "integer" } },
+        "groups": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["group", "fold"], "properties": { "group": { "type": "string" }, "fold": { "type": "integer" } } } }
+      }
+    }
+  }
+}

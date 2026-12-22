@@ -76,6 +76,7 @@ fn request(cache: &Path, out: &Path, context: ContextOptions) -> ScoreRequest {
         context,
         expressed: None,
         expressed_label: None,
+        calibration: None,
     }
 }
 

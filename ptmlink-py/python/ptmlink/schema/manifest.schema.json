@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://bibymaths.github.io/ptmlink/schema/manifest.schema.json",
   "title": "ptmlink manifest.json, format ptmlink-links/1",
-  "description": "The manifest of a ptmlink result directory. Counts obey sum identities that a schema cannot state and `ptmlink check` verifies: sites.read = sites.used + sites.unused = sum(sites.unused_by_reason); sites.used = scored_serthr + scored_tyr + encode_failed; links.evaluated = links.kept + links.dropped.total; links.kept = links.written; edges.links_with_ids = edges.written + edges.collapsed; edges.links_with_ids + sum(edges.not_written) = links.written. The licence block mirrors the shape of ptmweave's (`licences`, `non_commercial`, `no_redistribution`, `notes`; ptmweave `schema/network-v1.schema.json`, read 2026-12-21). Adding optional keys keeps the format at 1: `context` (v0.2) is the first, present only when the run had network context; `gate` (v0.2) is the second, present only when the run had an expressed list. The `gate` block obeys: expressed.rows_read = accessions + duplicates + invalid (invalid is 0: a list with an invalid accession is refused); links.true + false + null = counts.links.written; links.null = sum(null_by_reason); kinases.in_kinome = detected + not_detected; the counts equal those of the gate column of links.parquet.",
+  "description": "The manifest of a ptmlink result directory. Counts obey sum identities that a schema cannot state and `ptmlink check` verifies: sites.read = sites.used + sites.unused = sum(sites.unused_by_reason); sites.used = scored_serthr + scored_tyr + encode_failed; links.evaluated = links.kept + links.dropped.total; links.kept = links.written; edges.links_with_ids = edges.written + edges.collapsed; edges.links_with_ids + sum(edges.not_written) = links.written. The licence block mirrors the shape of ptmweave's (`licences`, `non_commercial`, `no_redistribution`, `notes`; ptmweave `schema/network-v1.schema.json`, read 2026-12-21). Adding optional keys keeps the format at 1: `context` (v0.2) is the first, present only when the run had network context; `gate` (v0.2) is the second, present only when the run had an expressed list; `calibration` (v0.2) is the third, present only when the run applied a calibration.json (links.parquet then has the `probability` column and edges.parquet carries the probability as `score` with `score_kind` probability). The `gate` block obeys: expressed.rows_read = accessions + duplicates + invalid (invalid is 0: a list with an invalid accession is refused); links.true + false + null = counts.links.written; links.null = sum(null_by_reason); kinases.in_kinome = detected + not_detected; the counts equal those of the gate column of links.parquet.",
   "type": "object",
   "additionalProperties": false,
   "required": ["format", "generator", "edges", "created", "timings_recorded", "timings", "inputs", "options", "counts",
@@ -225,6 +225,37 @@
             "without_accession": { "type": "integer", "minimum": 0, "description": "kinases (matrices) with no UniProt id" }, "invalid_accession": { "type": "integer", "minimum": 0, "description": "distinct ids that are not canonical accessions" }
           }
         }
+      }
+    },
+    "calibration": {
+      "type": "object", "additionalProperties": false,
+      "required": ["file", "sha256", "format", "created", "fitted_with", "matrix", "networks", "rwr", "features", "isotonic", "score_kind", "counts", "licence"],
+      "description": "optional (v0.2): present exactly when links.parquet has the `probability` column. The calibration.json that was applied (derived from the Kinase Library, CC BY-NC-SA 3.0; never part of the crate or the wheels). The run was checked against it: matrix version and sdist sha256, network files, walk parameters and the feature set must be equal, else the run was refused. counts.links = counts.links.written; counts.with_probability + counts.null = counts.links; counts.null = sum(counts.null_by_reason) = the null probabilities of links.parquet. A link with no percentile or no log2 score has a null probability; a link with a missing context or gate uses the recorded imputation, counted in counts.imputed.",
+      "properties": {
+        "file": { "type": "string", "description": "the calibration file as given" },
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "format": { "const": "ptmlink-calibration/1" },
+        "created": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$", "description": "when the calibration was fitted" },
+        "fitted_with": { "type": "object", "description": "the `generator` block of the calibration (ptmlink version and commit that fitted it)" },
+        "matrix": { "type": "object", "description": "the Kinase Library version and sdist sha256 the calibration was fitted on (the run matched them)" },
+        "networks": { "type": "object", "description": "the networks, their file sha256s, versions and STRING threshold the calibration was fitted on" },
+        "rwr": { "type": ["object", "null"], "description": "the walk parameters the calibration was fitted on" },
+        "features": { "type": "array", "items": { "type": "string" }, "description": "the features of the model, in order" },
+        "isotonic": { "type": "boolean", "description": "the calibration has an isotonic step" },
+        "score_kind": { "const": "probability" },
+        "counts": {
+          "type": "object", "additionalProperties": false,
+          "required": ["links", "with_probability", "null", "null_by_reason", "links_with_imputation", "imputed"],
+          "properties": {
+            "links": { "type": "integer", "minimum": 0 },
+            "with_probability": { "type": "integer", "minimum": 0 },
+            "null": { "type": "integer", "minimum": 0 },
+            "null_by_reason": { "$ref": "#/$defs/reasons", "description": "no_percentile, no_log2_score" },
+            "links_with_imputation": { "type": "integer", "minimum": 0, "description": "links with a probability that used an imputed feature (a null context or gate with its missing indicator)" },
+            "imputed": { "$ref": "#/$defs/reasons", "description": "per feature (context_<network>, gate): links with a probability that used the imputation" }
+          }
+        },
+        "licence": { "type": "object", "description": "the licence block of the calibration, copied: CC BY-NC-SA 3.0, the attribution (both Kinase Library papers), the STRING credit and changes, every curated resource with its licence, and the note that the calibration is not for redistribution inside the BSD crate" }
       }
     },
     "outputs": {

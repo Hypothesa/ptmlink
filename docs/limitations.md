@@ -19,8 +19,10 @@ was not run is listed at the end. The limits of v0.2 (context, calibration) are 
 - **Kinases only.** The data model says `enzyme`, but v0.1 has the 311 Ser/Thr and 93 tyrosine matrices of the
   Kinase Library (78 of the tyrosine ones are canonical, scored by default). No phosphatases and no other enzymes.
 - **Phosphorylation of Ser, Thr and Tyr only.** Other residues and other modifications are counted as unused rows.
-- **No closed-world assumption yet.** Nothing in v0.1 treats a kinase that is not listed as a non-substrate; that
-  question (the negatives of a calibration) arrives with v0.2.
+- **Calibration (v0.2) assumes a closed world.** Nothing in v0.1 treats a kinase that is not listed as a non-substrate.
+  `ptmlink calibrate` does: the negatives of a site are the scored kinases not curated for it, although some are true
+  substrates nobody has curated, so its probabilities are lower bounds and its metrics pessimistic; the curated pairs
+  are study-biased and hubs are favoured by network context (see [Method](method.md)).
 
 ## Inputs
 

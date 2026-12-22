@@ -154,7 +154,7 @@ pub struct CvReport {
     pub reliability: Vec<ReliabilityBin>,
 }
 
-fn gather(x: &[f64], p: usize, rows: &[usize]) -> Vec<f64> {
+pub(crate) fn gather(x: &[f64], p: usize, rows: &[usize]) -> Vec<f64> {
     let mut out = Vec::with_capacity(rows.len() * p);
     for r in rows {
         out.extend_from_slice(&x[r * p..(r + 1) * p]);
@@ -194,7 +194,7 @@ fn fit_rows(
 }
 
 /// Choose lambda and the isotonic step on `rows` (training rows only) and fit the final calibrator on them.
-fn fit_training(
+pub(crate) fn fit_training(
     data: &Dataset,
     rows: &[usize],
     cfg: &CvConfig,

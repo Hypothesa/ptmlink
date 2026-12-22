@@ -248,8 +248,9 @@ without an edge). A raw value of exactly 0 is real: the protein is in another co
 network that is not given has null columns and is recorded as such in the manifest.
 
 **No defaults.** The restart probability, the tolerance, the iteration limit and the STRING threshold are given by the
-caller. Their defaults will be chosen on training folds and recorded with the fold (calibration phase); until then the
-tool refuses a run that gives a network and no parameters. Nothing here claims how good the context is: that is measured
+caller. Choosing their defaults on training folds (and recording the fold) is a later step: `ptmlink calibrate` records the
+values of the bundles it reads and does not tune them. Until then the tool refuses a run that gives a network and no
+parameters. Nothing here claims how good the context is: that is measured
 by the benchmark, not by this page.
 
 **Cost.** The walks of all kinases that are nodes of the network are computed once, in parallel and deterministically for
@@ -281,6 +282,72 @@ merged and counted. The manifest's `gate` block records the file and its sha256,
 accessions, the duplicates, the links with `gate` true, false and null, and how many kinases of the scored kinome
 (distinct accessions) are in the list. A run warns when no kinase of the kinome is in the list, which usually means the
 wrong list.
+
+## Calibration (v0.2)
+
+A calibration turns the features of a link into a **probability** that the kinase modifies the site. `ptmlink calibrate`
+fits it from your links bundles and a table of curated kinase-site pairs; `ptmlink score --calibration FILE` applies
+it. ptmlink states no performance here: the numbers of a fit are in its own `report.md` and `calibration.json`, and the
+benchmark (a later task) measures them.
+
+**Labels.** A link is a **positive** when its (kinase accession, site id) is a curated pair of your table. The
+**negatives** of a site are the *other* links of the same site and the same kinase type (Ser/Thr or Tyr): the scored
+kinases that are not curated for it. A site with no positive link is not used, and is counted (with its links); a
+curated pair that matches no usable link is counted by reason (`site_not_in_links`, `kinase_not_scored_for_site`, ...).
+A site that occurs in two bundles is used once.
+
+**Features.** `logit(clip(percentile / 100, c, 1 - c))` (the clip `c` is yours, recorded, no default), the motif log2
+score, per network the context (the raw column or the degree-corrected one, see below) with a missing indicator, and the
+gate with a missing indicator. A missing context is imputed 0 **and** the indicator is 1, so "no context" is a feature
+and never a silent zero; the same for a null gate. Features are standardised with the mean and sd of the training rows
+only, and both are stored.
+
+**Model.** L2-regularised logistic regression (Newton / IRLS, exact gradient and Hessian, no penalty on the intercept),
+optionally followed by an isotonic step (pool-adjacent-violators), fitted with **whole groups held out**: the primary
+split holds out whole kinases, a second split whole substrate proteins; both are reported, with AUROC, AUPRC, Brier
+score, log-loss and a reliability curve per fold and pooled. Everything that is chosen is chosen on the **training**
+groups of each outer fold by an inner grouped cross-validation, never on a held-out fold: lambda (from a log-spaced grid
+you give, no default), whether the raw or the degree-corrected context of each network enters (every combination is a
+candidate, scored by its best pooled inner out-of-fold log-loss; ties go to raw), and whether the isotonic step is used
+(only when it lowers the pooled inner held-out Brier score). The stored model repeats the same choices on all rows, and
+`calibration.json` records, for each outer fold, what was chosen.
+
+**What is not chosen here.** The walk parameters and the STRING threshold are those of the links bundles, which you gave
+explicitly when you made them; the calibration records them with `source: "user"` and the manifests they were read from.
+They are not tuned by `ptmlink calibrate`. All bundles of one calibration must have been made the same way (library
+version and sdist sha256, scoring mode, networks and their file sha256s, walk parameters, gate present or not): the
+differences are listed and the run stops.
+
+**Applying it.** The probability of a link is `sigmoid(intercept + sum_k coefficient_k (x_k - mean_k) / sd_k)`, then the
+isotonic map when used (clamped outside its blocks); the formula is in `schema/calibration.schema.json` and the tests
+recompute it from the numbers of the file. A link with no percentile or no log2 score has a **null** probability
+(counted); a link with a missing context or gate uses the recorded imputation, counted per feature in the manifest. With
+a calibration, `edges.parquet` carries the probability as `score` (`score_kind = probability`), and the edge of an
+(enzyme, site) pair is the link with the highest probability (ties: the higher log2 score, then the smaller matrix name).
+
+**It refuses a calibration that does not match the run**, and lists every difference: the links format, the Kinase
+Library version (an unknown version never matches) and sdist sha256, the scoring mode (parity, decimals, non-canonical
+matrices), each network's file sha256s, version and STRING threshold, the walk parameters, and the feature set (which of
+OmniPath, STRING and the gate the run has, which must be **equal**, so a bundle never looks calibrated on features it
+does not use). Nothing is written when it refuses.
+
+**Limitations, in words.**
+
+- *Closed world.* Some of the negatives are true substrates that nobody has curated. The probabilities are therefore
+  lower bounds on the truth for a link, and the metrics on held-out groups are pessimistic.
+- *Study bias.* Curated pairs come from the literature, which over-represents well-studied kinases, sites and proteins.
+  A model fitted on them rewards what has been studied. Holding out whole kinases tests generalisation to a kinase it
+  has not seen; it does not remove the bias.
+- *Hubs.* Network context favours hubs (see above); the degree-corrected column is a candidate in the selection, not a
+  cure. A well-connected protein is also better studied, so context and curation are entangled.
+- *One model for both kinase types.* Ser/Thr and Tyr links are pooled in one model (the percentile is within type).
+- *A probability for your data only if your data look like the training data.* The file records the library, the
+  networks and the scoring mode so that a mismatch is refused; it cannot know that your sites differ in other ways.
+
+**Licence.** A calibration is derived from Kinase Library scores (CC BY-NC-SA 3.0) and from the curated pairs' own
+licences, so the file carries a licence block (the two Nature papers, the STRING credit and changes when STRING is used,
+every curated resource with the licence its rows give, or unknown) and the statement that it is **not part of the
+BSD-3-Clause crate, the wheels or the repository**. It is distributed separately; you can always fit your own.
 
 ## Speed
 

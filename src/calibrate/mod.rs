@@ -21,12 +21,23 @@
 //! them are unknown true substrates, so probabilities are lower bounds on the truth for a link and metrics are
 //! pessimistic.
 
+#[cfg(feature = "parquet")]
+pub mod bundles;
+#[cfg(feature = "parquet")]
+pub mod curated;
 pub mod cv;
+#[cfg(feature = "parquet")]
+pub mod facts;
 pub mod features;
 pub mod folds;
 pub mod isotonic;
 pub mod logistic;
 pub mod metrics;
+#[cfg(feature = "parquet")]
+pub mod model;
+#[cfg(feature = "parquet")]
+pub mod run;
+pub mod select;
 
 pub use cv::{
     ClassWeighting, CvConfig, CvReport, FittedCalibrator, FoldReport, IsotonicDecision,
@@ -37,6 +48,7 @@ pub use folds::{FoldAssignment, GroupKFold, Grouping, LambdaGrid};
 pub use isotonic::Isotonic;
 pub use logistic::{FitOptions, FitReport, LogisticModel, fit_logistic};
 pub use metrics::{Metrics, ReliabilityBin};
+pub use select::{SelectedCv, SelectedFit, SelectedFold, cross_validate_select, fit_select};
 
 /// Errors of the calibration code. Every refusal says what was wrong.
 #[derive(Debug, thiserror::Error, PartialEq)]
@@ -77,6 +89,9 @@ pub enum CalibrateError {
         /// Folds asked for.
         k: usize,
     },
+    /// The caller asked the run to stop.
+    #[error("cancelled")]
+    Cancelled,
     /// A lambda grid or reliability bin edges that are unusable.
     #[error("bad grid or bins: {0}")]
     BadGrid(String),

@@ -41,6 +41,10 @@
 //!   `links.parquet` (input-site order, then the scorer's rank order), so the same run writes the same rows; they are
 //!   not sorted by ptmweave's key (the writer streams; ptmweave sorts on read). `links.parquet` keeps one row per
 //!   matrix.
+//! * With a calibration (`BundleWriter::create_calibrated`, `ptmlink score --calibration`) `links.parquet` has a last
+//!   nullable `probability` column, and the edge of each pair is the link with the highest probability (ties: the higher
+//!   `log2_score`, then the smaller matrix name; `DEDUP_RULE_PROBABILITY`), with `score` = that probability and
+//!   `score_kind` `probability`. `ptmlink check` verifies the derivation under that score.
 //! * `sites.csv`: **every** input row, used or not, with `status`, `reason` (stable code), `detail` (a sentence) and the
 //!   number of links kept for it.
 //! * `manifest.json`: see [`manifest`]; its JSON Schema is `schema/manifest.schema.json`.
@@ -58,7 +62,7 @@ mod tables;
 mod writer;
 
 pub use check::{CheckReport, Finding, Severity, check_bundle};
-pub use tables::{EDGE_COLUMNS, GATE_COLUMN, LINKS_COLUMNS};
+pub use tables::{EDGE_COLUMNS, GATE_COLUMN, LINKS_COLUMNS, PROBABILITY_COLUMN};
 pub use writer::{
     BundleError, BundleSpec, BundleSummary, BundleWriter, InputFile, InputLicence, LibraryInfo,
     SequenceInfo, write_bundle,
@@ -71,6 +75,8 @@ pub const MANIFEST_FORMAT: &str = "ptmlink-links/1";
 pub const EDGE_SOURCE_DB: &str = "kinase_library";
 /// `edges.parquet` `score_kind` of v0.1: `score` is the percentile (v0.2 writes `probability`).
 pub const EDGE_SCORE_KIND: &str = "percentile";
+/// `edges.parquet` `score_kind` of a run with a calibration: `score` is the calibrated probability of the winning link.
+pub const EDGE_SCORE_KIND_PROBABILITY: &str = "probability";
 /// Licence of the Kinase Library data (and so of every edge), spec section 3.
 pub const KL_LICENCE: &str = "CC BY-NC-SA 3.0";
 /// Git commit this crate was built from, when the build ran in a git checkout of it; `None` for a crate from

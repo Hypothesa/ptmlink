@@ -113,6 +113,28 @@ pub fn gate_summary(g: &ptmlink::expression::GateCounts) -> String {
     s
 }
 
+/// The calibration lines of the summary.
+pub fn calibration_summary(c: &ptmlink::calibrate::model::CalibrationCounts, file: &str) -> String {
+    let mut s = String::new();
+    let _ = writeln!(
+        s,
+        "calibration {file}: probability for {} of {} links, null for {} (edges.parquet score is the probability)",
+        c.with_probability,
+        c.links,
+        c.null_total()
+    );
+    for (reason, n) in &c.null_by_reason {
+        let _ = writeln!(s, "  null probability: {n:>6}  {reason}");
+    }
+    for (feature, n) in &c.imputed {
+        let _ = writeln!(
+            s,
+            "  imputed {feature}: {n:>6} links (missing indicator set, never silent zero)"
+        );
+    }
+    s
+}
+
 /// The context lines of the summary, per network.
 pub fn context_summary(counts: &ptmlink::context::ContextCounts) -> String {
     let mut s = String::new();
@@ -177,6 +199,7 @@ pub fn run(a: &ScoreArgs, reporter: &Reporter, quiet: bool) -> Result<(), Fail> 
         context,
         expressed: a.expressed.clone(),
         expressed_label: None,
+        calibration: a.calibration.clone(),
     };
     let done = run_score(&req, reporter)?;
     tracing::info!(library = %done.databases.display(), "Kinase Library read");
@@ -210,6 +233,9 @@ pub fn run(a: &ScoreArgs, reporter: &Reporter, quiet: bool) -> Result<(), Fail> 
         }
         if let Some(g) = &done.summary.gate {
             text.push_str(&gate_summary(g));
+        }
+        if let (Some(c), Some(p)) = (&done.summary.calibration, &a.calibration) {
+            text.push_str(&calibration_summary(c, &p.display().to_string()));
         }
         crate::util::out(&text)
             .map_err(|f| f.hint("the bundle was written; only the summary could not be printed"))?;
@@ -246,6 +272,7 @@ mod tests {
                 edges_collapsed: 0,
                 context: None,
                 gate: None,
+                calibration: None,
             },
             "scoring: x",
             &[("read".into(), 0.5)],

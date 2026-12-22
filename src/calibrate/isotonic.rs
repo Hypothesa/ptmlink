@@ -62,6 +62,40 @@ impl Isotonic {
         })
     }
 
+    /// Rebuild a fitted function from its blocks (what `calibration.json` stores).
+    ///
+    /// # Errors
+    /// No block, a non-finite number, a block with `x_lo > x_hi`, blocks that are not ascending in x, or values that
+    /// are not non-decreasing or leave 0 to 1.
+    pub fn from_blocks(blocks: Vec<(f64, f64, f64)>) -> Result<Isotonic, CalibrateError> {
+        if blocks.is_empty() {
+            return Err(CalibrateError::Empty);
+        }
+        let bad = |m: &str| Err(CalibrateError::Shape(format!("isotonic blocks: {m}")));
+        let mut prev: Option<(f64, f64, f64)> = None;
+        for b in &blocks {
+            if ![b.0, b.1, b.2].iter().all(|v| v.is_finite()) {
+                return Err(CalibrateError::NonFinite("isotonic block".into()));
+            }
+            if b.0 > b.1 {
+                return bad("x_lo above x_hi");
+            }
+            if !(0.0..=1.0).contains(&b.2) {
+                return bad("value outside 0 to 1");
+            }
+            if let Some(p) = prev {
+                if b.0 <= p.1 {
+                    return bad("blocks overlap or are not ascending");
+                }
+                if b.2 < p.2 {
+                    return bad("values decrease");
+                }
+            }
+            prev = Some(*b);
+        }
+        Ok(Isotonic { blocks })
+    }
+
     /// The blocks `(x_lo, x_hi, value)`.
     pub fn blocks(&self) -> &[(f64, f64, f64)] {
         &self.blocks

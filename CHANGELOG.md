@@ -8,6 +8,34 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Calibration file, `ptmlink calibrate` and `ptmlink score --calibration` (task 9.3). `ptmlink calibrate --links DIR
+  [--links DIR ...] --curated FILE --out DIR --lambda-min L --lambda-max L --lambda-n N --percentile-clip C [--folds N
+  --inner-folds N --seed S ...]` builds the training rows from links bundles that carry the context (and gate) columns
+  (positives: links whose (enzyme, site) is a curated pair; negatives: the other links of the same site and kinase type,
+  a closed-world assumption; sites without a positive are counted and not used), chooses lambda, the raw or
+  degree-corrected context of each network and the isotonic step by inner grouped folds on the training groups only,
+  holds out whole kinases (primary) and whole substrate proteins (second) and reports both, and writes
+  `calibration.json` (format `ptmlink-calibration/1`, JSON Schema `schema/calibration.schema.json`: coefficients on
+  standardised features with means and sds, imputation convention, per-fold choices, fold assignments, per-fold and pooled
+  AUROC / AUPRC / Brier / log-loss / reliability for both splits, matrix and network versions and file sha256s, input
+  sha256s, closed-world statement and a licence block: CC BY-NC-SA 3.0, both Nature papers, the STRING credit and
+  changes, every curated resource with its licence or "unknown", and the note that it is not for the BSD crate) and
+  `report.md` (aggregates only). The lambda grid and the percentile clip have no defaults; the walk parameters and the
+  STRING threshold are recorded as given by the user (`source: "user"`), not tuned. `ptmlink score --calibration FILE`
+  (Python `score(..., calibration=...)`) adds a nullable `probability` column, writes the probability as the edge `score`
+  with `score_kind = probability` (the edge of a pair is the link with the highest probability), adds the manifest's
+  `calibration` block, and **refuses** a calibration whose links format, Kinase Library version or sdist sha256, scoring
+  mode, network file sha256s, STRING threshold, walk parameters or feature set differ from the run, listing every
+  difference; a link with no percentile or log2 score has a null probability and a missing context or gate uses the
+  recorded imputation, both counted. `ptmlink check` verifies the probability column, its nulls and counts, and
+  `edges == dedupe(links)` under the probability. The curated pairs file is read strictly (exactly `source_id`,
+  `target_id`, `evidence_class`, `source_db`, `reference`, optionally `licence`; rows counted by reason; each pair once).
+  Python: `ptmlink.calibrate(...)` and `score(..., calibration=...)`, additive. A fitted calibration is never part of the
+  crate, the wheels or the repository: `tools/check_public_safe.py` (also in history), `tools/check_package.py` and the
+  new `tools/check_dist.py` (run by `wheels.yml`) fail on a `calibration*.json` (only the schema ships). Fixtures: invented
+  (`tests/fixtures/calibration/`, `make_calibration_fixtures.py`). Not run: any fit on real Kinase Library scores or real
+  curated pairs; the real-library smoke test of this task was a timing run on invented sites and pairs, nothing committed.
+
 - Calibration core (task 9.2), library only (`ptmlink::calibrate`; the CLI and `calibration.json` are task 9.3):
   L2-regularised logistic regression by Newton / IRLS with the exact gradient and Hessian (penalty on the coefficients,
   not the intercept; step halving; a convergence report with iterations, gradient norm and a `converged` flag that is

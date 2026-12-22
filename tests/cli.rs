@@ -422,6 +422,7 @@ const HELP_CASES: &[(&str, &[&str])] = &[
     ("inspect", &["inspect", "--help"]),
     ("score", &["score", "--help"]),
     ("context", &["context", "--help"]),
+    ("calibrate", &["calibrate", "--help"]),
     ("check", &["check", "--help"]),
 ];
 

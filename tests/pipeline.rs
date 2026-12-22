@@ -36,6 +36,7 @@ fn request(cache: &std::path::Path, out: &std::path::Path) -> ScoreRequest {
         context: Default::default(),
         expressed: None,
         expressed_label: None,
+        calibration: None,
     }
 }
 

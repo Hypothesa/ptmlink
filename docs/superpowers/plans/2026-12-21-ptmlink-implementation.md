@@ -150,7 +150,7 @@ rebased onto `main`). The owner reviews, merges and tags; the agent never pushes
 - [x] **9.1** Expression table reader; gate flag on links.
 - [x] **9.2** Logistic regression (IRLS with L2), tests against a closed form / reference values computed in the test
   from first principles; grouped k-fold by kinase and by substrate protein; optional isotonic step chosen on folds.
-- [ ] **9.3** `calibration.json` (coefficients, features, folds, metrics, matrix and network versions, input
+- [x] **9.3** `calibration.json` (coefficients, features, folds, metrics, matrix and network versions, input
   sha256s, licence block); `ptmlink calibrate` and `score --calibration`, which refuses mismatched versions or
   features; probability column; `edges.parquet` score becomes the probability.
 - [ ] **9.4** `ptmlink fetch calibration` (pinned sha256, in `src/fetch.rs`), and a release workflow step that

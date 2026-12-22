@@ -1,0 +1,106 @@
+Fit a calibration (a probability per link) from links bundles and a table of curated kinase-site
+pairs
+
+Usage: ptmlink calibrate [OPTIONS] --links <DIR> --curated <FILE> --out <DIR> --lambda-min <L> --lambda-max <L> --lambda-n <N> --percentile-clip <C>
+
+Options:
+      --links <DIR>
+          A links bundle folder that carries the context (and gate) columns; repeat for several
+          bundles
+
+      --curated <FILE>
+          The curated pairs table (.csv, .tsv or .parquet) with exactly the columns source_id,
+          target_id, evidence_class (curated), source_db, reference and optionally licence; any
+          other column is an error
+
+      --out <DIR>
+          Output folder: calibration.json and report.md
+
+      --folds <N>
+          Outer folds of both splits (by kinase, by substrate protein)
+          
+          [default: 5]
+
+      --inner-folds <N>
+          Inner folds that choose lambda, the context variants and the isotonic step on the training
+          rows
+          
+          [default: 3]
+
+      --seed <S>
+          Seed of every shuffle (the same seed and inputs give the same calibration.json except
+          `created`)
+          
+          [default: 1]
+
+  -q, --quiet
+          Show nothing on stdout or as progress, except errors (a warning still prints)
+
+  -v, --verbose...
+          More log lines on stderr: -v info, -vv debug (RUST_LOG overrides)
+
+      --progress <PROGRESS>
+          Progress on stderr: bars and spinners (only when stderr is a terminal), one JSON object
+          per line, or nothing
+
+          Possible values:
+          - terminal: Bars and spinners, drawn only when stderr is a terminal
+          - json:     One JSON object per line on stderr:
+            `{"stage":"score","done":4096,"total":10000}`
+          - none:     No progress output
+          
+          [default: terminal]
+
+      --class-weighting <CLASS_WEIGHTING>
+          Row weights in the fits
+
+          Possible values:
+          - none:     Every row weight 1
+          - balanced: Both classes the same total weight
+          
+          [default: none]
+
+      --isotonic <ISOTONIC>
+          The isotonic step: chosen by the inner folds (auto) or never (off)
+
+          Possible values:
+          - auto: Chosen by the inner folds
+          - off:  Never
+          
+          [default: auto]
+
+      --overwrite
+          Replace calibration.json and report.md in a non-empty output folder
+
+      --threads <N>
+          Worker threads (default: one per core)
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Required modelling choices:
+      --lambda-min <L>
+          Smallest lambda (L2 penalty) of the log-spaced grid. No default
+
+      --lambda-max <L>
+          Largest lambda of the grid. No default
+
+      --lambda-n <N>
+          Number of lambdas in the grid (at least 1). No default
+
+      --percentile-clip <C>
+          Clip c of the percentile before its logit, logit(clip(p/100, c, 1-c)); in (0, 0.5). No
+          default
+
+EXAMPLE:
+  ptmlink calibrate --links study1-ctx/ --links study2-ctx/ --curated curated-pairs.csv --out
+  calibration/ --lambda-min 0.001 --lambda-max 100 --lambda-n 13 --percentile-clip 0.001
+
+Writes calibration.json and report.md (aggregate metrics only) to --out. The links bundles carry the
+context (and gate) columns: `ptmlink score` with a network, or `ptmlink context`. Positives are the
+links whose (enzyme, site) is a curated pair; negatives are the other links of the same site and
+kinase type (a closed-world assumption: some are true substrates nobody has curated, so
+probabilities are lower bounds). Folds hold out whole kinases (primary) and whole substrate proteins
+(second). There is no default for the lambda grid or the percentile clip. The calibration is derived
+from Kinase Library scores (CC BY-NC-SA 3.0) and from the curated pairs' own licences: it must not
+be put into the BSD crate, the wheels or the repository.

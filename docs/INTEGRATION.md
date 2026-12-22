@@ -452,9 +452,11 @@ tuning choice). The example values above are for the fixture only.
 - **`edges.parquet` is not changed by context or by the gate.** Run on 2026-12-22 with both: its columns stayed the ten of
   `EDGE_COLUMNS` plus `score_kind`, and `score_kind` stayed `percentile`. `score` is the percentile. In ptmlink's design
   (spec sections 5.4 and 6) a calibrated probability, when a calibration is applied, would be written to `score` with
-  `score_kind = "probability"` (the schema already allows the value), and only when a calibration is given; **there is no
-  calibration code on `feat/v0.2` yet**, so no run writes `probability` today. A ptmweave that filters on `score` must read
-  `score_kind` once that exists (P-score_kind).
+  `score_kind = "probability"` (the schema already allows the value), and only when a calibration is given. **Since task 9.3
+  (`ptmlink score --calibration`) a run with a calibration does write it**: the edge `score` is then the probability of
+  the winning link (the highest probability of the (enzyme, site) pair), `score_kind` is `probability` and the manifest
+  has a `calibration` block; the links table gets a `probability` column. A ptmweave that filters on `score` must read
+  `score_kind` (P-score_kind): the two scales differ.
 - **The plan's bundle beside the network (`<network>/ptmlink/`) fits.** The folder holds `links.parquet`, `edges.parquet`,
   `sites.csv` and `manifest.json`; the manifest has `generator` (name, version, git commit), `inputs` with the sha256 of
   every input file, `outputs` with the sha256 of every output, `context.networks.*.files` with the sha256 of the network

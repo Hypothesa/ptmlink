@@ -6,6 +6,8 @@
 //! [`PipelineError`] with a [`ErrorKind`] (so a front end can pick an exception type or an exit code) and an optional
 //! hint that says what to do. Thread pools, progress rendering and the summary text are the caller's.
 
+use crate::calibrate::facts::RunFacts;
+use crate::calibrate::model::Calibration;
 use crate::context::{ContextOptions, ContextTable, KinaseSet};
 use crate::data::cache::{
     Origin, cache_dir as default_cache_dir, load_or_build_verified, load_or_build_with_progress,
@@ -344,6 +346,11 @@ pub struct ScoreRequest {
     /// Recorded in the manifest (and named in errors) instead of the expressed path, for a list given in memory and
     /// written to a temporary file.
     pub expressed_label: Option<String>,
+    /// A `calibration.json` to apply (v0.2): the links get a `probability` column and `edges.parquet` carries the
+    /// probability as `score`. Refused, with every difference listed, when the calibration's matrix version, network
+    /// files, walk parameters or feature set do not match this run (see [`crate::calibrate::facts`]). `None`: no
+    /// probability.
+    pub calibration: Option<PathBuf>,
 }
 
 /// What a finished run returns.
@@ -451,6 +458,16 @@ pub fn run_score(
         None => None,
     };
 
+    // A calibration that cannot be read is refused before any heavy work.
+    let calibration = match &req.calibration {
+        Some(p) => Some(Calibration::read(p).map_err(|e| {
+            PipelineError::new(ErrorKind::Input, e.to_string()).hint(
+                "give a calibration.json written by `ptmlink calibrate` (or the released one); its format is ptmlink-calibration/1",
+            )
+        })?),
+        None => None,
+    };
+
     let t0 = Instant::now();
     let lib = KinaseLibrary::open(&databases).map_err(|e: DataError| {
         data_err(e).hint("--library takes the Kinase Library `databases/` folder; `ptmlink fetch kinase-library` makes one")
@@ -545,6 +562,34 @@ pub fn run_score(
         t_context = t2.elapsed().as_secs_f64();
         Some(table)
     };
+    // The calibration must match this run in every respect it recorded; every difference is listed.
+    if let Some(cal) = &calibration {
+        let probe = serde_json::json!({
+            "format": crate::io::MANIFEST_FORMAT,
+            "inputs": {"library": {"version": library_version, "sdist_sha256": library.sdist_sha256}},
+            "options": {
+                "parity": req.options.parity,
+                "score_decimals": req.options.score_decimals,
+                "percentile_decimals": req.options.percentile_decimals,
+                "include_noncanonical": req.options.include_noncanonical,
+            },
+            "context": context.as_ref().map(|t| t.manifest_block(&t.counts(), None)),
+            "gate": expressed.as_ref().map(|_| serde_json::json!(true)),
+        });
+        let run = RunFacts::from_manifest(&probe);
+        let diff = cal.mismatches(&run);
+        if !diff.is_empty() {
+            return Err(PipelineError::new(
+                ErrorKind::Input,
+                format!(
+                    "the calibration {} does not match this run:\n  {}",
+                    cal.path(),
+                    diff.join("\n  ")
+                ),
+            )
+            .hint("use a calibration fitted on the same matrices, networks and features (`ptmlink calibrate` fits your own), or change the run to match; nothing was written"));
+        }
+    }
     if progress.cancelled() {
         return Err(
             PipelineError::new(ErrorKind::Cancelled, "the run was cancelled")
@@ -568,10 +613,12 @@ pub fn run_score(
         deterministic: false,
     };
     let mut writer =
-        BundleWriter::create_with(&req.out, spec, context, expressed).map_err(|e| {
-            PipelineError::new(ErrorKind::Bundle, e.to_string())
-                .hint("the --out folder must be writable and empty (or pass --overwrite)")
-        })?;
+        BundleWriter::create_calibrated(&req.out, spec, context, expressed, calibration).map_err(
+            |e| {
+                PipelineError::new(ErrorKind::Bundle, e.to_string())
+                    .hint("the --out folder must be writable and empty (or pass --overwrite)")
+            },
+        )?;
     let control = ScoreControl {
         progress,
         ..ScoreControl::default()
@@ -765,6 +812,7 @@ mod tests {
             context: ContextOptions::default(),
             expressed: None,
             expressed_label: None,
+            calibration: None,
         };
         let e = run_score(&req, &crate::progress::NoProgress).unwrap_err();
         assert_eq!(e.kind, ErrorKind::Bundle);

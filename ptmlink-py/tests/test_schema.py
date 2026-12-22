@@ -20,17 +20,23 @@ def expected_nullable(prop: dict) -> bool:
     return isinstance(t, list) and "null" in t
 
 
-def assert_matches_schema(table: pa.Table, schema: dict, context: bool = False, gate: bool = False) -> None:
+def assert_matches_schema(
+    table: pa.Table, schema: dict, context: bool = False, gate: bool = False, calibration: bool = False
+) -> None:
     """The required columns, plus the optional context columns (``x-context-columns``) when ``context`` and the optional
     ``gate`` column (``x-gate-columns``, last) when ``gate``."""
     expected = (
         schema["required"]
         + (schema["x-context-columns"] if context else [])
         + (schema["x-gate-columns"] if gate else [])
+        + (schema["x-calibration-columns"] if calibration else [])
     )
     assert table.schema.names == expected
     assert set(schema["properties"]) == (
-        set(schema["required"]) | set(schema["x-context-columns"]) | set(schema["x-gate-columns"])
+        set(schema["required"])
+        | set(schema["x-context-columns"])
+        | set(schema["x-gate-columns"])
+        | set(schema["x-calibration-columns"])
     )
     for name in expected:
         prop = schema["properties"][name]

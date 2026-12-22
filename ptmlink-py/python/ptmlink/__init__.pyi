@@ -17,6 +17,7 @@ __all__ = [
     "PtmlinkError",
     "PtmlinkWarning",
     "__version__",
+    "calibrate",
     "check",
     "context",
     "fetch",
@@ -70,7 +71,24 @@ def score(
     string_threshold: int | None = None,
     rwr: _Rwr | None = None,
     expressed: _Expressed | None = None,
+    calibration: _PathLike | None = None,
 ) -> pa.Table: ...
+def calibrate(
+    links: _PathLike | Iterable[_PathLike],
+    curated: _PathLike,
+    out: _PathLike,
+    *,
+    lambdas: tuple[float, float, int],
+    percentile_clip: float,
+    folds: int = 5,
+    inner_folds: int = 3,
+    seed: int = 1,
+    class_weighting: str = "none",
+    isotonic: str = "auto",
+    overwrite: bool = False,
+    progress: _Progress | None = None,
+    threads: int | None = None,
+) -> dict[str, Any]: ...
 def context(
     bundle: _PathLike,
     *,
