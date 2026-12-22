@@ -16,7 +16,7 @@
 
 use super::{
     CalibrateError,
-    cv::{CvConfig, FittedCalibrator, fit_training, gather},
+    cv::{CvConfig, EvalFeatures, FittedCalibrator, eval_matrix, fit_training},
     features::Dataset,
     folds::{FoldAssignment, GroupKFold, SplitMix64},
     metrics::{self, Metrics, ReliabilityBin},
@@ -121,6 +121,20 @@ pub fn cross_validate_select(
     cfg: &CvConfig,
     on_fold: &mut dyn FnMut(usize) -> bool,
 ) -> Result<SelectedCv, CalibrateError> {
+    cross_validate_select_with(cands, cfg, None, on_fold)
+}
+
+/// As [`cross_validate_select`], with the features of the held-out rows of each outer fold given by `eval` when it is
+/// `Some` (one dataset per candidate; see [`EvalFeatures`]). Training rows and every choice made on them are unchanged.
+///
+/// # Errors
+/// As [`cross_validate_select`], and the errors of `eval`.
+pub fn cross_validate_select_with(
+    cands: &[Dataset],
+    cfg: &CvConfig,
+    eval: Option<&dyn EvalFeatures>,
+    on_fold: &mut dyn FnMut(usize) -> bool,
+) -> Result<SelectedCv, CalibrateError> {
     check_candidates(cands)?;
     let base = &cands[0];
     let assignment = GroupKFold::assign(base.groups(cfg.grouping), cfg.outer_k, cfg.seed)?;
@@ -132,7 +146,7 @@ pub fn cross_validate_select(
             SplitMix64(cfg.seed ^ (f as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15)).next();
         let (chosen, candidate_scores, cal) = pick(cands, &tr, cfg, inner_seed)?;
         let d = &cands[chosen];
-        let pred = cal.predict(&gather(&d.x, d.p(), &te));
+        let pred = cal.predict(&eval_matrix(eval, f, chosen, d, &te)?);
         for (k, i) in te.iter().enumerate() {
             oof[*i] = pred[k];
         }

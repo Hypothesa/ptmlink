@@ -535,6 +535,7 @@ fn run_calibrate<'py>(
         weighting,
         isotonic,
         overwrite,
+        mask: None,
     };
     let reporter = PyProgress::new(progress);
     let pool = thread_pool(py, threads)?;

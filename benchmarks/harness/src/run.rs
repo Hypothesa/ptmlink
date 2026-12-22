@@ -12,6 +12,7 @@ use crate::context::Networks;
 use crate::eval::{Evaluation, View, evaluate, summary};
 use crate::pynetworkin::{self, Mapped, PynFile, ranking_scores};
 use crate::table::Table;
+use ptmlink::calibrate::mask::MaskMode;
 use ptmlink::calibrate::{ClassWeighting, FoldAssignment, Grouping, IsotonicMode};
 use ptmlink::data::KinomeEntry;
 use serde_json::{Map, Value, json};
@@ -23,6 +24,9 @@ pub const RESULTS_FORMAT: &str = "ptmlink-bench-results/1";
 
 /// The statement every report carries (spec 5.4, 5.5).
 pub const CLOSED_WORLD: &str = ptmlink::calibrate::run::CLOSED_WORLD;
+
+/// The label-leakage statement every report carries (docs/method.md, docs/limitations.md).
+pub const LABEL_LEAKAGE: &str = ptmlink::calibrate::mask::LEAKAGE_NOTE;
 
 /// How the kinase family of each kinase was decided.
 #[derive(Debug, Clone, PartialEq)]
@@ -648,11 +652,26 @@ pub fn execute(inp: &RunInput) -> Result<RunOutput, String> {
         })),
     });
 
+    let mask_json = match inp.cv.mask {
+        None => {
+            json!({"mode": "off", "note": "no curated edge was removed from the context networks (the default): AUROC and AUPRC of the arms with context are not clean estimates (label_leakage)"})
+        }
+        Some(m) => json!({
+            "mode": m.name(),
+            "note": match m {
+                MaskMode::HeldOut => "in each outer fold the context of the held-out rows is computed on the network without the direct edge between the kinase and the protein of each held-out curated pair; training rows keep the unmasked context",
+                MaskMode::All => "the direct edge between the kinase and the protein of every curated pair is removed from the networks for all rows, training and held-out",
+            },
+            "edges_by_configuration": "see context_configurations (curated_pairs_masked, edges_of_curated_pairs_in_network)",
+        }),
+    };
     let results = json!({
         "format": RESULTS_FORMAT,
         "run_id": inp.run_id,
         "aggregates_only": true,
         "closed_world": CLOSED_WORLD,
+        "label_leakage": LABEL_LEAKAGE,
+        "mask_curated": mask_json,
         "primary_split": "kinase",
         "primary_split_note": "The primary split is the one by kinase (spec 5.4 and 5.5); the split by substrate protein is reported as well.",
         "interval_note": "Fold-wise: mean, sample sd, min and max over the outer folds (k values); with so few folds this is a rough spread, not a confidence interval.",
@@ -692,6 +711,8 @@ fn config_json(r: &ConfigRecord) -> Value {
         "rows_null_kinase_not_in_network": c.rows_null_kinase_not_in_network,
         "rows_null_substrate_not_in_network": c.rows_null_substrate_not_in_network,
         "rows_null_dc_only": c.rows_null_dc_only,
+        "curated_pairs_masked": r.masked.map(|m| m.0),
+        "edges_of_curated_pairs_in_network": r.masked.map(|m| m.1),
     })
 }
 

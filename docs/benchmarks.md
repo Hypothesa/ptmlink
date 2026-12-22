@@ -127,5 +127,16 @@ cargo run --release -p ptmlink-bench -- --help
 Its tests use invented data only (a planted signal and noise, to show that it can tell them apart). **No result is
 published here**: the run on real data is task 10.2 and needs the owner's choice of datasets and of curated-pair
 resources (`benchmarks/reports/CURATED_SOURCES.md`). The curated pairs are a closed world (a negative may be an
-uncurated true substrate), and the OmniPath network may contain the held-out pairs' own edges, so a gain from context
-must be read with those two limits in mind.
+uncurated true substrate).
+
+**Label leakage.** The OmniPath network (and STRING, through its database and text-mining channels) may contain the
+held-out pairs' own kinase-protein edges, so `context_*` can encode the label: **until the mask is used, the AUROC and
+AUPRC of every arm with context are not clean estimates**, and a gain over motif only may be that leak. The harness has
+an opt-in, off-by-default `--mask-curated held-out|all` that removes the direct kinase-protein edge of the curated pairs
+being evaluated (`held-out`, per outer fold: the walks of the fold's kinases are recomputed on a masked copy of the
+graph) or of every curated pair (`all`, in training too); `results.json` and the report say which mode was used
+(`mask_curated`) and carry the leakage statement whatever the mode. On the invented data of the tests, where the
+planted signal is exactly that edge, the gain over motif only is large without the mask and gone with either mode.
+Which mode is the headline of the real run is the owner's decision (`benchmarks/reports/CURATED_SOURCES.md`,
+question 7). Cost of a masked run: one pass over the graph arrays per fold and network, plus the walks of the held-out
+rows' kinases, for each (r, threshold) of the grids.

@@ -419,11 +419,22 @@ columns without `gate`, with `context.parent` set. Errors, as run: a network wit
 was given but not the random-walk parameters; there is no default ...`; `rwr` without a network gives `InputError: random-walk
 parameters given, but no network`; `expressed=["not-an-acc"]` gives `InputError: ... line 2 `not-an-acc` (not_accession)`.
 
-**`rwr` has no default in 0.2, on purpose.** `restart`, `tol` and `max_iter` (and the STRING threshold) will be **chosen on
-the training folds of the v0.2 benchmark and recorded with the fold** (CLAUDE.md rule 5: no tuning on test data). ptmweave's
-own defaults, if it wants any, **must come from those folds only**. They will be published with the v0.2 release notes.
-**Until then the user must pass them**; ptmweave must not invent a default (a value that looks reasonable is still a
-tuning choice). The example values above are for the fixture only.
+**Defaults.** *No default exists for `restart`, `tol`, `max_iter` or the STRING threshold until the v0.2 benchmark (plan
+task 10.2) chooses them on its training folds.* They will be published in the v0.2 release notes together with the fold
+records they were chosen on (CLAUDE.md rule 5: no tuning on test data); ptmlink 0.2.0 ships them only if that run has been
+made and its choice recorded, and says so in the release notes if not. ptmweave's own defaults, if it wants any, **must come
+from those folds only**. **Until then the user must pass them**, and ptmweave must not invent a default (a value that looks
+reasonable is still a tuning choice). The example values above are for the fixture only. This text is not changed by the
+choice: when task 10.2 has run, task 11.2 refreshes this paragraph with the values and their folds.
+
+**Two cautions for a calibration built from a ptmweave network.** (1) *The context can encode the label.* If the curated
+pairs for `ptmlink calibrate` are selected from ptmweave's own edges (`evidence_class = curated`) and the context network is
+the same ptmweave network's `protein-protein` layer, a positive pair tends to have a direct edge in the graph that computes
+its context, so the context feature is partly the label and held-out AUROC/AUPRC are not clean estimates. `ptmlink calibrate
+--mask-curated held-out|all` (opt-in, needs the network folder again) removes that direct edge while evaluating (and, for
+`all`, fitting); without it a calibration says so in `mask.label_leakage`. See `docs/method.md`. (2) *The context is
+heavy-tailed* (a probability over many decades; the degree-corrected value is unbounded for hubs); a log-transformed variant
+is a candidate for the benchmark, not implemented.
 
 ### (d) The outputs
 

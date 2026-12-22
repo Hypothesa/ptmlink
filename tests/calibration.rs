@@ -127,8 +127,12 @@ fn shared() -> &'static Shared {
 }
 
 fn score(sh: &Shared, out: &Path, run: &Run) -> Result<ScoreOutcome, PipelineError> {
+    run_score(&run_request(sh, out, run), &NoProgress)
+}
+
+fn run_request(sh: &Shared, out: &Path, run: &Run) -> ScoreRequest {
     let string = |f: &str| fx(&format!("string/{f}"));
-    let req = ScoreRequest {
+    ScoreRequest {
         sites: fx("sites.csv"),
         sites_label: None,
         sequences: Some(fx("sequences.fasta")),
@@ -155,8 +159,7 @@ fn score(sh: &Shared, out: &Path, run: &Run) -> Result<ScoreOutcome, PipelineErr
         expressed: run.gate.then(|| fx("expressed.csv")),
         expressed_label: None,
         calibration: run.calibration.clone(),
-    };
-    run_score(&req, &NoProgress)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -193,6 +196,7 @@ fn calibrate_with(
             weighting: s.weighting,
             isotonic: s.isotonic,
             overwrite: false,
+            mask: None,
         },
         &NoProgress,
     )
@@ -983,6 +987,7 @@ fn calibrate_counts_sites_without_a_positive_and_refuses_no_positive_at_all() {
             weighting: ClassWeighting::None,
             isotonic: IsotonicMode::Auto,
             overwrite: false,
+            mask: None,
         },
         &NoProgress,
     )
@@ -1486,4 +1491,176 @@ fn the_cli_has_no_defaults_for_the_grid_or_the_clip_and_reads_the_curated_file_s
     assert!(
         String::from_utf8_lossy(&e.get_output().stderr).contains("unknown column(s) [\"score\"]")
     );
+}
+
+// ---- --mask-curated: planted label leakage --------------------------------------------------------------------
+
+/// An INVENTED ptmweave network in which the curated kinase-protein edges are planted (weight 1) and nothing else but
+/// a ring over the proteins, so that `context(kinase, protein)` is high exactly for the curated pairs.
+fn leaky_network(dir: &Path) {
+    std::fs::create_dir_all(dir).unwrap();
+    std::fs::copy(fx("omnipath/manifest.json"), dir.join("manifest.json")).unwrap();
+    let curated = std::fs::read_to_string(fx("curated.csv")).unwrap();
+    let mut edges: Vec<(String, String)> = Vec::new();
+    let mut nodes: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    for line in curated.lines().skip(1) {
+        let cells: Vec<&str> = line.split(',').collect();
+        if !cells[0].starts_with("Q0FAK") {
+            continue;
+        }
+        let protein = cells[1].split('-').next().unwrap().to_string();
+        let e = (cells[0].to_string(), protein);
+        if !edges.contains(&e) {
+            edges.push(e);
+        }
+    }
+    for (a, b) in &edges {
+        nodes.insert(a.clone());
+        nodes.insert(b.clone());
+    }
+    let mut e = String::from(
+        "source_id,target_id,edge_type,sign,score,evidence_class,source_db,db_version,reference,licence\n",
+    );
+    for (a, b) in &edges {
+        e.push_str(&format!(
+            "{a},{b},protein-protein,0,1.0,curated,invented,invented-1,,invented\n"
+        ));
+    }
+    std::fs::write(dir.join("edges.csv"), e).unwrap();
+    let mut n = String::from("id,kind,uniprot,gene,residue,position,ptm,in_input\n");
+    for id in &nodes {
+        n.push_str(&format!("{id},protein,{id},G{id},,,,True\n"));
+    }
+    std::fs::write(dir.join("nodes.csv"), n).unwrap();
+}
+
+fn mask_run(
+    links: &Path,
+    out: &Path,
+    net: &Path,
+    mode: Option<ptmlink::calibrate::mask::MaskMode>,
+) -> Result<ptmlink::calibrate::run::CalibrateOutcome, PipelineError> {
+    run_calibrate(
+        &CalibrateRequest {
+            links: vec![links.to_path_buf()],
+            curated: fx("curated.csv"),
+            out: out.to_path_buf(),
+            folds: 3,
+            inner_folds: 3,
+            seed: 1,
+            lambda: (0.01, 100.0, 5),
+            percentile_clip: 0.001,
+            weighting: ClassWeighting::None,
+            isotonic: IsotonicMode::Off,
+            overwrite: false,
+            mask: mode.map(|mode| ptmlink::calibrate::mask::MaskRequest {
+                mode,
+                context: ContextOptions {
+                    omnipath: Some(net.to_path_buf()),
+                    string_links: None,
+                    string_aliases: None,
+                    string_threshold: None,
+                    rwr: Some(RwrParams::new(R, TOL, MAX_ITER).unwrap()),
+                },
+            }),
+        },
+        &NoProgress,
+    )
+}
+
+#[test]
+fn masking_the_curated_edges_removes_the_planted_leakage() {
+    use ptmlink::calibrate::mask::MaskMode;
+    let sh = shared();
+    let net = sh.dir.join("leaky-net");
+    leaky_network(&net);
+    let mut run = Run::full();
+    run.string = false;
+    run.gate = false;
+    run.omnipath_dir = net.clone();
+    let links = fresh("mask-links");
+    score(sh, &links, &run).unwrap();
+    // motif only: a bundle with no context at all
+    let mut bare = Run::full();
+    bare.omnipath = false;
+    bare.string = false;
+    bare.gate = false;
+    let bare_links = fresh("mask-bare-links");
+    // `rwr` is only allowed with a network: the bare run has none
+    let mut req_bare = run_request(sh, &bare_links, &bare);
+    req_bare.context = ContextOptions::default();
+    run_score(&req_bare, &NoProgress).unwrap();
+
+    let auprc =
+        |o: &ptmlink::calibrate::run::CalibrateOutcome| o.kinase_split.pooled.auprc.unwrap();
+    let base = auprc(&mask_run(&bare_links, &fresh("mask-cal-bare"), &net, None).unwrap());
+    let leaky = auprc(&mask_run(&links, &fresh("mask-cal-off"), &net, None).unwrap());
+    let held_dir = fresh("mask-cal-held");
+    let held = mask_run(&links, &held_dir, &net, Some(MaskMode::HeldOut)).unwrap();
+    let all = mask_run(&links, &fresh("mask-cal-all"), &net, Some(MaskMode::All)).unwrap();
+    let (held, all) = (auprc(&held), auprc(&all));
+    eprintln!(
+        "AUPRC motif-only {base:.3}, leaky context {leaky:.3}, held-out mask {held:.3}, all mask {all:.3}"
+    );
+    assert!(
+        leaky > base + 0.2,
+        "the planted edges must make the context informative: {leaky} vs motif only {base}"
+    );
+    // the gain over the motif-only model disappears (at most a third of it is left) when the edges are masked
+    for (name, v) in [("held-out", held), ("all", all)] {
+        assert!(
+            v - base < (leaky - base) / 3.0,
+            "{name}: AUPRC {v} keeps too much of the planted gain ({leaky} vs motif only {base})"
+        );
+    }
+    // the mask is recorded, with what it did
+    let doc = json_of(&held_dir.join("calibration.json"));
+    assert_eq!(doc["mask"]["mode"], "held-out");
+    let folds = doc["mask"]["folds"]["kinase"].as_array().unwrap();
+    assert_eq!(folds.len(), 3);
+    assert!(
+        folds
+            .iter()
+            .all(|f| f["edges_removed"].as_u64().unwrap() > 0)
+    );
+    let off = json_of(&sh.cal.join("calibration.json"));
+    assert_eq!(off["mask"]["mode"], "off");
+    assert!(
+        off["mask"]["label_leakage"]
+            .as_str()
+            .unwrap()
+            .contains("not clean estimates")
+    );
+}
+
+#[test]
+fn masking_with_other_network_files_than_the_bundles_is_refused() {
+    use ptmlink::calibrate::mask::MaskMode;
+    let sh = shared();
+    let net = sh.dir.join("leaky-net-2");
+    leaky_network(&net);
+    let mut run = Run::full();
+    run.string = false;
+    run.gate = false;
+    run.omnipath_dir = net;
+    let links = fresh("mask2-links");
+    score(sh, &links, &run).unwrap();
+    // the fixture network is not the one that made the bundle
+    let e = mask_run(
+        &links,
+        &fresh("mask2-cal"),
+        &fx("omnipath"),
+        Some(MaskMode::All),
+    )
+    .unwrap_err();
+    assert!(
+        e.to_string()
+            .contains("not the one the bundles were made with"),
+        "{e}"
+    );
+    // no network given for a bundle that has context
+    let mut req_net = fx("omnipath");
+    req_net.push("missing");
+    let e = mask_run(&links, &fresh("mask2-cal-b"), &req_net, Some(MaskMode::All)).unwrap_err();
+    assert!(!e.to_string().is_empty());
 }

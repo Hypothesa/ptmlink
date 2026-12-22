@@ -27,9 +27,13 @@ use super::facts::{LINKS_FORMAT, RunFacts, mismatches};
 use super::features::{FeatureSpec, LinkRow, build_dataset};
 use super::folds::{FoldAssignment, Grouping, LambdaGrid};
 use super::logistic::FitOptions;
+use super::mask::{
+    HeldOutMask, LEAKAGE_NOTE, MaskMode, MaskNetworks, MaskRecord, MaskRequest, load_networks,
+    mask_all,
+};
 use super::metrics::{self, Metrics, ReliabilityBin};
 use super::model::{CALIBRATION_FORMAT, CALIBRATION_LICENCE, Variant, context_slot};
-use super::select::{SelectedCv, cross_validate_select, fit_select};
+use super::select::{SelectedCv, cross_validate_select_with, fit_select};
 use super::{CalibrateError, Dataset};
 use crate::io::manifest::CITATIONS;
 use crate::io::{GIT_COMMIT, utc_now};
@@ -71,6 +75,9 @@ pub struct CalibrateRequest {
     pub isotonic: IsotonicMode,
     /// Replace `calibration.json` and `report.md` in a non-empty folder.
     pub overwrite: bool,
+    /// Take the curated kinase-protein edges out of the context networks (opt-in; `None` is off). See
+    /// [`super::mask`].
+    pub mask: Option<MaskRequest>,
 }
 
 /// What one split reported.
@@ -229,7 +236,7 @@ pub fn run_calibrate(
             return Err(cal_err(CalibrateError::Cancelled));
         }
     }
-    let data = collector.finish();
+    let mut data = collector.finish();
     if data.stats.positives == 0 {
         return Err(input(format!(
             "no link of the bundles is a curated pair ({} curated pairs, {} sites with links, {} links)",
@@ -238,6 +245,22 @@ pub fn run_calibrate(
             data.stats.links_read
         ))
         .hint("the curated pairs must name the kinases (UniProt accessions) and the sites (UNIPROT-RESIDUE-POSITION-PTM) of the links"));
+    }
+
+    // The curated edges of the context networks, when asked (`--mask-curated`).
+    let mask_graphs = match &req.mask {
+        Some(m) => Some(load_networks(m, &requires, &data)?),
+        None => None,
+    };
+    let mut mask_records: Vec<MaskRecord> = Vec::new();
+    if let (Some(m), Some((graphs, params))) = (&req.mask, &mask_graphs) {
+        if m.mode == MaskMode::All {
+            let nets = MaskNetworks {
+                graphs,
+                params: *params,
+            };
+            mask_records = mask_all(&mut data, &nets);
+        }
     }
 
     // Candidate feature sets: one per combination of raw / degree-corrected per network.
@@ -311,12 +334,40 @@ pub fn run_calibrate(
         done: 0,
         total: Some(total_steps),
     });
-    let cv_kinase =
-        cross_validate_select(&cands, &cfg_for(Grouping::Kinase), &mut |_| tick(progress))
+    let all_variants: Vec<Vec<Variant>> = (0..n_cand).map(variants_of).collect();
+    let held_nets: Option<MaskNetworks<'_>> = match (&req.mask, &mask_graphs) {
+        (Some(m), Some((graphs, params))) if m.mode == MaskMode::HeldOut => Some(MaskNetworks {
+            graphs: graphs.as_slice(),
+            params: *params,
+        }),
+        _ => None,
+    };
+    let mut fold_records: BTreeMap<&str, Vec<MaskRecord>> = BTreeMap::new();
+    let mut cv_split =
+        |grouping: Grouping, name: &'static str| -> Result<SelectedCv, PipelineError> {
+            let eval = held_nets.as_ref().map(|n| HeldOutMask {
+                data: &data,
+                nets: n,
+                spec: &spec,
+                variants: &all_variants,
+                records: std::sync::Mutex::new(Vec::new()),
+            });
+            let cv = cross_validate_select_with(
+                &cands,
+                &cfg_for(grouping),
+                eval.as_ref().map(|e| e as &dyn super::cv::EvalFeatures),
+                &mut |_| tick(progress),
+            )
             .map_err(cal_err)?;
-    let cv_protein =
-        cross_validate_select(&cands, &cfg_for(Grouping::Protein), &mut |_| tick(progress))
-            .map_err(cal_err)?;
+            if let Some(e) = eval {
+                let mut recs = e.records.into_inner().expect("mask records");
+                recs.sort_by(|a, b| (a.fold, &a.network).cmp(&(b.fold, &b.network)));
+                fold_records.insert(name, recs);
+            }
+            Ok(cv)
+        };
+    let cv_kinase = cv_split(Grouping::Kinase, "kinase")?;
+    let cv_protein = cv_split(Grouping::Protein, "protein")?;
     let fit = fit_select(&cands, &cfg_for(Grouping::Kinase)).map_err(cal_err)?;
     tick(progress);
     let chosen_variants: Vec<(String, Variant)> =
@@ -342,7 +393,9 @@ pub fn run_calibrate(
         }
     }
 
+    let mask_json = mask_block(req, &mask_records, &fold_records);
     let doc = build_document(&Build {
+        mask: &mask_json,
         req,
         grid: &grid,
         infos: &infos,
@@ -411,6 +464,7 @@ pub fn run_calibrate(
 }
 
 struct Build<'a> {
+    mask: &'a Value,
     req: &'a CalibrateRequest,
     grid: &'a LambdaGrid,
     infos: &'a [BundleInfo],
@@ -428,6 +482,43 @@ struct Build<'a> {
     fit_scores: &'a [f64],
     fit_cal: &'a FittedCalibrator,
     chosen_variants: &'a [(String, Variant)],
+}
+
+/// The `mask` block of `calibration.json`: always present, so a file says whether its metrics are masked.
+fn mask_block(
+    req: &CalibrateRequest,
+    all: &[MaskRecord],
+    folds: &BTreeMap<&str, Vec<MaskRecord>>,
+) -> Value {
+    let Some(m) = &req.mask else {
+        return json!({
+            "mode": "off",
+            "label_leakage": LEAKAGE_NOTE,
+            "note": "no curated edge was removed from the context networks (--mask-curated off, the default): the metrics of a model with context are not clean estimates",
+        });
+    };
+    let (applies, stored) = match m.mode {
+        MaskMode::HeldOut => (
+            "the context of the held-out rows of each outer fold is computed on the network without the direct edge between the kinase and the protein of each held-out curated pair; training rows are not masked",
+            "the stored model is fitted on the unmasked context of all rows",
+        ),
+        MaskMode::All => (
+            "the direct edge between the kinase and the protein of every curated pair of the rows is removed from the network that gives the context of all rows, training and held-out",
+            "the stored model is fitted on the masked context of all rows",
+        ),
+    };
+    json!({
+        "mode": m.mode.name(),
+        "label_leakage": LEAKAGE_NOTE,
+        "applies_to": applies,
+        "stored_model": stored,
+        "all_rows": all.iter().map(MaskRecord::to_json).collect::<Vec<_>>(),
+        "folds": {
+            "kinase": folds.get("kinase").map(|v| v.iter().map(MaskRecord::to_json).collect::<Vec<_>>()),
+            "protein": folds.get("protein").map(|v| v.iter().map(MaskRecord::to_json).collect::<Vec<_>>()),
+        },
+        "edge": "the network edge between the curated kinase and the protein of its site (networks have proteins, not sites); weights of the remaining edges are re-normalised by the walk",
+    })
 }
 
 fn metrics_json(m: &Metrics) -> Value {
@@ -692,6 +783,7 @@ fn build_document(b: &Build<'_>) -> Value {
             "chosen_on": "all rows (the stored model); see folds_chosen for the choice inside each outer fold",
             "folds_chosen": {"kinase": kin_chosen, "protein": prot_chosen},
         },
+        "mask": b.mask,
         "folds": {"kinase": kin_folds, "protein": prot_folds},
         "metrics": {"kinase": kin_metrics, "protein": prot_metrics},
         "data": {
@@ -809,6 +901,16 @@ fn report_markdown(doc: &Value) -> String {
         }
     }
     let _ = writeln!(s, "\n{}\n", g("/data/closed_world").as_str().unwrap_or(""));
+    let _ = writeln!(s, "## Label leakage and the mask\n");
+    let _ = writeln!(s, "- mask (`--mask-curated`): {}", g("/mask/mode"));
+    let _ = writeln!(s, "- {}", g("/mask/label_leakage").as_str().unwrap_or(""));
+    if let Some(t) = g("/mask/applies_to").as_str() {
+        let _ = writeln!(s, "- {t}");
+    }
+    if let Some(t) = g("/mask/stored_model").as_str() {
+        let _ = writeln!(s, "- {t}");
+    }
+    let _ = writeln!(s);
     let _ = writeln!(s, "## Model\n");
     let _ = writeln!(
         s,

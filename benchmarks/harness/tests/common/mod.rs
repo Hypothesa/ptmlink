@@ -33,6 +33,7 @@ pub fn cv(folds: usize) -> CvSettings {
         seed: 1,
         weighting: ClassWeighting::None,
         isotonic: IsotonicMode::Auto,
+        mask: None,
     }
 }
 
@@ -67,10 +68,21 @@ pub fn run_input(inv: Invented, networks: Networks, folds: usize, id: &str) -> R
 }
 
 pub fn run_doc(signal: Signal, seed: u64, with_string: bool) -> (Value, RunOutput) {
+    run_doc_masked(signal, seed, with_string, None)
+}
+
+pub fn run_doc_masked(
+    signal: Signal,
+    seed: u64,
+    with_string: bool,
+    mask: Option<ptmlink::calibrate::mask::MaskMode>,
+) -> (Value, RunOutput) {
     let d = tempfile::tempdir().unwrap();
     let inv = generate(24, 120, signal, seed);
     let nets = networks(&inv, d.path(), with_string);
-    let out = execute(&run_input(inv, nets, 4, "t")).unwrap();
+    let mut input = run_input(inv, nets, 4, "t");
+    input.cv.mask = mask;
+    let out = execute(&input).unwrap();
     (out.results.clone(), out)
 }
 

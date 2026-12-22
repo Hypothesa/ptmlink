@@ -147,6 +147,26 @@
         "folds_chosen": { "type": "object", "description": "per split (kinase, protein) and outer fold: the candidate chosen on the training rows, its inner scores, the lambda, the isotonic decision" }
       }
     },
+    "mask": {
+      "type": "object", "additionalProperties": false, "required": ["mode", "label_leakage"],
+      "description": "Whether curated kinase-protein edges were removed from the context networks while the metrics were computed (--mask-curated). Absent in files written before the option existed; those were not masked. Off by default; with it off the metrics of a model with context are not clean estimates (label_leakage).",
+      "properties": {
+        "mode": { "enum": ["off", "held-out", "all"] },
+        "label_leakage": { "type": "string" },
+        "note": { "type": "string" },
+        "applies_to": { "type": "string" },
+        "stored_model": { "type": "string" },
+        "edge": { "type": "string" },
+        "all_rows": { "type": "array", "items": { "$ref": "#/$defs/mask_record" } },
+        "folds": {
+          "type": "object", "additionalProperties": false,
+          "properties": {
+            "kinase": { "type": ["array", "null"], "items": { "$ref": "#/$defs/mask_record" } },
+            "protein": { "type": ["array", "null"], "items": { "$ref": "#/$defs/mask_record" } }
+          }
+        }
+      }
+    },
     "folds": {
       "type": "object", "additionalProperties": false, "required": ["kinase", "protein"],
       "description": "the outer fold of every group, by split",
@@ -221,6 +241,18 @@
     }
   },
   "$defs": {
+    "mask_record": {
+      "type": "object", "additionalProperties": false,
+      "required": ["network", "fold", "rows_recomputed", "curated_pairs", "edges_removed", "pairs_without_edge"],
+      "properties": {
+        "network": { "enum": ["omnipath", "string"] },
+        "fold": { "type": ["integer", "null"], "minimum": 0 },
+        "rows_recomputed": { "type": "integer", "minimum": 0 },
+        "curated_pairs": { "type": "integer", "minimum": 0 },
+        "edges_removed": { "type": "integer", "minimum": 0 },
+        "pairs_without_edge": { "type": "integer", "minimum": 0 }
+      }
+    },
     "metrics": {
       "type": "object", "required": ["n", "n_positive", "auroc", "auprc", "brier", "log_loss"],
       "properties": {

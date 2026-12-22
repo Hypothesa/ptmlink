@@ -8,6 +8,18 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Label-leakage guard (review F89 C2): opt-in, off by default `--mask-curated held-out|all` for `ptmlink calibrate` and
+  `ptmlink-bench`. It removes the direct edge between a curated pair's kinase and its protein from the context networks
+  for the pairs being evaluated in each outer fold (`held-out`) or for every curated pair, training too (`all`), and walks
+  again on the masked copy of the graph (one pass over the CSR arrays per fold; the networks and walk parameters must be
+  given again and are checked against the bundles). The mode, the edges removed and the leakage statement are recorded in
+  `calibration.json` (`mask`, optional in the schema, always written) and in `results.json`. New library items:
+  `Graph::without_edges`, `masked_context`, `EvalFeatures`, `cross_validate_with`, `cross_validate_select_with`,
+  `calibrate::mask`. The risk is documented in method, limitations and benchmarks; the masking policy of the headline
+  benchmark stays the owner's decision (CURATED_SOURCES.md question 7). Not run: the mask on real data.
+- CI job `features` and `tools/check_features.sh`: `cargo check -p ptmlink --lib` for no features and each single feature,
+  plus clippy and doc without default features (review F89 C1).
+
 - Benchmark harness (task 10.1): the binary crate `ptmlink-bench` in `benchmarks/harness/` (workspace member, `publish =
   false`, excluded from the crate package and the wheels), `ptmlink-bench --links DIR --curated FILE [--omnipath DIR]
   [--string-links F --string-aliases F] [--expression F] [--pynetworkin F ...] --r-grid ... --lambda-min ... --out DIR

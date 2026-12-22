@@ -204,6 +204,13 @@ pub fn render_report(doc: &Value) -> String {
     );
     let _ = writeln!(
         o,
+        "**Label leakage.** {} Mask (`--mask-curated`): **{}**. {}\n",
+        doc["label_leakage"].as_str().unwrap_or(""),
+        doc["mask_curated"]["mode"].as_str().unwrap_or("?"),
+        doc["mask_curated"]["note"].as_str().unwrap_or("")
+    );
+    let _ = writeln!(
+        o,
         "**Splits.** One split holds out whole **kinases**, the other whole **substrate proteins**. {} **Intervals.** {}\n",
         doc["primary_split_note"].as_str().unwrap_or(""),
         doc["interval_note"].as_str().unwrap_or("")

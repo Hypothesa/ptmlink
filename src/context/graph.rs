@@ -266,6 +266,59 @@ impl Graph {
         &self.provenance
     }
 
+    /// A copy without the given undirected edges, and how many of them the graph had. Each pair is a pair of node
+    /// indices in either order; a pair that is not an edge is ignored (and not counted). The nodes stay (a node that
+    /// loses its last edge becomes isolated, it is not removed), so node indices are those of `self`. Cost: one pass
+    /// over the CSR arrays, `O(nodes + edges)`; the column normalisation happens afterwards in
+    /// [`Graph::column_stochastic`], so the weights of the remaining edges are re-normalised there and nowhere else.
+    ///
+    /// Used to take a curated kinase-substrate edge out of a context network (`--mask-curated`).
+    pub fn without_edges(&self, drop: &std::collections::HashSet<(u32, u32)>) -> (Graph, usize) {
+        let n = self.n_nodes();
+        let mut row_ptr = Vec::with_capacity(n + 1);
+        let mut col_idx = Vec::with_capacity(self.col_idx.len());
+        let mut values = Vec::with_capacity(self.values.len());
+        row_ptr.push(0);
+        let mut removed_half = 0usize;
+        for i in 0..n {
+            let (cols, vals) = self.neighbours(i);
+            for (&j, &w) in cols.iter().zip(vals) {
+                let key = ((i as u32).min(j), (i as u32).max(j));
+                if drop.contains(&key) {
+                    removed_half += 1;
+                } else {
+                    col_idx.push(j);
+                    values.push(w);
+                }
+            }
+            row_ptr.push(col_idx.len());
+        }
+        let removed = removed_half / 2;
+        let mut report = self.report.clone();
+        report.edges = col_idx.len() / 2;
+        if removed > 0 {
+            // keeps `rows_read = edges + duplicates_merged + sum(skipped)`
+            report.skipped.push(("masked_curated_pair".into(), removed));
+            report.skipped.sort();
+        }
+        report.isolated_nodes = (0..n).filter(|&i| row_ptr[i] == row_ptr[i + 1]).count();
+        let mut provenance = self.provenance.clone();
+        provenance
+            .changes
+            .push(format!("{removed} edges removed (curated pairs masked)"));
+        (
+            Graph {
+                accessions: self.accessions.clone(),
+                row_ptr,
+                col_idx,
+                values,
+                report,
+                provenance,
+            },
+            removed,
+        )
+    }
+
     /// The column-normalised matrix `M = W D^-1` for a random walk with restart.
     pub fn column_stochastic(&self) -> ColumnStochastic {
         let n = self.n_nodes();

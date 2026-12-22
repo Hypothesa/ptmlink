@@ -72,6 +72,19 @@ Options:
       --overwrite
           Replace calibration.json and report.md in a non-empty output folder
 
+      --mask-curated <MODE>
+          Take the direct edge between a curated pair's kinase and its protein out of the context
+          networks, so that the context cannot encode the label: `held-out` masks the pairs being
+          evaluated in each outer fold (the model is still trained on unmasked rows, the stored
+          model too), `all` masks every curated pair, in training too. Needs the same network files
+          and walk parameters as the bundles (--omnipath, --string-links, --rwr-*, ...). Off by
+          default: without it the metrics of a model with context are NOT clean estimates
+          (docs/limitations.md)
+
+          Possible values:
+          - held-out: The pairs being evaluated in each outer fold
+          - all:      Every curated pair, in training too
+
       --threads <N>
           Worker threads (default: one per core)
 
@@ -91,6 +104,30 @@ Required modelling choices:
       --percentile-clip <C>
           Clip c of the percentile before its logit, logit(clip(p/100, c, 1-c)); in (0, 0.5). No
           default
+
+Network context:
+      --omnipath <DIR>
+          A ptmweave network folder (the OmniPath network): manifest.json with nodes and edges as
+          parquet or csv
+
+      --string-links <FILE>
+          The STRING v12 human links file (9606.protein.links.v12.0.txt or .gz). Needs
+          --string-aliases and --string-threshold
+
+      --string-aliases <FILE>
+          The STRING v12 human aliases file (9606.protein.aliases.v12.0.txt or .gz)
+
+      --string-threshold <N>
+          Keep STRING links with combined_score at least N (0 to 1000). No default
+
+      --rwr-restart <R>
+          Restart probability of the random walk, in (0, 1]. No default
+
+      --rwr-tol <T>
+          L1 tolerance of the walk (a positive number). No default
+
+      --rwr-max-iter <N>
+          Most iterations of the walk (at least 1). No default
 
 EXAMPLE:
   ptmlink calibrate --links study1-ctx/ --links study2-ctx/ --curated curated-pairs.csv --out

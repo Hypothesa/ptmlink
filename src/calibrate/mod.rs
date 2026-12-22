@@ -32,6 +32,8 @@ pub mod features;
 pub mod folds;
 pub mod isotonic;
 pub mod logistic;
+#[cfg(feature = "parquet")]
+pub mod mask;
 pub mod metrics;
 #[cfg(feature = "parquet")]
 pub mod model;
@@ -40,15 +42,18 @@ pub mod run;
 pub mod select;
 
 pub use cv::{
-    ClassWeighting, CvConfig, CvReport, FittedCalibrator, FoldReport, IsotonicDecision,
-    IsotonicMode, cross_validate, fit_calibrator,
+    ClassWeighting, CvConfig, CvReport, EvalFeatures, FittedCalibrator, FoldReport,
+    IsotonicDecision, IsotonicMode, cross_validate, cross_validate_with, fit_calibrator,
 };
 pub use features::{Dataset, FeatureSpec, LinkRow, Standardiser, build_dataset};
 pub use folds::{FoldAssignment, GroupKFold, Grouping, LambdaGrid};
 pub use isotonic::Isotonic;
 pub use logistic::{FitOptions, FitReport, LogisticModel, fit_logistic};
 pub use metrics::{Metrics, ReliabilityBin};
-pub use select::{SelectedCv, SelectedFit, SelectedFold, cross_validate_select, fit_select};
+pub use select::{
+    SelectedCv, SelectedFit, SelectedFold, cross_validate_select, cross_validate_select_with,
+    fit_select,
+};
 
 /// Errors of the calibration code. Every refusal says what was wrong.
 #[derive(Debug, thiserror::Error, PartialEq)]

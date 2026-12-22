@@ -13,8 +13,9 @@ use ptmlink::context::{
 };
 use ptmlink::ids::Accession;
 use ptmlink::progress::NoProgress;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// Where the STRING graph of a threshold comes from.
 pub enum StringSource {
@@ -146,6 +147,87 @@ pub fn row_context(graph: &Graph, table: &Table, params: &RwrParams) -> RowConte
         }
     }
     RowContext { raw, dc, counts: c }
+}
+
+/// The undirected edges (node-index pairs) of `graph` between the kinase and the protein of every positive row among
+/// `rows`, and how many distinct `(kinase, protein)` pairs those rows name. Pairs with an end that is not a node have
+/// no edge to remove.
+pub fn curated_drop(
+    graph: &Graph,
+    table: &Table,
+    rows: impl Iterator<Item = usize>,
+) -> (HashSet<(u32, u32)>, usize) {
+    let mut pairs: BTreeSet<(u32, u32)> = BTreeSet::new();
+    for i in rows {
+        if table.label[i] {
+            pairs.insert((table.kinase[i], table.protein[i]));
+        }
+    }
+    let mut drop = HashSet::new();
+    for (k, p) in &pairs {
+        let node = |t: &str| Accession::parse(t).ok().and_then(|a| graph.index_of(&a));
+        if let (Some(a), Some(b)) = (
+            node(&table.kinases[*k as usize]),
+            node(&table.proteins[*p as usize]),
+        ) {
+            if a != b {
+                drop.insert((a.min(b) as u32, a.max(b) as u32));
+            }
+        }
+    }
+    (drop, pairs.len())
+}
+
+/// `(raw, degree-corrected)` of the `rows` of the table on `graph` without the edges of the positives among `rows`
+/// (the held-out curated pairs). NaN is null.
+pub fn masked_values(
+    graph: &Graph,
+    table: &Table,
+    params: &RwrParams,
+    rows: &[usize],
+) -> Vec<(f64, f64)> {
+    let pairs: Vec<(&str, &str)> = rows
+        .iter()
+        .map(|&i| {
+            (
+                table.kinases[table.kinase[i] as usize].as_str(),
+                table.proteins[table.protein[i] as usize].as_str(),
+            )
+        })
+        .collect();
+    let remove: Vec<(&str, &str)> = rows
+        .iter()
+        .zip(&pairs)
+        .filter(|(i, _)| table.label[**i])
+        .map(|(_, p)| *p)
+        .collect();
+    ptmlink::context::masked_context(graph, &pairs, &remove, params)
+        .values
+        .into_iter()
+        .map(|(a, b)| (a.unwrap_or(f64::NAN), b.unwrap_or(f64::NAN)))
+        .collect()
+}
+
+/// Masked values computed once per key and shared by the candidates that need them (they differ only in the
+/// variant, which is a column of the same values).
+#[derive(Default)]
+pub struct MaskCache {
+    #[allow(clippy::type_complexity)]
+    map: Mutex<HashMap<Key, Arc<OnceLock<Arc<Vec<(f64, f64)>>>>>>,
+}
+
+/// `(network, threshold, index of r)`, split, fold.
+pub type Key = ((u8, Option<u32>, usize), u8, usize);
+
+impl MaskCache {
+    /// The values of `key`, computed by `make` on first use (concurrent callers wait for the one that computes).
+    pub fn get(&self, key: Key, make: impl FnOnce() -> Vec<(f64, f64)>) -> Arc<Vec<(f64, f64)>> {
+        let cell = {
+            let mut m = self.map.lock().expect("mask cache lock");
+            m.entry(key).or_default().clone()
+        };
+        cell.get_or_init(|| Arc::new(make())).clone()
+    }
 }
 
 /// `Some(v)` for a finite value, `None` for the NaN that stands for null.

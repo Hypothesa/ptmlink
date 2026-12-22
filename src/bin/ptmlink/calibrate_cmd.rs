@@ -1,6 +1,6 @@
 //! `ptmlink calibrate`: fit a calibration from links bundles and curated pairs.
 
-use crate::args::{CalibrateArgs, IsotonicArg, WeightingArg};
+use crate::args::{CalibrateArgs, IsotonicArg, MaskArg, WeightingArg};
 use crate::util::{Fail, Reporter};
 use ptmlink::calibrate::run::{CalibrateOutcome, CalibrateRequest, run_calibrate};
 use ptmlink::calibrate::{ClassWeighting, IsotonicMode};
@@ -62,6 +62,23 @@ pub fn run(a: &CalibrateArgs, reporter: &Reporter, quiet: bool) -> Result<(), Fa
             .build_global()
             .map_err(|e| Fail::new(format!("cannot set {n} threads: {e}")))?;
     }
+    let mask = match a.mask_curated {
+        Some(m) => Some(ptmlink::calibrate::mask::MaskRequest {
+            mode: match m {
+                MaskArg::HeldOut => ptmlink::calibrate::mask::MaskMode::HeldOut,
+                MaskArg::All => ptmlink::calibrate::mask::MaskMode::All,
+            },
+            context: a.network.to_options().map_err(Fail::new)?,
+        }),
+        None => {
+            if a.network != crate::args::NetworkArgs::default() {
+                return Err(Fail::new(
+                    "network options were given without --mask-curated; ptmlink calibrate reads the context from the bundles and uses the network files only to mask",
+                ));
+            }
+            None
+        }
+    };
     let req = CalibrateRequest {
         links: a.links.clone(),
         curated: a.curated.clone(),
@@ -80,6 +97,7 @@ pub fn run(a: &CalibrateArgs, reporter: &Reporter, quiet: bool) -> Result<(), Fa
             IsotonicArg::Off => IsotonicMode::Off,
         },
         overwrite: a.overwrite,
+        mask,
     };
     let done = run_calibrate(&req, reporter)?;
     for w in &done.warnings {

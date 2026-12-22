@@ -175,7 +175,7 @@ pub struct InspectArgs {
 
 /// The network and walk options shared by `score` and `context`. A network needs the three walk parameters, and STRING
 /// needs its threshold: none has a default (hard rule 5).
-#[derive(Args, Debug, Clone, Default)]
+#[derive(Args, Debug, Clone, Default, PartialEq)]
 pub struct NetworkArgs {
     /// A ptmweave network folder (the OmniPath network): manifest.json with nodes and edges as parquet or csv.
     #[arg(long, value_name = "DIR", help_heading = "Network context")]
@@ -287,9 +287,29 @@ pub struct CalibrateArgs {
     /// Replace calibration.json and report.md in a non-empty output folder.
     #[arg(long)]
     pub overwrite: bool,
+    /// Take the direct edge between a curated pair's kinase and its protein out of the context networks, so that the
+    /// context cannot encode the label: `held-out` masks the pairs being evaluated in each outer fold (the model is
+    /// still trained on unmasked rows, the stored model too), `all` masks every curated pair, in training too. Needs
+    /// the same network files and walk parameters as the bundles (--omnipath, --string-links, --rwr-*, ...). Off by
+    /// default: without it the metrics of a model with context are NOT clean estimates (docs/limitations.md).
+    #[arg(long, value_enum, value_name = "MODE")]
+    pub mask_curated: Option<MaskArg>,
+    /// The networks and walk parameters, only with --mask-curated.
+    #[command(flatten)]
+    pub network: NetworkArgs,
     /// Worker threads (default: one per core).
     #[arg(long, value_name = "N", value_parser = parse_threads)]
     pub threads: Option<usize>,
+}
+
+/// `--mask-curated`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum MaskArg {
+    /// The pairs being evaluated in each outer fold.
+    #[value(name = "held-out")]
+    HeldOut,
+    /// Every curated pair, in training too.
+    All,
 }
 
 /// `--class-weighting`.

@@ -248,10 +248,14 @@ without an edge). A raw value of exactly 0 is real: the protein is in another co
 network that is not given has null columns and is recorded as such in the manifest.
 
 **No defaults.** The restart probability, the tolerance, the iteration limit and the STRING threshold are given by the
-caller. Choosing their defaults on training folds (and recording the fold) is a later step: `ptmlink calibrate` records the
-values of the bundles it reads and does not tune them. Until then the tool refuses a run that gives a network and no
-parameters. Nothing here claims how good the context is: that is measured
-by the benchmark, not by this page.
+caller. `ptmlink calibrate` records the values of the bundles it reads and does not tune them, and the tool refuses a run
+that gives a network and no parameters. Nothing here claims how good the context is: that is measured by the benchmark,
+not by this page.
+
+**Defaults.** *No default exists for the walk parameters or the STRING threshold until the v0.2 benchmark (task 10.2)
+chooses them on training folds.* They will be published in the v0.2 release notes together with the fold records they
+came from, and not before. Nobody, ptmlink included, picks them in advance: a value in an example or a test is an
+invented value for that test.
 
 **Cost.** The walks of all kinases that are nodes of the network are computed once, in parallel and deterministically for
 any number of threads, before the links are written; the table holds 8 bytes times kinases times nodes per network. A
@@ -331,8 +335,45 @@ matrices), each network's file sha256s, version and STRING threshold, the walk p
 OmniPath, STRING and the gate the run has, which must be **equal**, so a bundle never looks calibrated on features it
 does not use). Nothing is written when it refuses.
 
+**Label leakage: the context can encode the label.** The positives are curated kinase-substrate pairs, and the networks
+that give the context contain the same literature: OmniPath is built from the curated resources (a ptmweave network's
+`protein-protein` layer is the network the curated pairs are usually selected from), and STRING has database and
+text-mining channels. A positive `(kinase, site)` therefore tends to have a direct edge between the kinase and the
+site's protein, or a short path, in the very graph that computes `context_*(kinase, protein)`: the feature is partly the
+label. Holding out whole kinases does not remove it, because the held-out kinase's own edges are in the graph and the
+walk starts at that kinase. **Until a mask is used, AUROC and AUPRC of a model with context (in `calibration.json`, in
+`ptmlink-bench` results and in any report) are not clean estimates** of how it ranks a novel kinase-site pair, which has
+no such edge; the coefficient of the context feature is inflated, and a pair with no edge gets a probability that is
+too low or mis-ranked relative to training. `calibration.json` says so in `mask.label_leakage` whatever the mode.
+
+`--mask-curated MODE` (on `ptmlink calibrate` and on `ptmlink-bench`; off by default) takes the direct edge between the
+kinase and the **protein** of a curated pair out of the network and walks again (the networks have proteins, not
+sites; the weights of the remaining edges are re-normalised by the walk). It needs the same network files and walk
+parameters as the bundles, which are checked (file sha256, parameters, and the unmasked context of a sample of rows must
+be reproduced, otherwise the run stops):
+
+- `held-out`: in each outer fold the context of the **held-out** rows is computed without the edges of the held-out
+  curated pairs; training rows and everything chosen on them keep the unmasked context, and so does the stored model.
+  The estimate answers: how well does a model trained on this data rank pairs whose edge is absent.
+- `all`: the edges of every curated pair are removed from the network for all rows (training too), and the stored model
+  is fitted on that context. The masked network does not depend on the fold, so it is built once.
+
+Indirect paths that come from the same literature (kinase to another substrate of the same protein complex and so on)
+remain: the mask removes the direct edge, not every trace of the curated record. Which mode is the headline of the
+benchmark is the owner's decision (`benchmarks/reports/CURATED_SOURCES.md`, question 7); ptmlink does not choose.
+**Cost:** a masked copy of the graph is one pass over the CSR arrays (`O(nodes + edges)`); the walks are those of the
+distinct kinases of the rows concerned (about one unmasked set in total for the held-out kinase split, up to `k` times
+that for the held-out protein split, one set for `all`). `calibration.json` records, per fold and network, the rows
+recomputed, the curated pairs and the edges removed (`mask`).
+
 **Limitations, in words.**
 
+- *Label leakage* (above): the context can encode the label unless the mask is on.
+- *Heavy-tailed context.* The raw context is a probability that spans many decades, and the degree-corrected one,
+  `c / pi`, is unbounded (hubs have a tiny `pi`). A few extreme rows can set the standardiser's sd and leave the rest
+  near one value, so a linear coefficient on the raw or dc column may carry little. A monotone transform of the
+  context (for example `log10(x + eps)`, with `eps` fixed from training rows) is **not** a candidate in this version;
+  it is a variant for the v0.2 benchmark to evaluate on the training folds (task 10.2), not something implemented here.
 - *Closed world.* Some of the negatives are true substrates that nobody has curated. The probabilities are therefore
   lower bounds on the truth for a link, and the metrics on held-out groups are pessimistic.
 - *Study bias.* Curated pairs come from the literature, which over-represents well-studied kinases, sites and proteins.

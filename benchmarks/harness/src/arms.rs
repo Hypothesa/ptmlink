@@ -21,15 +21,18 @@
 //! The walk parameters and the threshold do not depend on any label: the context of a row is a function of the two
 //! proteins and the network. Only the *choice* between settings uses labels, and only training labels.
 
-use crate::context::{ContextCounts, Networks, RowContext, row_context};
+use crate::context::{
+    ContextCounts, MaskCache, Networks, RowContext, curated_drop, masked_values, row_context,
+};
 use crate::table::Table;
+use ptmlink::calibrate::mask::MaskMode;
 use ptmlink::calibrate::metrics::equal_width_edges;
 use ptmlink::calibrate::{
-    CalibrateError, ClassWeighting, CvConfig, CvReport, Dataset, FeatureSpec, FitOptions,
-    FoldAssignment, Grouping, IsotonicMode, LambdaGrid, LinkRow, build_dataset, cross_validate,
-    fit_calibrator,
+    CalibrateError, ClassWeighting, CvConfig, CvReport, Dataset, EvalFeatures, FeatureSpec,
+    FitOptions, FoldAssignment, Grouping, IsotonicMode, LambdaGrid, LinkRow, build_dataset,
+    cross_validate_with, fit_calibrator,
 };
-use ptmlink::context::RwrParams;
+use ptmlink::context::{Graph, RwrParams};
 use rayon::prelude::*;
 
 /// The arms that are fitted. A6 (pynetworkin) is not fitted and lives in [`crate::pynetworkin`].
@@ -156,6 +159,8 @@ pub struct CvSettings {
     pub weighting: ClassWeighting,
     /// The isotonic step.
     pub isotonic: IsotonicMode,
+    /// Take the curated kinase-protein edges out of the context networks (`--mask-curated`; off when `None`).
+    pub mask: Option<MaskMode>,
 }
 
 /// The candidates of an arm, in the order that breaks ties (earlier wins): STRING threshold ascending, then `r`
@@ -297,6 +302,9 @@ pub struct ConfigRecord {
     pub threshold: Option<u32>,
     /// The counts.
     pub counts: ContextCounts,
+    /// With `--mask-curated`: distinct curated `(kinase, protein)` pairs of all rows and the edges of this network
+    /// that they have (`all` removes them all; `held-out` removes each fold's share).
+    pub masked: Option<(usize, usize)>,
 }
 
 /// Which arms can run, and which cannot and why.
@@ -489,12 +497,91 @@ pub fn dataset(
     )
 }
 
+/// Features of the held-out rows of each outer fold with their context computed on the network without the held-out
+/// curated edges (`--mask-curated held-out`).
+struct HeldOutEval<'e> {
+    table: &'e Table,
+    arm: ArmId,
+    clip: f64,
+    nets: &'e [NetMask<'e>],
+    grouping: Grouping,
+    cache: &'e MaskCache,
+}
+
+impl EvalFeatures for HeldOutEval<'_> {
+    fn test_datasets(
+        &self,
+        fold: usize,
+        test_rows: &[usize],
+    ) -> Result<Vec<Dataset>, CalibrateError> {
+        let mut networks = Vec::new();
+        if self.arm.omnipath() {
+            networks.push("omnipath".to_string());
+        }
+        if self.arm.string() {
+            networks.push("string".to_string());
+        }
+        let mut cols: Vec<Vec<f64>> = Vec::new();
+        for nm in self.nets {
+            let key = (nm.key, self.grouping as u8, fold);
+            let m = self.cache.get(key, || {
+                masked_values(nm.graph, self.table, &nm.params, test_rows)
+            });
+            cols.push(
+                m.iter()
+                    .map(|v| match nm.variant {
+                        Variant::Raw => v.0,
+                        Variant::Dc => v.1,
+                    })
+                    .collect(),
+            );
+        }
+        let rows: Vec<LinkRow> = test_rows
+            .iter()
+            .enumerate()
+            .map(|(k, &i)| LinkRow {
+                label: self.table.label[i],
+                kinase: self.table.kinase[i],
+                protein: self.table.protein[i],
+                percentile: self.table.percentile[i],
+                log2_score: self.table.log2_score[i],
+                context: cols.iter().map(|c| crate::context::opt(c[k])).collect(),
+                gate: if self.arm.gate() {
+                    self.table.gate(i)
+                } else {
+                    None
+                },
+            })
+            .collect();
+        Ok(vec![build_dataset(
+            &rows,
+            &FeatureSpec {
+                networks,
+                include_gate: self.arm.gate(),
+                percentile_clip: self.clip,
+            },
+        )?])
+    }
+}
+
 /// One evaluation: a candidate of an arm, for every split, and the all-rows score.
 struct Task<'t> {
     arm_pos: usize,
     cand: usize,
     arm: ArmId,
     ctx: Vec<&'t [f64]>,
+    /// `held-out` masking: the graph, walk parameters and variant of each network of the arm, in the order of `ctx`.
+    held_out: Vec<NetMask<'t>>,
+    cache: &'t MaskCache,
+}
+
+/// One network of a task under `held-out` masking.
+struct NetMask<'t> {
+    graph: &'t Graph,
+    params: RwrParams,
+    variant: Variant,
+    /// Cache key: network (0 omnipath, 1 string), STRING threshold, index of r.
+    key: (u8, Option<u32>, usize),
 }
 
 type TaskResult = (
@@ -527,7 +614,19 @@ impl Experiment<'_> {
                     continue;
                 }
             };
-            reports.push(cross_validate(&ds, &cfg));
+            let eval = (!t.held_out.is_empty()).then(|| HeldOutEval {
+                table: self.table,
+                arm: t.arm,
+                clip: self.grids.percentile_clip,
+                nets: &t.held_out,
+                grouping: *g,
+                cache: t.cache,
+            });
+            reports.push(cross_validate_with(
+                &ds,
+                &cfg,
+                eval.as_ref().map(|e| e as &dyn EvalFeatures),
+            ));
         }
         // The choice on all rows uses inner folds grouped by kinase.
         let full = cv_config(self.grids, self.cv, Grouping::Kinase)
@@ -583,6 +682,9 @@ impl Experiment<'_> {
         // (best inner score, lambda, candidate) on all rows, per arm
         let mut full_best: Vec<Option<(f64, f64, usize)>> = vec![None; arms.len()];
         let mut records: Vec<ConfigRecord> = Vec::new();
+        let cache = MaskCache::default();
+        let mask = self.cv.mask;
+        let all_rows = || 0..self.table.n();
 
         let absorb = |results: Vec<TaskResult>,
                       selectors: &mut Vec<Vec<Selector>>,
@@ -621,6 +723,8 @@ impl Experiment<'_> {
                     cand: 0,
                     arm: *a,
                     ctx: Vec::new(),
+                    held_out: Vec::new(),
+                    cache: &cache,
                 })
                 .collect();
             let results: Vec<TaskResult> = tasks.par_iter().map(|t| self.eval_task(t)).collect();
@@ -635,13 +739,16 @@ impl Experiment<'_> {
                 .as_ref()
                 .ok_or_else(|| ArmError::Context("no OmniPath network".into()))?;
             let mut v = Vec::new();
+            let (drop, pairs) = curated_drop(graph, self.table, all_rows());
+            let masked_graph = (mask == Some(MaskMode::All)).then(|| graph.without_edges(&drop).0);
             for (ri, p) in params.iter().enumerate() {
-                let c = row_context(graph, self.table, p);
+                let c = row_context(masked_graph.as_ref().unwrap_or(graph), self.table, p);
                 records.push(ConfigRecord {
                     network: "omnipath",
                     r: g.r[ri],
                     threshold: None,
                     counts: c.counts.clone(),
+                    masked: mask.map(|_| (pairs, drop.len())),
                 });
                 log(&format!(
                     "omnipath r={}: {} rows with context",
@@ -667,15 +774,22 @@ impl Experiment<'_> {
                 ),
                 _ => None,
             };
+            let string_mask = graph.as_ref().map(|gr| {
+                let (drop, pairs) = curated_drop(gr, self.table, all_rows());
+                let masked = (mask == Some(MaskMode::All)).then(|| gr.without_edges(&drop).0);
+                (masked, pairs, drop.len())
+            });
             for (ri, p) in params.iter().enumerate() {
                 let sctx = match (&graph, thr) {
                     (Some(gr), Some(t)) => {
-                        let c = row_context(gr, self.table, p);
+                        let sm = string_mask.as_ref().expect("a graph has its mask");
+                        let c = row_context(sm.0.as_ref().unwrap_or(gr), self.table, p);
                         records.push(ConfigRecord {
                             network: "string",
                             r: g.r[ri],
                             threshold: Some(*t),
                             counts: c.counts.clone(),
+                            masked: mask.map(|_| (sm.1, sm.2)),
                         });
                         log(&format!(
                             "string threshold={t} r={}: {} rows with context",
@@ -700,21 +814,45 @@ impl Experiment<'_> {
                             continue;
                         }
                         let mut ctx: Vec<&[f64]> = Vec::new();
+                        let mut held_out: Vec<NetMask<'_>> = Vec::new();
+                        let held = mask == Some(MaskMode::HeldOut);
                         if let Some(v) = c.omnipath {
                             let oc = &omni[ri];
                             ctx.push(if v == Variant::Raw { &oc.raw } else { &oc.dc });
+                            if held {
+                                held_out.push(NetMask {
+                                    graph: self.networks.omnipath.as_ref().ok_or_else(|| {
+                                        ArmError::Context("no OmniPath network".into())
+                                    })?,
+                                    params: params[ri],
+                                    variant: v,
+                                    key: (0, None, ri),
+                                });
+                            }
                         }
                         if let Some(v) = c.string {
                             let sc = sctx
                                 .as_ref()
                                 .ok_or_else(|| ArmError::Context("no STRING context".into()))?;
                             ctx.push(if v == Variant::Raw { &sc.raw } else { &sc.dc });
+                            if held {
+                                held_out.push(NetMask {
+                                    graph: graph.as_ref().ok_or_else(|| {
+                                        ArmError::Context("no STRING graph".into())
+                                    })?,
+                                    params: params[ri],
+                                    variant: v,
+                                    key: (1, *thr, ri),
+                                });
+                            }
                         }
                         tasks.push(Task {
                             arm_pos: ai,
                             cand: ci,
                             arm: *arm,
                             ctx,
+                            held_out,
+                            cache: &cache,
                         });
                     }
                 }

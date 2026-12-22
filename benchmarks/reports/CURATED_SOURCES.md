@@ -129,7 +129,11 @@ quality as well as of licence.
    `sign = -1` phosphatase pair, as the default?
 6. dbPTM: OmniPath's "NAR Open Access" or ptmweave's "no licence stated"?
 7. Should the benchmark mask a held-out pair's own kinase-protein edge in the networks (a sensitivity run), given
-   problem 4? It costs a graph rebuild per fold.
+   problem 4? It costs a graph rebuild per fold. *Status: both `ptmlink calibrate` and the harness now have an opt-in
+   `--mask-curated held-out|all` (off by default, recorded in `calibration.json` and `results.json`), and the label
+   leakage is documented (method, limitations, benchmarks). What stays open, and is yours to decide: whether the
+   headline of the v0.2 benchmark is the unmasked run, `held-out` (evaluated pairs only), or `all` (training too), and
+   whether the unmasked run is reported at all. Nothing is decided here.*
 8. Should ptmweave write the OmniPath resource names into the pairs file (a `resources` or `source_db` per resource), so
    that the rule can be applied per resource? Today `source_db` is `omnipath` for all of them. This is a proposal for
    ptmweave, to go in `docs/INTEGRATION.md`; ptmlink does not change ptmweave.

@@ -308,13 +308,68 @@ pub fn fit_calibrator(data: &Dataset, cfg: &CvConfig) -> Result<FittedCalibrator
     )
 }
 
+/// Features of the **held-out** rows of an outer fold made another way than the training rows' (the context of the
+/// held-out curated pairs computed on a network without their own edges: `--mask-curated held-out`). The training
+/// rows, the choices on them and the standardiser are not touched; only the matrix that the fitted calibrator
+/// predicts for the held-out rows is replaced.
+pub trait EvalFeatures: Sync {
+    /// One dataset per candidate (a single one for [`cross_validate_with`]) with exactly the rows `test_rows`, in that
+    /// order, and the same columns as the candidate's dataset.
+    ///
+    /// # Errors
+    /// Whatever prevents the features from being built.
+    fn test_datasets(
+        &self,
+        fold: usize,
+        test_rows: &[usize],
+    ) -> Result<Vec<Dataset>, CalibrateError>;
+}
+
+pub(crate) fn eval_matrix(
+    eval: Option<&dyn EvalFeatures>,
+    fold: usize,
+    cand: usize,
+    data: &Dataset,
+    te: &[usize],
+) -> Result<Vec<f64>, CalibrateError> {
+    match eval {
+        None => Ok(gather(&data.x, data.p(), te)),
+        Some(e) => {
+            let mut ds = e.test_datasets(fold, te)?;
+            if cand >= ds.len() {
+                return Err(CalibrateError::Shape(
+                    "one evaluation dataset per candidate".into(),
+                ));
+            }
+            let d = ds.swap_remove(cand);
+            if d.n() != te.len() || d.names != data.names {
+                return Err(CalibrateError::Shape(
+                    "the evaluation dataset must have the held-out rows and the candidate's columns".into(),
+                ));
+            }
+            Ok(d.x)
+        }
+    }
+}
+
 /// Nested grouped cross-validation (module documentation). Deterministic for a given `data` and `cfg`.
 ///
 /// # Errors
 /// Fewer groups than folds, a training set with one class, an invalid grid, edges or data.
 pub fn cross_validate(data: &Dataset, cfg: &CvConfig) -> Result<CvReport, CalibrateError> {
+    cross_validate_with(data, cfg, None)
+}
+
+/// As [`cross_validate`], with the features of the held-out rows of each fold given by `eval` when it is `Some`.
+///
+/// # Errors
+/// As [`cross_validate`], and the errors of `eval`.
+pub fn cross_validate_with(
+    data: &Dataset,
+    cfg: &CvConfig,
+    eval: Option<&dyn EvalFeatures>,
+) -> Result<CvReport, CalibrateError> {
     let assignment = GroupKFold::assign(data.groups(cfg.grouping), cfg.outer_k, cfg.seed)?;
-    let p = data.p();
     let mut oof = vec![0.0; data.n()];
     let mut folds = Vec::with_capacity(assignment.k);
     for f in 0..assignment.k {
@@ -322,7 +377,7 @@ pub fn cross_validate(data: &Dataset, cfg: &CvConfig) -> Result<CvReport, Calibr
         let inner_seed =
             SplitMix64(cfg.seed ^ (f as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15)).next();
         let cal = fit_training(data, &tr, cfg, inner_seed)?;
-        let pred = cal.predict(&gather(&data.x, p, &te));
+        let pred = cal.predict(&eval_matrix(eval, f, 0, data, &te)?);
         for (k, i) in te.iter().enumerate() {
             oof[*i] = pred[k];
         }

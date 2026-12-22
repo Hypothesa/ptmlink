@@ -28,6 +28,7 @@ mod edgelist;
 mod graph;
 #[doc(hidden)]
 pub mod invented;
+mod masked;
 #[cfg(feature = "parquet")]
 mod ptmweave;
 mod rwr;
@@ -40,6 +41,7 @@ pub use apply::{
 };
 pub use edgelist::{EdgeListOptions, read_edge_list};
 pub use graph::{ColumnStochastic, Graph, GraphBuilder, GraphReport, MappingReport};
+pub use masked::{MaskedContext, masked_context};
 #[cfg(feature = "parquet")]
 pub use ptmweave::{PTMWEAVE_NETWORK_FORMAT, read_ptmweave_network};
 pub use rwr::{

@@ -58,6 +58,46 @@ fn planted_signal_context_beats_motif_only_and_noise_does_not() {
     );
 }
 
+#[test]
+fn masking_the_curated_edges_removes_the_planted_gain_of_the_context_arms() {
+    // In the invented networks the planted signal IS the curated kinase-protein edge, that is, label leakage. With
+    // --mask-curated held-out (evaluated pairs) or all (every pair) the gain over motif only must disappear.
+    use ptmlink::calibrate::mask::MaskMode;
+    let (open, _) = run_doc(Signal::Planted, 7, true);
+    let (held, _) = run_doc_masked(Signal::Planted, 7, true, Some(MaskMode::HeldOut));
+    let (all, _) = run_doc_masked(Signal::Planted, 7, true, Some(MaskMode::All));
+    assert_eq!(open["mask_curated"]["mode"], "off");
+    assert_eq!(held["mask_curated"]["mode"], "held-out");
+    assert_eq!(all["mask_curated"]["mode"], "all");
+    assert!(
+        open["label_leakage"]
+            .as_str()
+            .unwrap()
+            .contains("not clean estimates")
+    );
+    for split in ["kinase", "protein"] {
+        let gain =
+            |d: &Value, arm: &str| pooled(d, arm, split, "auprc") - pooled(d, "A1", split, "auprc");
+        for arm in ["A2", "A3", "A4"] {
+            let g_open = gain(&open, arm);
+            assert!(g_open > 0.15, "{split} {arm}: unmasked gain {g_open}");
+            for (name, d) in [("held-out", &held), ("all", &all)] {
+                let g = gain(d, arm);
+                assert!(
+                    g < 0.05,
+                    "{split} {arm} {name}: gain {g} survives the mask (unmasked {g_open})"
+                );
+            }
+        }
+    }
+    // what the mask did is recorded
+    let c = &held["context_configurations"][0];
+    assert!(
+        c["edges_of_curated_pairs_in_network"].as_u64().unwrap() > 0,
+        "{c}"
+    );
+}
+
 // ---- leakage ---------------------------------------------------------------------------------------------------
 
 #[test]

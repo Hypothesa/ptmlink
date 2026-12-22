@@ -22,6 +22,16 @@ use sha2::{Digest, Sha256};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
+/// `--mask-curated`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum MaskArg {
+    /// The pairs being evaluated in each outer fold.
+    #[value(name = "held-out")]
+    HeldOut,
+    /// Every curated pair.
+    All,
+}
+
 /// `--class-weighting`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum WeightingArg {
@@ -136,6 +146,11 @@ pub struct Args {
     /// The isotonic step: chosen by the inner folds (auto) or never (off).
     #[arg(long, value_enum, default_value = "auto")]
     pub isotonic: IsotonicArg,
+    /// Take the direct edge between a curated pair's kinase and its protein out of the context networks:
+    /// `held-out` masks the pairs being evaluated in each outer fold, `all` masks every curated pair, in training
+    /// too. Off by default: without it the arms with context are NOT clean estimates (docs/limitations.md).
+    #[arg(long, value_enum, value_name = "MODE")]
+    pub mask_curated: Option<MaskArg>,
     /// Worker threads (default: one per core).
     #[arg(long, value_name = "N")]
     pub threads: Option<usize>,
@@ -417,6 +432,10 @@ fn run_in_pool(a: &Args) -> Result<Done, String> {
             IsotonicArg::Auto => IsotonicMode::Auto,
             IsotonicArg::Off => IsotonicMode::Off,
         },
+        mask: a.mask_curated.map(|m| match m {
+            MaskArg::HeldOut => ptmlink::calibrate::mask::MaskMode::HeldOut,
+            MaskArg::All => ptmlink::calibrate::mask::MaskMode::All,
+        }),
     };
     let created = ptmlink::io::utc_now();
     let inputs = json!({
@@ -443,6 +462,7 @@ fn run_in_pool(a: &Args) -> Result<Done, String> {
         "seed": a.seed,
         "class_weighting": weighting_name(cv.weighting),
         "isotonic": isotonic_name(cv.isotonic),
+        "mask_curated": cv.mask.map_or("off", |m| m.name()),
         "candidate_order": "STRING threshold ascending, then r ascending, then OmniPath variant (raw first), then STRING variant (raw first); a tie in the inner score goes to the earlier candidate",
         "threads_requested": a.threads,
     });
@@ -459,7 +479,11 @@ fn run_in_pool(a: &Args) -> Result<Done, String> {
         settings,
         not_run: vec![
             "Nothing was run on data other than the files listed under inputs.".into(),
-            "The curated pairs and the OmniPath network can share their sources; the benchmark does not remove a held-out pair's own edge from the network (see docs/benchmarks.md and benchmarks/reports/CURATED_SOURCES.md).".into(),
+            if a.mask_curated.is_some() {
+                "The curated pairs and the networks can share their sources: the direct edge of each curated pair was removed as --mask-curated says (see mask_curated); indirect paths through other edges of the same literature remain (docs/benchmarks.md, benchmarks/reports/CURATED_SOURCES.md).".to_string()
+            } else {
+                "The curated pairs and the OmniPath network can share their sources and --mask-curated was not given: the arms with context are NOT clean estimates (label_leakage; docs/benchmarks.md, benchmarks/reports/CURATED_SOURCES.md).".to_string()
+            },
         ],
     };
     let out = execute(&input)?;

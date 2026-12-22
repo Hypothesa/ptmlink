@@ -24,6 +24,17 @@ was not run is listed at the end. The limits of v0.2 (context, calibration) are 
   substrates nobody has curated, so its probabilities are lower bounds and its metrics pessimistic; the curated pairs
   are study-biased and hubs are favoured by network context (see [Method](method.md)).
 
+- **The context can encode the label (v0.2).** The OmniPath and STRING networks that give the context can contain the very
+  kinase-substrate edges that are the curated positives of `ptmlink calibrate` and of the benchmark. Until a mask is
+  used (`--mask-curated held-out` or `all`, opt-in, off by default), **AUROC and AUPRC of a model or an arm with
+  context are not clean estimates**, the context coefficient is inflated, and a novel pair with no edge is scored too
+  low. Holding out whole kinases does not help: the held-out kinase's edges are in the graph. The mask removes the
+  direct kinase-protein edge only; paths through other edges of the same literature remain. See
+  [Method](method.md).
+- **The context is heavy-tailed (v0.2).** The raw context spans many decades and the degree-corrected one is
+  unbounded for hubs, so a linear term can be dominated by a few rows. A log-transformed variant is a candidate for the
+  benchmark to evaluate, not implemented.
+
 ## Inputs
 
 - **Canonical sequences only.** A site on an isoform other than the canonical one is refused
