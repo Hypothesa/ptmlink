@@ -109,7 +109,36 @@ cargo bench --bench score                                   # synthetic library,
 cargo run --release --example speed_real -- <kinase_library/databases> <windows.tsv> 100000
 ```
 
-## The v0.2 harness (not yet run on real data)
+## The v0.2 benchmark on real data
+
+Run on 2026-12-22 with the harness described below, on public data only (curated pairs from OmniPath's `enzsub` table,
+the OmniPath `protein-protein` layer, STRING v12.0), held-out whole kinases as the primary split. Every number below is
+copied from `benchmarks/results/*/results.json`; the full report, with the settings chosen in every fold, the per-family
+table and the limits, is `benchmarks/reports/BENCHMARK_v0.2.md`. Headline label set: SIGNOR (CC BY 4.0), 6,465
+positives, 1,172,082 negatives, 4,293 sites, 389 kinases; the direct kinase-protein edge of the held-out pairs is masked
+(`--mask-curated held-out`). The grids were fixed before the run and every setting was chosen on training folds only.
+
+| arm (held-out kinases) | AUPRC pooled, masked | AUROC pooled, masked | AUPRC pooled, unmasked | AUROC pooled, unmasked |
+|---|---:|---:|---:|---:|
+| A1 motif only | 0.0305 | 0.8131 | 0.0305 | 0.8131 |
+| A2 + OmniPath | 0.0308 | 0.8088 | 0.0504 | 0.8329 |
+| A3 + STRING | 0.0348 | 0.8316 | 0.0369 | 0.8361 |
+| A4 + both | 0.0308 | 0.8157 | 0.0975 | 0.8574 |
+
+Fold-wise (five folds, mean +/- sd): A1 AUPRC 0.0360 +/- 0.0198, A3 0.0390 +/- 0.0194; A3 beats A1 in 5 of 5 folds
+(mean change 0.0030 +/- 0.0018), A2 in 1 of 5 and A4 in 2 of 5. Prevalence of a positive is 0.0055.
+
+What it shows: **only STRING context helps, by a little; OmniPath context does not help once its own labels are masked;
+without the mask the OmniPath arms look 1.6 (A2) to 3.2 (A4) times better in AUPRC, which is label leakage** (the
+OmniPath network had a direct edge for 3,779 of 3,794 masked curated pairs). The arm with the expression gate (A5) was
+not run (no defensible public expression list). pynetworkin (A6) reports 0.19 percent of the benchmark rows and is not a
+clean comparison (its motif data and STRING v9 context are not masked); see the report. The restart probability chosen
+in every fold was 0.1, the lower edge of the grid {0.1, 0.3, 0.5, 0.7}, and a post-hoc extended grid and a different
+masking mode chose other values: the walk parameters are weakly determined, so the candidate defaults in the report
+(STRING threshold 900, r 0.1, raw context for the STRING arm) are candidates, not tuned defaults. The calibrated
+probabilities cover few sites at 0.5 (A3: 0.35 percent).
+
+### The harness
 
 `benchmarks/harness/` is the binary `ptmlink-bench` (development material: not published, not in the crate or the
 wheels). It runs the arms of the v0.2 benchmark on a links bundle and a table of curated kinase-site pairs:
@@ -124,9 +153,8 @@ reliability curve and coverage. `results.json` holds aggregates only; the Markdo
 cargo run --release -p ptmlink-bench -- --help
 ```
 
-Its tests use invented data only (a planted signal and noise, to show that it can tell them apart). **No result is
-published here**: the run on real data is task 10.2 and needs the owner's choice of datasets and of curated-pair
-resources (`benchmarks/reports/CURATED_SOURCES.md`). The curated pairs are a closed world (a negative may be an
+Its tests use invented data only (a planted signal and noise, to show that it can tell them apart). The real-data run
+is above; the choice of curated-pair resources is in `benchmarks/reports/CURATED_SOURCES.md`. The curated pairs are a closed world (a negative may be an
 uncurated true substrate).
 
 **Label leakage.** The OmniPath network (and STRING, through its database and text-mining channels) may contain the
@@ -137,6 +165,5 @@ being evaluated (`held-out`, per outer fold: the walks of the fold's kinases are
 graph) or of every curated pair (`all`, in training too); `results.json` and the report say which mode was used
 (`mask_curated`) and carry the leakage statement whatever the mode. On the invented data of the tests, where the
 planted signal is exactly that edge, the gain over motif only is large without the mask and gone with either mode.
-Which mode is the headline of the real run is the owner's decision (`benchmarks/reports/CURATED_SOURCES.md`,
-question 7). Cost of a masked run: one pass over the graph arrays per fold and network, plus the walks of the held-out
+The headline of the real run is the `held-out` mask (owner decision of 2026-12-22); the unmasked run is reported beside it. Cost of a masked run: one pass over the graph arrays per fold and network, plus the walks of the held-out
 rows' kinases, for each (r, threshold) of the grids.

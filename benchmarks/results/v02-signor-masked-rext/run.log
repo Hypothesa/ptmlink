@@ -1,0 +1,44 @@
+rows 1178547 (positives 6465, negatives 1172082), sites 4293, kinases 389, proteins 1647
+arm A5 not run: no expression list was given
+omnipath r=0.01: 1178547 rows with context
+omnipath r=0.03: 1178547 rows with context
+omnipath r=0.1: 1178547 rows with context
+omnipath r=0.3: 1178547 rows with context
+omnipath r=0.5: 1178547 rows with context
+omnipath r=0.7: 1178547 rows with context
+string threshold=400 r=0.01: 1171512 rows with context
+evaluated 8 candidates (threshold Some(400), r 0.01)
+string threshold=400 r=0.03: 1171512 rows with context
+evaluated 8 candidates (threshold Some(400), r 0.03)
+string threshold=400 r=0.1: 1171512 rows with context
+evaluated 8 candidates (threshold Some(400), r 0.1)
+string threshold=400 r=0.3: 1171512 rows with context
+evaluated 8 candidates (threshold Some(400), r 0.3)
+string threshold=400 r=0.5: 1171512 rows with context
+evaluated 8 candidates (threshold Some(400), r 0.5)
+string threshold=400 r=0.7: 1171512 rows with context
+evaluated 8 candidates (threshold Some(400), r 0.7)
+string threshold=700 r=0.01: 1104082 rows with context
+evaluated 6 candidates (threshold Some(700), r 0.01)
+string threshold=700 r=0.03: 1104082 rows with context
+evaluated 6 candidates (threshold Some(700), r 0.03)
+string threshold=700 r=0.1: 1104082 rows with context
+evaluated 6 candidates (threshold Some(700), r 0.1)
+string threshold=700 r=0.3: 1104082 rows with context
+evaluated 6 candidates (threshold Some(700), r 0.3)
+string threshold=700 r=0.5: 1104082 rows with context
+evaluated 6 candidates (threshold Some(700), r 0.5)
+string threshold=700 r=0.7: 1104082 rows with context
+evaluated 6 candidates (threshold Some(700), r 0.7)
+string threshold=900 r=0.01: 954857 rows with context
+evaluated 6 candidates (threshold Some(900), r 0.01)
+string threshold=900 r=0.03: 954857 rows with context
+evaluated 6 candidates (threshold Some(900), r 0.03)
+string threshold=900 r=0.1: 954857 rows with context
+evaluated 6 candidates (threshold Some(900), r 0.1)
+string threshold=900 r=0.3: 954857 rows with context
+evaluated 6 candidates (threshold Some(900), r 0.3)
+string threshold=900 r=0.5: 954857 rows with context
+evaluated 6 candidates (threshold Some(900), r 0.5)
+string threshold=900 r=0.7: 954857 rows with context
+evaluated 6 candidates (threshold Some(900), r 0.7)

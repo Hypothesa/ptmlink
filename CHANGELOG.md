@@ -8,6 +8,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- First real-data benchmark (task 10.2, 2026-12-22): `benchmarks/reports/BENCHMARK_v0.2.md`, aggregate `results.json` of nine
+  runs in `benchmarks/results/`, the pre-fixed grids (`GRIDS.toml`) and the data-preparation scripts in `benchmarks/prep/`
+  (no data committed). On SIGNOR pairs with the held-out pairs' own network edges masked, only STRING context helps
+  (AUPRC 0.0305 to 0.0348, better than motif only in 5 of 5 folds); OmniPath context does not; unmasked, motif + both
+  networks looks 3.2 times better (label leakage). Not run: arm A5 (no public expression list), repeated seeds, bootstrap
+  intervals, the `all` mask on dbPTM and the text-mined set; pynetworkin (A6) ran on its own coverage only and is not a
+  clean comparison.
 - Label-leakage guard (review F89 C2): opt-in, off by default `--mask-curated held-out|all` for `ptmlink calibrate` and
   `ptmlink-bench`. It removes the direct edge between a curated pair's kinase and its protein from the context networks
   for the pairs being evaluated in each outer fold (`held-out`) or for every curated pair, training too (`all`), and walks

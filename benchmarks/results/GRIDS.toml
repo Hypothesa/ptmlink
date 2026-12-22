@@ -59,3 +59,8 @@ expression_gate = "arm A5 not run unless a defensible public expression list exi
 # was run once on the 11,414 sites of the union of the label sets (no tuning of anything).
 pynetworkin_threshold = 0.02      # "finds a pair" = NetworKIN score >= its own reporting floor
 pairs_arm = "A4"                  # the ptmlink arm compared in the pair lists: motif + both networks (closest to NetworKIN)
+
+[post_hoc]
+# Added after the headline (SIGNOR, masked) was seen. Sensitivities only; the headline does not depend on them.
+v02-signor-maskall = "--mask-curated all: training rows masked too"
+v02-signor-masked-rext = "r grid extended to 0.01,0.03,0.1,0.3,0.5,0.7 because r = 0.1 (the grid's lower edge) was chosen in every fold"

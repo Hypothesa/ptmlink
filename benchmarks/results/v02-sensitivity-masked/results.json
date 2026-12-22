@@ -1,0 +1,6265 @@
+{
+  "a6": null,
+  "aggregates_only": true,
+  "arms": [
+    {
+      "candidates": 1,
+      "chosen_on_all_rows": {
+        "candidate": {
+          "omnipath_variant": null,
+          "r": null,
+          "string_threshold": null,
+          "string_variant": null
+        },
+        "inner_score": 0.03729918006681301,
+        "lambda": 100.00000000000004,
+        "note": "chosen by the inner folds on all rows (no held-out data); its performance is the nested estimate above"
+      },
+      "id": "A1",
+      "name": "motif only",
+      "splits": {
+        "kinase": {
+          "assignment": {
+            "rows_per_fold": [
+              571197,
+              570528,
+              571197,
+              571197,
+              569622
+            ],
+            "seed": 1
+          },
+          "choice_summary": {
+            "folds_per_choice": [
+              {
+                "folds": 5,
+                "omnipath_variant": null,
+                "r": null,
+                "string_threshold": null,
+                "string_variant": null
+              }
+            ],
+            "most_frequent": {
+              "omnipath_variant": null,
+              "r": null,
+              "string_threshold": null,
+              "string_variant": null
+            },
+            "most_frequent_in_folds": 5
+          },
+          "coverage": {
+            "covered": 11,
+            "fraction": 0.0010621861722672848,
+            "sites": 10356,
+            "threshold": 0.5
+          },
+          "fold_choices": [
+            {
+              "candidate_inner_scores": [
+                0.03761729053301329
+              ],
+              "chosen": {
+                "omnipath_variant": null,
+                "r": null,
+                "string_threshold": null,
+                "string_variant": null
+              },
+              "fold": 0,
+              "inner_score": 0.03761729053301329,
+              "isotonic": false,
+              "lambda": 0.001,
+              "n_test": 571197,
+              "n_test_groups": 79,
+              "n_test_positives": 3486,
+              "n_train": 2282544,
+              "nonconverged_fits": 0
+            },
+            {
+              "candidate_inner_scores": [
+                0.0364501489925765
+              ],
+              "chosen": {
+                "omnipath_variant": null,
+                "r": null,
+                "string_threshold": null,
+                "string_variant": null
+              },
+              "fold": 1,
+              "inner_score": 0.0364501489925765,
+              "isotonic": true,
+              "lambda": 9.999999999999993,
+              "n_test": 570528,
+              "n_test_groups": 74,
+              "n_test_positives": 4224,
+              "n_train": 2283213,
+              "nonconverged_fits": 0
+            },
+            {
+              "candidate_inner_scores": [
+                0.03755844296088879
+              ],
+              "chosen": {
+                "omnipath_variant": null,
+                "r": null,
+                "string_threshold": null,
+                "string_variant": null
+              },
+              "fold": 2,
+              "inner_score": 0.03755844296088879,
+              "isotonic": false,
+              "lambda": 0.001,
+              "n_test": 571197,
+              "n_test_groups": 79,
+              "n_test_positives": 3642,
+              "n_train": 2282544,
+              "nonconverged_fits": 0
+            },
+            {
+              "candidate_inner_scores": [
+                0.03388533873012388
+              ],
+              "chosen": {
+                "omnipath_variant": null,
+                "r": null,
+                "string_threshold": null,
+                "string_variant": null
+              },
+              "fold": 3,
+              "inner_score": 0.03388533873012388,
+              "isotonic": false,
+              "lambda": 100.00000000000004,
+              "n_test": 571197,
+              "n_test_groups": 79,
+              "n_test_positives": 5590,
+              "n_train": 2282544,
+              "nonconverged_fits": 0
+            },
+            {
+              "candidate_inner_scores": [
+                0.03941859076768082
+              ],
+              "chosen": {
+                "omnipath_variant": null,
+                "r": null,
+                "string_threshold": null,
+                "string_variant": null
+              },
+              "fold": 4,
+              "inner_score": 0.03941859076768082,
+              "isotonic": false,
+              "lambda": 100.00000000000004,
+              "n_test": 569622,
+              "n_test_groups": 78,
+              "n_test_positives": 2740,
+              "n_train": 2284119,
+              "nonconverged_fits": 0
+            }
+          ],
+          "fold_summary": {
+            "auprc": {
+              "max": 0.053888850850008586,
+              "mean": 0.03543348698942808,
+              "min": 0.018151690516703813,
+              "n": 5,
+              "n_null": 0,
+              "sd": 0.015520481296167274
+            },
+            "auroc": {
+              "max": 0.8112020055429048,
+              "mean": 0.7942567433741734,
+              "min": 0.7785064983201209,
+              "n": 5,
+              "n_null": 0,
+              "sd": 0.014877056856559717
+            }
+          },
+          "folds": [
+            {
+              "auprc": 0.018151690516703813,
+              "auroc": 0.7785064983201209,
+              "brier": 0.006095536557110007,
+              "fold": 0,
+              "log_loss": 0.034820692598486316,
+              "n": 571197,
+              "negatives": 567711,
+              "positives": 3486
+            },
+            {
+              "auprc": 0.053888850850008586,
+              "auroc": 0.7837374074487886,
+              "brier": 0.007202084361034717,
+              "fold": 1,
+              "log_loss": 0.03876129920459892,
+              "n": 570528,
+              "negatives": 566304,
+              "positives": 4224
+            },
+            {
+              "auprc": 0.03357938944912448,
+              "auroc": 0.8112020055429048,
+              "brier": 0.006273750105760019,
+              "fold": 2,
+              "log_loss": 0.03417161175028019,
+              "n": 571197,
+              "negatives": 567555,
+              "positives": 3642
+            },
+            {
+              "auprc": 0.048434936365994136,
+              "auroc": 0.8088175709897091,
+              "brier": 0.009530536051825543,
+              "fold": 3,
+              "log_loss": 0.04921462266660983,
+              "n": 571197,
+              "negatives": 565607,
+              "positives": 5590
+            },
+            {
+              "auprc": 0.023112567765309407,
+              "auroc": 0.7890202345693437,
+              "brier": 0.004781874358147661,
+              "fold": 4,
+              "log_loss": 0.028042605831660444,
+              "n": 569622,
+              "negatives": 566882,
+              "positives": 2740
+            }
+          ],
+          "grouping": "kinase",
+          "outer_folds": 5,
+          "per_family": [
+            {
+              "auprc": 0.08832951864763904,
+              "auroc": 0.5246488053882243,
+              "family": "ABL",
+              "n": 3150,
+              "negatives": 2923,
+              "positives": 227
+            },
+            {
+              "auprc": 0.022041381918176353,
+              "auroc": 0.6688570517492711,
+              "family": "ACK",
+              "n": 3150,
+              "negatives": 3136,
+              "positives": 14
+            },
+            {
+              "auprc": 0.04358274585621665,
+              "auroc": 0.7734400420526574,
+              "family": "AGC",
+              "n": 456612,
+              "negatives": 452213,
+              "positives": 4399
+            },
+            {
+              "auprc": 0.002208814279036589,
+              "auroc": 0.7567932736721729,
+              "family": "Alpha",
+              "n": 35124,
+              "negatives": 35103,
+              "positives": 21
+            },
+            {
+              "auprc": 0.011334238263212417,
+              "auroc": 0.7617458707230168,
+              "family": "CAMK",
+              "n": 518079,
+              "negatives": 516664,
+              "positives": 1415
+            },
+            {
+              "auprc": 0.01683584445636633,
+              "auroc": 0.6528714287009915,
+              "family": "CK1",
+              "n": 96591,
+              "negatives": 95922,
+              "positives": 669
+            },
+            {
+              "auprc": 0.03590327882577346,
+              "auroc": 0.78848238093694,
+              "family": "CMGC",
+              "n": 482955,
+              "negatives": 476935,
+              "positives": 6020
+            },
+            {
+              "auprc": 0.03317964697188962,
+              "auroc": 0.4934023771935151,
+              "family": "CSK",
+              "n": 3150,
+              "negatives": 3064,
+              "positives": 86
+            },
+            {
+              "auprc": 0.00502291589248111,
+              "auroc": 0.9081956797966964,
+              "family": "DDR",
+              "n": 3150,
+              "negatives": 3148,
+              "positives": 2
+            },
+            {
+              "auprc": 0.0011561102066396987,
+              "auroc": 0.5001462950771707,
+              "family": "EPHR",
+              "n": 18900,
+              "negatives": 18879,
+              "positives": 21
+            },
+            {
+              "auprc": 0.06530755217505689,
+              "auroc": 0.5849248649048783,
+              "family": "ErbB",
+              "n": 4725,
+              "negatives": 4503,
+              "positives": 222
+            },
+            {
+              "auprc": 0.03636420680093515,
+              "auroc": 0.5554214169381108,
+              "family": "FAK",
+              "n": 3150,
+              "negatives": 3070,
+              "positives": 80
+            },
+            {
+              "auprc": 0.012315737999439545,
+              "auroc": 0.9777828415176029,
+              "family": "FAM20",
+              "n": 8781,
+              "negatives": 8777,
+              "positives": 4
+            },
+            {
+              "auprc": 0.014543568262326277,
+              "auroc": 0.5949021644256373,
+              "family": "FES",
+              "n": 3150,
+              "negatives": 3121,
+              "positives": 29
+            },
+            {
+              "auprc": 0.011661761841345918,
+              "auroc": 0.504143221074438,
+              "family": "FGFR",
+              "n": 6300,
+              "negatives": 6237,
+              "positives": 63
+            },
+            {
+              "auprc": 0.009577095666297029,
+              "auroc": 0.4581159818187365,
+              "family": "FRK",
+              "n": 4725,
+              "negatives": 4683,
+              "positives": 42
+            },
+            {
+              "auprc": 0.031104047113619963,
+              "auroc": 0.6849519230769231,
+              "family": "HGFR",
+              "n": 3150,
+              "negatives": 3120,
+              "positives": 30
+            },
+            {
+              "auprc": 0.08335599652978441,
+              "auroc": 0.5516940470850481,
+              "family": "INSR",
+              "n": 4725,
+              "negatives": 4498,
+              "positives": 227
+            },
+            {
+              "auprc": 0.05252890532255719,
+              "auroc": 0.6709361997556972,
+              "family": "JAK",
+              "n": 6300,
+              "negatives": 6164,
+              "positives": 136
+            },
+            {
+              "auprc": 0.0059400822683010465,
+              "auroc": 0.5476236044657097,
+              "family": "LTKR",
+              "n": 3150,
+              "negatives": 3135,
+              "positives": 15
+            },
+            {
+              "auprc": null,
+              "auroc": null,
+              "family": "MuSK",
+              "n": 1575,
+              "negatives": 1575,
+              "positives": 0
+            },
+            {
+              "auprc": 0.005037928634670246,
+              "auroc": 0.6195848375451264,
+              "family": "NGFR",
+              "n": 4725,
+              "negatives": 4709,
+              "positives": 16
+            },
+            {
+              "auprc": 0.07413907747055028,
+              "auroc": 0.7725816027842063,
+              "family": "Other",
+              "n": 474174,
+              "negatives": 471889,
+              "positives": 2285
+            },
+            {
+              "auprc": 0.008940611889857704,
+              "auroc": 0.5248246972219311,
+              "family": "PDGFR",
+              "n": 7875,
+              "negatives": 7809,
+              "positives": 66
+            },
+            {
+              "auprc": 0.006469534781185732,
+              "auroc": 0.7642381175490656,
+              "family": "PDHK",
+              "n": 26343,
+              "negatives": 26286,
+              "positives": 57
+            },
+            {
+              "auprc": 0.23268592195990861,
+              "auroc": 0.8367781311634674,
+              "family": "PIKK",
+              "n": 43905,
+              "negatives": 42941,
+              "positives": 964
+            },
+            {
+              "auprc": 0.012054089193467904,
+              "auroc": 0.5498187721815299,
+              "family": "RETR",
+              "n": 1575,
+              "negatives": 1558,
+              "positives": 17
+            },
+            {
+              "auprc": 0.007169177533165914,
+              "auroc": 0.48145780051150894,
+              "family": "ROSR",
+              "n": 1575,
+              "negatives": 1564,
+              "positives": 11
+            },
+            {
+              "auprc": 0.1375488885041199,
+              "auroc": 0.5396449853588602,
+              "family": "SRC",
+              "n": 12600,
+              "negatives": 11192,
+              "positives": 1408
+            },
+            {
+              "auprc": 0.005598724786326745,
+              "auroc": 0.7355238220523195,
+              "family": "STE",
+              "n": 342459,
+              "negatives": 341880,
+              "positives": 579
+            },
+            {
+              "auprc": 0.23283287471119646,
+              "auroc": 0.7304486124821762,
+              "family": "SYK",
+              "n": 3150,
+              "negatives": 3039,
+              "positives": 111
+            },
+            {
+              "auprc": 0.0024437555334468697,
+              "auroc": 0.2267042330951072,
+              "family": "TAMR",
+              "n": 4725,
+              "negatives": 4708,
+              "positives": 17
+            },
+            {
+              "auprc": 0.013762996819525156,
+              "auroc": 0.5288247703371161,
+              "family": "TEC",
+              "n": 7875,
+              "negatives": 7776,
+              "positives": 99
+            },
+            {
+              "auprc": 0.0022357195928707626,
+              "auroc": 0.48219961856325494,
+              "family": "TIER",
+              "n": 1575,
+              "negatives": 1573,
+              "positives": 2
+            },
+            {
+              "auprc": 0.001301976725496663,
+              "auroc": 0.529243232589557,
+              "family": "TKL",
+              "n": 245868,
+              "negatives": 245553,
+              "positives": 315
+            },
+            {
+              "auprc": 0.0056076892449813415,
+              "auroc": 0.6164702233250621,
+              "family": "VEGFR",
+              "n": 4725,
+              "negatives": 4712,
+              "positives": 13
+            }
+          ],
+          "pooled": {
+            "auprc": 0.031186415544953567,
+            "auroc": 0.7901068505988518,
+            "brier": 0.0067777575670522425,
+            "log_loss": 0.03700669886380535,
+            "n": 2853741,
+            "negatives": 2834059,
+            "positives": 19682
+          },
+          "precision_at": [
+            {
+              "k": 1,
+              "mean": 0.1740702162857668,
+              "units": 51780,
+              "units_used": 16321
+            },
+            {
+              "k": 3,
+              "mean": 0.132140595960208,
+              "units": 51780,
+              "units_used": 16321
+            },
+            {
+              "k": 10,
+              "mean": 0.0747441945959195,
+              "units": 51780,
+              "units_used": 16321
+            }
+          ],
+          "primary": true,
+          "reliability": [
+            {
+              "hi": 0.1,
+              "lo": 0.0,
+              "mean_predicted": 0.006715105797497795,
+              "n": 2849602,
+              "observed": 0.006843060890608583
+            },
+            {
+              "hi": 0.2,
+              "lo": 0.1,
+              "mean_predicted": 0.1272875933351976,
+              "n": 3597,
+              "observed": 0.041701417848206836
+            },
+            {
+              "hi": 0.3,
+              "lo": 0.2,
+              "mean_predicted": 0.23378113047421578,
+              "n": 390,
+              "observed": 0.06923076923076923
+            },
+            {
+              "hi": 0.4,
+              "lo": 0.3,
+              "mean_predicted": 0.34252724705476517,
+              "n": 95,
+              "observed": 0.042105263157894736
+            },
+            {
+              "hi": 0.5,
+              "lo": 0.4,
+              "mean_predicted": 0.44815807766694127,
+              "n": 38,
+              "observed": 0.02631578947368421
+            },
+            {
+              "hi": 0.6,
+              "lo": 0.5,
+              "mean_predicted": 0.5257052335393789,
+              "n": 12,
+              "observed": 0.0
+            },
+            {
+              "hi": 0.7,
+              "lo": 0.6,
+              "mean_predicted": 0.6394596401091958,
+              "n": 6,
+              "observed": 0.0
+            },
+            {
+              "hi": 0.8,
+              "lo": 0.7,
+              "mean_predicted": 0.7298493476783943,
+              "n": 1,
+              "observed": 0.0
+            },
+            {
+              "hi": 0.9,
+              "lo": 0.8,
+              "mean_predicted": null,
+              "n": 0,
+              "observed": null
+            },
+            {
+              "hi": 1.0,
+              "lo": 0.9,
+              "mean_predicted": null,
+              "n": 0,
+              "observed": null
+            }
+          ]
+        },
+        "protein": {
+          "assignment": {
+            "rows_per_fold": [
+              570763,
+              570765,
+              570691,
+              570758,
+              570764
+            ],
+            "seed": 1
+          },
+          "choice_summary": {
+            "folds_per_choice": [
+              {
+                "folds": 5,
+                "omnipath_variant": null,
+                "r": null,
+                "string_threshold": null,
+                "string_variant": null
+              }
+            ],
+            "most_frequent": {
+              "omnipath_variant": null,
+              "r": null,
+              "string_threshold": null,
+              "string_variant": null
+            },
+            "most_frequent_in_folds": 5
+          },
+          "coverage": {
+            "covered": 0,
+            "fraction": 0.0,
+            "sites": 10356,
+            "threshold": 0.5
+          },
+          "fold_choices": [
+            {
+              "candidate_inner_scores": [
+                0.036856285199295256
+              ],
+              "chosen": {
+                "omnipath_variant": null,
+                "r": null,
+                "string_threshold": null,
+                "string_variant": null
+              },
+              "fold": 0,
+              "inner_score": 0.036856285199295256,
+              "isotonic": true,
+              "lambda": 1.0,
+              "n_test": 570763,
+              "n_test_groups": 627,
+              "n_test_positives": 3907,
+              "n_train": 2282978,
+              "nonconverged_fits": 0
+            },
+            {
+              "candidate_inner_scores": [
+                0.036859756730291
+              ],
+              "chosen": {
+                "omnipath_variant": null,
+                "r": null,
+                "string_threshold": null,
+                "string_variant": null
+              },
+              "fold": 1,
+              "inner_score": 0.036859756730291,
+              "isotonic": true,
+              "lambda": 0.09999999999999998,
+              "n_test": 570765,
+              "n_test_groups": 629,
+              "n_test_positives": 3868,
+              "n_train": 2282976,
+              "nonconverged_fits": 0
+            },
+            {
+              "candidate_inner_scores": [
+                0.03624420461267612
+              ],
+              "chosen": {
+                "omnipath_variant": null,
+                "r": null,
+                "string_threshold": null,
+                "string_variant": null
+              },
+              "fold": 2,
+              "inner_score": 0.03624420461267612,
+              "isotonic": true,
+              "lambda": 1.0,
+              "n_test": 570691,
+              "n_test_groups": 628,
+              "n_test_positives": 4155,
+              "n_train": 2283050,
+              "nonconverged_fits": 0
+            },
+            {
+              "candidate_inner_scores": [
+                0.036845952207570844
+              ],
+              "chosen": {
+                "omnipath_variant": null,
+                "r": null,
+                "string_threshold": null,
+                "string_variant": null
+              },
+              "fold": 3,
+              "inner_score": 0.036845952207570844,
+              "isotonic": true,
+              "lambda": 1.0,
+              "n_test": 570758,
+              "n_test_groups": 628,
+              "n_test_positives": 3939,
+              "n_train": 2282983,
+              "nonconverged_fits": 0
+            },
+            {
+              "candidate_inner_scores": [
+                0.037042936237969934
+              ],
+              "chosen": {
+                "omnipath_variant": null,
+                "r": null,
+                "string_threshold": null,
+                "string_variant": null
+              },
+              "fold": 4,
+              "inner_score": 0.037042936237969934,
+              "isotonic": true,
+              "lambda": 1.0,
+              "n_test": 570764,
+              "n_test_groups": 628,
+              "n_test_positives": 3813,
+              "n_train": 2282977,
+              "nonconverged_fits": 0
+            }
+          ],
+          "fold_summary": {
+            "auprc": {
+              "max": 0.0364586825917263,
+              "mean": 0.033659885845898505,
+              "min": 0.03214981606863874,
+              "n": 5,
+              "n_null": 0,
+              "sd": 0.0016839345009418089
+            },
+            "auroc": {
+              "max": 0.8058908462752113,
+              "mean": 0.7976239805315172,
+              "min": 0.7861951590893067,
+              "n": 5,
+              "n_null": 0,
+              "sd": 0.0075849965889607865
+            }
+          },
+          "folds": [
+            {
+              "auprc": 0.033520566704583664,
+              "auroc": 0.8058908462752113,
+              "brier": 0.0066907969683898255,
+              "fold": 0,
+              "log_loss": 0.03610844879512286,
+              "n": 570763,
+              "negatives": 566856,
+              "positives": 3907
+            },
+            {
+              "auprc": 0.03214981606863874,
+              "auroc": 0.7963947755490981,
+              "brier": 0.006632549305558437,
+              "fold": 1,
+              "log_loss": 0.036105477117645536,
+              "n": 570765,
+              "negatives": 566897,
+              "positives": 3868
+            },
+            {
+              "auprc": 0.03256125986870387,
+              "auroc": 0.7861951590893067,
+              "brier": 0.007122623669673671,
+              "fold": 2,
+              "log_loss": 0.03861172975914971,
+              "n": 570691,
+              "negatives": 566536,
+              "positives": 4155
+            },
+            {
+              "auprc": 0.0364586825917263,
+              "auroc": 0.8029832275172157,
+              "brier": 0.00673465434045454,
+              "fold": 3,
+              "log_loss": 0.036271395172430214,
+              "n": 570758,
+              "negatives": 566819,
+              "positives": 3939
+            },
+            {
+              "auprc": 0.033609103995839974,
+              "auroc": 0.796655894226754,
+              "brier": 0.00652867257836148,
+              "fold": 4,
+              "log_loss": 0.03548937131125677,
+              "n": 570764,
+              "negatives": 566951,
+              "positives": 3813
+            }
+          ],
+          "grouping": "protein",
+          "outer_folds": 5,
+          "per_family": [
+            {
+              "auprc": 0.10367620410998919,
+              "auroc": 0.5699759314324641,
+              "family": "ABL",
+              "n": 3150,
+              "negatives": 2923,
+              "positives": 227
+            },
+            {
+              "auprc": 0.012546801910993596,
+              "auroc": 0.6588807397959183,
+              "family": "ACK",
+              "n": 3150,
+              "negatives": 3136,
+              "positives": 14
+            },
+            {
+              "auprc": 0.044221693693297516,
+              "auroc": 0.774344488128387,
+              "family": "AGC",
+              "n": 456612,
+              "negatives": 452213,
+              "positives": 4399
+            },
+            {
+              "auprc": 0.002243791001264148,
+              "auroc": 0.7569547033695397,
+              "family": "Alpha",
+              "n": 35124,
+              "negatives": 35103,
+              "positives": 21
+            },
+            {
+              "auprc": 0.01077151669583864,
+              "auroc": 0.7647479776346093,
+              "family": "CAMK",
+              "n": 518079,
+              "negatives": 516664,
+              "positives": 1415
+            },
+            {
+              "auprc": 0.015664984926125232,
+              "auroc": 0.6725452207073205,
+              "family": "CK1",
+              "n": 96591,
+              "negatives": 95922,
+              "positives": 669
+            },
+            {
+              "auprc": 0.03986961544030315,
+              "auroc": 0.797206204610719,
+              "family": "CMGC",
+              "n": 482955,
+              "negatives": 476935,
+              "positives": 6020
+            },
+            {
+              "auprc": 0.03779604705600321,
+              "auroc": 0.5626802629182099,
+              "family": "CSK",
+              "n": 3150,
+              "negatives": 3064,
+              "positives": 86
+            },
+            {
+              "auprc": 0.005142580830654225,
+              "auroc": 0.9131988564167726,
+              "family": "DDR",
+              "n": 3150,
+              "negatives": 3148,
+              "positives": 2
+            },
+            {
+              "auprc": 0.001275904042166598,
+              "auroc": 0.49144678264335023,
+              "family": "EPHR",
+              "n": 18900,
+              "negatives": 18879,
+              "positives": 21
+            },
+            {
+              "auprc": 0.06515663532310771,
+              "auroc": 0.5825525725592348,
+              "family": "ErbB",
+              "n": 4725,
+              "negatives": 4503,
+              "positives": 222
+            },
+            {
+              "auprc": 0.03377011741759838,
+              "auroc": 0.5447088762214983,
+              "family": "FAK",
+              "n": 3150,
+              "negatives": 3070,
+              "positives": 80
+            },
+            {
+              "auprc": 0.011196893434315264,
+              "auroc": 0.9765438076791615,
+              "family": "FAM20",
+              "n": 8781,
+              "negatives": 8777,
+              "positives": 4
+            },
+            {
+              "auprc": 0.01050403566494381,
+              "auroc": 0.5623860610547018,
+              "family": "FES",
+              "n": 3150,
+              "negatives": 3121,
+              "positives": 29
+            },
+            {
+              "auprc": 0.010126032713702403,
+              "auroc": 0.5214872331274447,
+              "family": "FGFR",
+              "n": 6300,
+              "negatives": 6237,
+              "positives": 63
+            },
+            {
+              "auprc": 0.010292130840687516,
+              "auroc": 0.48149334472204425,
+              "family": "FRK",
+              "n": 4725,
+              "negatives": 4683,
+              "positives": 42
+            },
+            {
+              "auprc": 0.017427022448858895,
+              "auroc": 0.6463782051282051,
+              "family": "HGFR",
+              "n": 3150,
+              "negatives": 3120,
+              "positives": 30
+            },
+            {
+              "auprc": 0.06835294468899558,
+              "auroc": 0.5732542902082766,
+              "family": "INSR",
+              "n": 4725,
+              "negatives": 4498,
+              "positives": 227
+            },
+            {
+              "auprc": 0.04266077760097464,
+              "auroc": 0.6339418635721648,
+              "family": "JAK",
+              "n": 6300,
+              "negatives": 6164,
+              "positives": 136
+            },
+            {
+              "auprc": 0.005773861346163513,
+              "auroc": 0.5553854332801701,
+              "family": "LTKR",
+              "n": 3150,
+              "negatives": 3135,
+              "positives": 15
+            },
+            {
+              "auprc": null,
+              "auroc": null,
+              "family": "MuSK",
+              "n": 1575,
+              "negatives": 1575,
+              "positives": 0
+            },
+            {
+              "auprc": 0.005123541015839613,
+              "auroc": 0.6144284880016989,
+              "family": "NGFR",
+              "n": 4725,
+              "negatives": 4709,
+              "positives": 16
+            },
+            {
+              "auprc": 0.09251398526582427,
+              "auroc": 0.7768575582898758,
+              "family": "Other",
+              "n": 474174,
+              "negatives": 471889,
+              "positives": 2285
+            },
+            {
+              "auprc": 0.009135843053769894,
+              "auroc": 0.5142298901422989,
+              "family": "PDGFR",
+              "n": 7875,
+              "negatives": 7809,
+              "positives": 66
+            },
+            {
+              "auprc": 0.0028940390988809028,
+              "auroc": 0.6067398294869792,
+              "family": "PDHK",
+              "n": 26343,
+              "negatives": 26286,
+              "positives": 57
+            },
+            {
+              "auprc": 0.2129796288087056,
+              "auroc": 0.8365887247976356,
+              "family": "PIKK",
+              "n": 43905,
+              "negatives": 42941,
+              "positives": 964
+            },
+            {
+              "auprc": 0.011910629274953042,
+              "auroc": 0.5475534244506531,
+              "family": "RETR",
+              "n": 1575,
+              "negatives": 1558,
+              "positives": 17
+            },
+            {
+              "auprc": 0.006911712710981218,
+              "auroc": 0.4732620320855615,
+              "family": "ROSR",
+              "n": 1575,
+              "negatives": 1564,
+              "positives": 11
+            },
+            {
+              "auprc": 0.13952824053011864,
+              "auroc": 0.5473610602033108,
+              "family": "SRC",
+              "n": 12600,
+              "negatives": 11192,
+              "positives": 1408
+            },
+            {
+              "auprc": 0.0056250878396315,
+              "auroc": 0.7419111974163788,
+              "family": "STE",
+              "n": 342459,
+              "negatives": 341880,
+              "positives": 579
+            },
+            {
+              "auprc": 0.2265188105375609,
+              "auroc": 0.7139202381058255,
+              "family": "SYK",
+              "n": 3150,
+              "negatives": 3039,
+              "positives": 111
+            },
+            {
+              "auprc": 0.002289264003770556,
+              "auroc": 0.22353690839122395,
+              "family": "TAMR",
+              "n": 4725,
+              "negatives": 4708,
+              "positives": 17
+            },
+            {
+              "auprc": 0.01310588965717001,
+              "auroc": 0.5037229288772499,
+              "family": "TEC",
+              "n": 7875,
+              "negatives": 7776,
+              "positives": 99
+            },
+            {
+              "auprc": 0.0022399749373433584,
+              "auroc": 0.47393515575333756,
+              "family": "TIER",
+              "n": 1575,
+              "negatives": 1573,
+              "positives": 2
+            },
+            {
+              "auprc": 0.0013839649402585283,
+              "auroc": 0.5476945364460484,
+              "family": "TKL",
+              "n": 245868,
+              "negatives": 245553,
+              "positives": 315
+            },
+            {
+              "auprc": 0.006007230400040412,
+              "auroc": 0.6044469113229725,
+              "family": "VEGFR",
+              "n": 4725,
+              "negatives": 4712,
+              "positives": 13
+            }
+          ],
+          "pooled": {
+            "auprc": 0.03414642618450656,
+            "auroc": 0.7967783447214474,
+            "brier": 0.0067418496270703334,
+            "log_loss": 0.03651723137042678,
+            "n": 2853741,
+            "negatives": 2834059,
+            "positives": 19682
+          },
+          "precision_at": [
+            {
+              "k": 1,
+              "mean": 0.07676709154113558,
+              "units": 10356,
+              "units_used": 10356
+            },
+            {
+              "k": 3,
+              "mean": 0.07454615681730507,
+              "units": 10356,
+              "units_used": 10356
+            },
+            {
+              "k": 10,
+              "mean": 0.0505214368482062,
+              "units": 10356,
+              "units_used": 10356
+            }
+          ],
+          "primary": false,
+          "reliability": [
+            {
+              "hi": 0.1,
+              "lo": 0.0,
+              "mean_predicted": 0.006859436550341654,
+              "n": 2852733,
+              "observed": 0.006862892531477709
+            },
+            {
+              "hi": 0.2,
+              "lo": 0.1,
+              "mean_predicted": 0.11363441476113026,
+              "n": 1008,
+              "observed": 0.10317460317460317
+            },
+            {
+              "hi": 0.3,
+              "lo": 0.2,
+              "mean_predicted": null,
+              "n": 0,
+              "observed": null
+            },
+            {
+              "hi": 0.4,
+              "lo": 0.3,
+              "mean_predicted": null,
+              "n": 0,
+              "observed": null
+            },
+            {
+              "hi": 0.5,
+              "lo": 0.4,
+              "mean_predicted": null,
+              "n": 0,
+              "observed": null
+            },
+            {
+              "hi": 0.6,
+              "lo": 0.5,
+              "mean_predicted": null,
+              "n": 0,
+              "observed": null
+            },
+            {
+              "hi": 0.7,
+              "lo": 0.6,
+              "mean_predicted": null,
+              "n": 0,
+              "observed": null
+            },
+            {
+              "hi": 0.8,
+              "lo": 0.7,
+              "mean_predicted": null,
+              "n": 0,
+              "observed": null
+            },
+            {
+              "hi": 0.9,
+              "lo": 0.8,
+              "mean_predicted": null,
+              "n": 0,
+              "observed": null
+            },
+            {
+              "hi": 1.0,
+              "lo": 0.9,
+              "mean_predicted": null,
+              "n": 0,
+              "observed": null
+            }
+          ]
+        }
+      },
+      "uses": {
+        "gate": false,
+        "omnipath": false,
+        "string": false
+      }
+    },
+    {
+      "candidates": 8,
+      "chosen_on_all_rows": {
+        "candidate": {
+          "omnipath_variant": "raw",
+          "r": 0.1,
+          "string_threshold": null,
+          "string_variant": null
+        },
+        "inner_score": 0.037039080541191455,
+        "lambda": 100.00000000000004,
+        "note": "chosen by the inner folds on all rows (no held-out data); its performance is the nested estimate above"
+      },
+      "id": "A2",
+      "name": "motif + OmniPath",
+      "splits": {
+        "kinase": {
+          "assignment": {
+            "rows_per_fold": [
+              571197,
+              570528,
+              571197,
+              571197,
+              569622
+            ],
+            "seed": 1
+          },
+          "choice_summary": {
+            "folds_per_choice": [
+              {
+                "folds": 5,
+                "omnipath_variant": "raw",
+                "r": 0.1,
+                "string_threshold": null,
+                "string_variant": null
+              }
+            ],
+            "most_frequent": {
+              "omnipath_variant": "raw",
+              "r": 0.1,
+              "string_threshold": null,
+              "string_variant": null
+            },
+            "most_frequent_in_folds": 5
+          },
+          "coverage": {
+            "covered": 6,
+            "fraction": 0.0005793742757821553,
+            "sites": 10356,
+            "threshold": 0.5
+          },
+          "fold_choices": [
+            {
+              "candidate_inner_scores": [
+                0.03733246511558943,
+                0.0375064693096015,
+                0.037433524449854726,
+                0.03755096025390352,
+                0.037513703921080326,
+                0.03758414250134805,
+                0.037573508032088115,
+                0.037597850878095536
+              ],
+              "chosen": {
+                "omnipath_variant": "raw",
+                "r": 0.1,
+                "string_threshold": null,
+                "string_variant": null
+              },
+              "fold": 0,
+              "inner_score": 0.03733246511558943,
+              "isotonic": true,
+              "lambda": 0.001,
+              "n_test": 571197,
+              "n_test_groups": 79,
+              "n_test_positives": 3486,
+              "n_train": 2282544,
+              "nonconverged_fits": 0
+            },
+            {
+              "candidate_inner_scores": [
+                0.03619386162847832,
+                0.0363048052473254,
+                0.03626759737132806,
+                0.03634433570708213,
+                0.03634284469830146,
+                0.036390776633436955,
+                0.03640341775835994,
+                0.0364118319262747
+              ],
+              "chosen": {
+                "omnipath_variant": "raw",
+                "r": 0.1,
+                "string_threshold": null,
+                "string_variant": null
+              },
+              "fold": 1,
+              "inner_score": 0.03619386162847832,
+              "isotonic": true,
+              "lambda": 9.999999999999993,
+              "n_test": 570528,
+              "n_test_groups": 74,
+              "n_test_positives": 4224,
+              "n_train": 2283213,
+              "nonconverged_fits": 0
+            },
+            {
+              "candidate_inner_scores": [
+                0.03727455820400687,
+                0.037455223980468695,
+                0.0373809502724048,
+                0.037502926133782734,
+                0.03745882087490157,
+                0.037532520038535896,
+                0.03751647553928829,
+                0.037538795585960745
+              ],
+              "chosen": {
+                "omnipath_variant": "raw",
+                "r": 0.1,
+                "string_threshold": null,
+                "string_variant": null
+              },
+              "fold": 2,
+              "inner_score": 0.03727455820400687,
+              "isotonic": true,
+              "lambda": 0.001,
+              "n_test": 571197,
+              "n_test_groups": 79,
+              "n_test_positives": 3642,
+              "n_train": 2282544,
+              "nonconverged_fits": 0
+            },
+            {
+              "candidate_inner_scores": [
+                0.03364353715873584,
+                0.03369302875142147,
+                0.03371232787367245,
+                0.03376340085139456,
+                0.03378439559632641,
+                0.03382096620923525,
+                0.03384171237884445,
+                0.033856543092087535
+              ],
+              "chosen": {
+                "omnipath_variant": "raw",
+                "r": 0.1,
+                "string_threshold": null,
+                "string_variant": null
+              },
+              "fold": 3,
+              "inner_score": 0.03364353715873584,
+              "isotonic": true,
+              "lambda": 100.00000000000004,
+              "n_test": 571197,
+              "n_test_groups": 79,
+              "n_test_positives": 5590,
+              "n_train": 2282544,
+              "nonconverged_fits": 0
+            },
+            {
+              "candidate_inner_scores": [
+                0.03918854101412411,
+                0.039318957990508954,
+                0.039250527781671714,
+                0.03935363634973711,
+                0.03932096629130485,
+                0.03938346026514421,
+                0.03937710603969698,
+                0.03940029510213052
+              ],
+              "chosen": {
+                "omnipath_variant": "raw",
+                "r": 0.1,
+                "string_threshold": null,
+                "string_variant": null
+              },
+              "fold": 4,
+              "inner_score": 0.03918854101412411,
+              "isotonic": true,
+              "lambda": 100.00000000000004,
+              "n_test": 569622,
+              "n_test_groups": 78,
+              "n_test_positives": 2740,
+              "n_train": 2284119,
+              "nonconverged_fits": 0
+            }
+          ],
+          "fold_summary": {
+            "auprc": {
+              "max": 0.05244938873330779,
+              "mean": 0.03430357602306043,
+              "min": 0.01839213531843366,
+              "n": 5,
+              "n_null": 0,
+              "sd": 0.014686303864541101
+            },
+            "auroc": {
+              "max": 0.8129383796061036,
+              "mean": 0.7962599774472677,
+              "min": 0.7808254285761359,
+              "n": 5,
+              "n_null": 0,
+              "sd": 0.014685500065774657
+            }
+          },
+          "folds": [
+            {
+              "auprc": 0.01839213531843366,
+              "auroc": 0.7808254285761359,
+              "brier": 0.00606504086299634,
+              "fold": 0,
+              "log_loss": 0.03451027925212944,
+              "n": 571197,
+              "negatives": 567711,
+              "positives": 3486
+            },
+            {
+              "auprc": 0.05244938873330779,
+              "auroc": 0.7853567796173642,
+              "brier": 0.007199096301068554,
+              "fold": 1,
+              "log_loss": 0.03877879028117999,
+              "n": 570528,
+              "negatives": 566304,
+              "positives": 4224
+            },
+            {
+              "auprc": 0.03194063006475293,
+              "auroc": 0.8129383796061036,
+              "brier": 0.006249497200949729,
+              "fold": 2,
+              "log_loss": 0.03412164266541456,
+              "n": 571197,
+              "negatives": 567555,
+              "positives": 3642
+            },
+            {
+              "auprc": 0.04608779988835031,
+              "auroc": 0.8105957019980937,
+              "brier": 0.009518420309357045,
+              "fold": 3,
+              "log_loss": 0.04897552189567753,
+              "n": 571197,
+              "negatives": 565607,
+              "positives": 5590
+            },
+            {
+              "auprc": 0.022647926110457444,
+              "auroc": 0.791583597438641,
+              "brier": 0.004758564331455045,
+              "fold": 4,
+              "log_loss": 0.027865431412055327,
+              "n": 569622,
+              "negatives": 566882,
+              "positives": 2740
+            }
+          ],
+          "grouping": "kinase",
+          "outer_folds": 5,
+          "per_family": [
+            {
+              "auprc": 0.08599394787271392,
+              "auroc": 0.5335339800850312,
+              "family": "ABL",
+              "n": 3150,
+              "negatives": 2923,
+              "positives": 227
+            },
+            {
+              "auprc": 0.01071531231071635,
+              "auroc": 0.6733555029154519,
+              "family": "ACK",
+              "n": 3150,
+              "negatives": 3136,
+              "positives": 14
+            },
+            {
+              "auprc": 0.043205029133248335,
+              "auroc": 0.7732266709154026,
+              "family": "AGC",
+              "n": 456612,
+              "negatives": 452213,
+              "positives": 4399
+            },
+            {
+              "auprc": 0.0022719707501759885,
+              "auroc": 0.7549707459544226,
+              "family": "Alpha",
+              "n": 35124,
+              "negatives": 35103,
+              "positives": 21
+            },
+            {
+              "auprc": 0.010984000654428581,
+              "auroc": 0.7687350142849022,
+              "family": "CAMK",
+              "n": 518079,
+              "negatives": 516664,
+              "positives": 1415
+            },
+            {
+              "auprc": 0.016282745800303738,
+              "auroc": 0.6718918809499834,
+              "family": "CK1",
+              "n": 96591,
+              "negatives": 95922,
+              "positives": 669
+            },
+            {
+              "auprc": 0.035162014613352034,
+              "auroc": 0.7818427631421528,
+              "family": "CMGC",
+              "n": 482955,
+              "negatives": 476935,
+              "positives": 6020
+            },
+            {
+              "auprc": 0.03349416425437607,
+              "auroc": 0.5373258090958771,
+              "family": "CSK",
+              "n": 3150,
+              "negatives": 3064,
+              "positives": 86
+            },
+            {
+              "auprc": 0.004615157925757528,
+              "auroc": 0.9050190597204575,
+              "family": "DDR",
+              "n": 3150,
+              "negatives": 3148,
+              "positives": 2
+            },
+            {
+              "auprc": 0.0011742109639196643,
+              "auroc": 0.5018476059315087,
+              "family": "EPHR",
+              "n": 18900,
+              "negatives": 18879,
+              "positives": 21
+            },
+            {
+              "auprc": 0.06485268312307461,
+              "auroc": 0.5950917606480565,
+              "family": "ErbB",
+              "n": 4725,
+              "negatives": 4503,
+              "positives": 222
+            },
+            {
+              "auprc": 0.033014733118104614,
+              "auroc": 0.5605435667752443,
+              "family": "FAK",
+              "n": 3150,
+              "negatives": 3070,
+              "positives": 80
+            },
+            {
+              "auprc": 0.011544519834435,
+              "auroc": 0.9779537427366982,
+              "family": "FAM20",
+              "n": 8781,
+              "negatives": 8777,
+              "positives": 4
+            },
+            {
+              "auprc": 0.012427722568881338,
+              "auroc": 0.5944049763006993,
+              "family": "FES",
+              "n": 3150,
+              "negatives": 3121,
+              "positives": 29
+            },
+            {
+              "auprc": 0.011210633304425057,
+              "auroc": 0.5270963604296938,
+              "family": "FGFR",
+              "n": 6300,
+              "negatives": 6237,
+              "positives": 63
+            },
+            {
+              "auprc": 0.01013884131714241,
+              "auroc": 0.4668430900013219,
+              "family": "FRK",
+              "n": 4725,
+              "negatives": 4683,
+              "positives": 42
+            },
+            {
+              "auprc": 0.023776766898808428,
+              "auroc": 0.6735950854700855,
+              "family": "HGFR",
+              "n": 3150,
+              "negatives": 3120,
+              "positives": 30
+            },
+            {
+              "auprc": 0.07978970688286355,
+              "auroc": 0.5685943630355538,
+              "family": "INSR",
+              "n": 4725,
+              "negatives": 4498,
+              "positives": 227
+            },
+            {
+              "auprc": 0.04305050775759891,
+              "auroc": 0.668047629499561,
+              "family": "JAK",
+              "n": 6300,
+              "negatives": 6164,
+              "positives": 136
+            },
+            {
+              "auprc": 0.005350061940513232,
+              "auroc": 0.5400637958532696,
+              "family": "LTKR",
+              "n": 3150,
+              "negatives": 3135,
+              "positives": 15
+            },
+            {
+              "auprc": null,
+              "auroc": null,
+              "family": "MuSK",
+              "n": 1575,
+              "negatives": 1575,
+              "positives": 0
+            },
+            {
+              "auprc": 0.005316645507376772,
+              "auroc": 0.6359564132512211,
+              "family": "NGFR",
+              "n": 4725,
+              "negatives": 4709,
+              "positives": 16
+            },
+            {
+              "auprc": 0.06507979815614127,
+              "auroc": 0.7745924185440023,
+              "family": "Other",
+              "n": 474174,
+              "negatives": 471889,
+              "positives": 2285
+            },
+            {
+              "auprc": 0.009582467140231041,
+              "auroc": 0.5516391343321808,
+              "family": "PDGFR",
+              "n": 7875,
+              "negatives": 7809,
+              "positives": 66
+            },
+            {
+              "auprc": 0.0052489587633370305,
+              "auroc": 0.6413153022554865,
+              "family": "PDHK",
+              "n": 26343,
+              "negatives": 26286,
+              "positives": 57
+            },
+            {
+              "auprc": 0.19866669800442732,
+              "auroc": 0.8391471058282131,
+              "family": "PIKK",
+              "n": 43905,
+              "negatives": 42941,
+              "positives": 964
+            },
+            {
+              "auprc": 0.016434707617883043,
+              "auroc": 0.6207241561579703,
+              "family": "RETR",
+              "n": 1575,
+              "negatives": 1558,
+              "positives": 17
+            },
+            {
+              "auprc": 0.014503862548640334,
+              "auroc": 0.5099104859335039,
+              "family": "ROSR",
+              "n": 1575,
+              "negatives": 1564,
+              "positives": 11
+            },
+            {
+              "auprc": 0.13565842494911007,
+              "auroc": 0.5456881361077718,
+              "family": "SRC",
+              "n": 12600,
+              "negatives": 11192,
+              "positives": 1408
+            },
+            {
+              "auprc": 0.005529893064864773,
+              "auroc": 0.7415345237236429,
+              "family": "STE",
+              "n": 342459,
+              "negatives": 341880,
+              "positives": 579
+            },
+            {
+              "auprc": 0.14330402046769772,
+              "auroc": 0.7268571631849026,
+              "family": "SYK",
+              "n": 3150,
+              "negatives": 3039,
+              "positives": 111
+            },
+            {
+              "auprc": 0.0024043335389383703,
+              "auroc": 0.23955470038482682,
+              "family": "TAMR",
+              "n": 4725,
+              "negatives": 4708,
+              "positives": 17
+            },
+            {
+              "auprc": 0.01398992257766168,
+              "auroc": 0.5306511618240013,
+              "family": "TEC",
+              "n": 7875,
+              "negatives": 7776,
+              "positives": 99
+            },
+            {
+              "auprc": 0.00221918515616653,
+              "auroc": 0.4825174825174825,
+              "family": "TIER",
+              "n": 1575,
+              "negatives": 1573,
+              "positives": 2
+            },
+            {
+              "auprc": 0.0014432256986638434,
+              "auroc": 0.5631120595372712,
+              "family": "TKL",
+              "n": 245868,
+              "negatives": 245553,
+              "positives": 315
+            },
+            {
+              "auprc": 0.010252005800985448,
+              "auroc": 0.6136215227896042,
+              "family": "VEGFR",
+              "n": 4725,
+              "negatives": 4712,
+              "positives": 13
+            }
+          ],
+          "pooled": {
+            "auprc": 0.03045406402735993,
+            "auroc": 0.7913608834180919,
+            "brier": 0.006759123995481203,
+            "log_loss": 0.03685483984611424,
+            "n": 2853741,
+            "negatives": 2834059,
+            "positives": 19682
+          },
+          "precision_at": [
+            {
+              "k": 1,
+              "mean": 0.17253844739905644,
+              "units": 51780,
+              "units_used": 16321
+            },
+            {
+              "k": 3,
+              "mean": 0.13308008087739084,
+              "units": 51780,
+              "units_used": 16321
+            },
+            {
+              "k": 10,
+              "mean": 0.07504442129771452,
+              "units": 51780,
+              "units_used": 16321
+            }
+          ],
+          "primary": true,
+          "reliability": [
+            {
+              "hi": 0.1,
+              "lo": 0.0,
+              "mean_predicted": 0.006889544098156787,
+              "n": 2853226,
+              "observed": 0.006895352839207269
+            },
+            {
+              "hi": 0.2,
+              "lo": 0.1,
+              "mean_predicted": 0.10659463724079656,
+              "n": 506,
+              "observed": 0.015810276679841896
+            },
+            {
+              "hi": 0.3,
+              "lo": 0.2,
+              "mean_predicted": 0.26455026455026454,
+              "n": 3,
+              "observed": 0.0
+            },
+            {
+              "hi": 0.4,
+              "lo": 0.3,
+              "mean_predicted": null,
+              "n": 0,
+              "observed": null
+            },
+            {
+              "hi": 0.5,
+              "lo": 0.4,
+              "mean_predicted": null,
+              "n": 0,
+              "observed": null
+            },
+            {
+              "hi": 0.6,
+              "lo": 0.5,
+              "mean_predicted": 0.5,
+              "n": 6,
+              "observed": 0.0
+            },
+            {
+              "hi": 0.7,
+              "lo": 0.6,
+              "mean_predicted": null,
+              "n": 0,
+              "observed": null
+            },
+            {
+              "hi": 0.8,
+              "lo": 0.7,
+              "mean_predicted": null,
+              "n": 0,
+              "observed": null
+            },
+            {
+              "hi": 0.9,
+              "lo": 0.8,
+              "mean_predicted": null,
+              "n": 0,
+              "observed": null
+            },
+            {
+              "hi": 1.0,
+              "lo": 0.9,
+              "mean_predicted": null,
+              "n": 0,
+              "observed": null
+            }
+          ]
+        },
+        "protein": {
+          "assignment": {
+            "rows_per_fold": [
+              570763,
+              570765,
+              570691,
+              570758,
+              570764
+            ],
+            "seed": 1
+          },
+          "choice_summary": {
+            "folds_per_choice": [
+              {
+                "folds": 5,
+                "omnipath_variant": "raw",
+                "r": 0.1,
+                "string_threshold": null,
+                "string_variant": null
+              }
+            ],
+            "most_frequent": {
+              "omnipath_variant": "raw",
+              "r": 0.1,
+              "string_threshold": null,
+              "string_variant": null
+            },
+            "most_frequent_in_folds": 5
+          },
+          "coverage": {
+            "covered": 6,
+            "fraction": 0.0005793742757821553,
+            "sites": 10356,
+            "threshold": 0.5
+          },
+          "fold_choices": [
+            {
+              "candidate_inner_scores": [
+                0.036594216787236025,
+                0.03671393247350594,
+                0.03667288362939976,
+                0.03675341957616744,
+                0.03674923178950694,
+                0.036794872428991765,
+                0.036809733417646796,
+                0.03681630283524157
+              ],
+              "chosen": {
+                "omnipath_variant": "raw",
+                "r": 0.1,
+                "string_threshold": null,
+                "string_variant": null
+              },
+              "fold": 0,
+              "inner_score": 0.036594216787236025,
+              "isotonic": true,
+              "lambda": 1.0,
+              "n_test": 570763,
+              "n_test_groups": 627,
+              "n_test_positives": 3907,
+              "n_train": 2282978,
+              "nonconverged_fits": 0
+            },
+            {
+              "candidate_inner_scores": [
+                0.036601653715722146,
+                0.036661984440186875,
+                0.03668181625627489,
+                0.036717337696878904,
+                0.0367573548604477,
+                0.036771745234700434,
+                0.036816051635106185,
+                0.03681281403612603
+              ],
+              "chosen": {
+                "omnipath_variant": "raw",
+                "r": 0.1,
+                "string_threshold": null,
+                "string_variant": null
+              },
+              "fold": 1,
+              "inner_score": 0.036601653715722146,
+              "isotonic": true,
+              "lambda": 1.0,
+              "n_test": 570765,
+              "n_test_groups": 629,
+              "n_test_positives": 3868,
+              "n_train": 2282976,
+              "nonconverged_fits": 0
+            },
+            {
+              "candidate_inner_scores": [
+                0.03599525596741708,
+                0.0361705424511629,
+                0.03607561264148676,
+                0.03617595621433725,
+                0.0361473890431248,
+                0.036193726426989585,
+                0.0362028161235882,
+                0.0362090803214658
+              ],
+              "chosen": {
+                "omnipath_variant": "raw",
+                "r": 0.1,
+                "string_threshold": null,
+                "string_variant": null
+              },
+              "fold": 2,
+              "inner_score": 0.03599525596741708,
+              "isotonic": true,
+              "lambda": 1.0,
+              "n_test": 570691,
+              "n_test_groups": 628,
+              "n_test_positives": 4155,
+              "n_train": 2283050,
+              "nonconverged_fits": 0
+            },
+            {
+              "candidate_inner_scores": [
+                0.03659275616422099,
+                0.03665577657679155,
+                0.03666987938695892,
+                0.03672757122433256,
+                0.03674426796235067,
+                0.03678053203969437,
+                0.036802517791946224,
+                0.03680318475586272
+              ],
+              "chosen": {
+                "omnipath_variant": "raw",
+                "r": 0.1,
+                "string_threshold": null,
+                "string_variant": null
+              },
+              "fold": 3,
+              "inner_score": 0.03659275616422099,
+              "isotonic": true,
+              "lambda": 1.0,
+              "n_test": 570758,
+              "n_test_groups": 628,
+              "n_test_positives": 3939,
+              "n_train": 2282983,
+              "nonconverged_fits": 0
+            },
+            {
+              "candidate_inner_scores": [
+                0.03671588732949773,
+                0.036917282870072884,
+                0.03684486091409655,
+                0.036964719205789594,
+                0.03693220529550599,
+                0.03700371141901642,
+                0.036995946393501976,
+                0.03701406390642912
+              ],
+              "chosen": {
+                "omnipath_variant": "raw",
+                "r": 0.1,
+                "string_threshold": null,
+                "string_variant": null
+              },
+              "fold": 4,
+              "inner_score": 0.03671588732949773,
+              "isotonic": true,
+              "lambda": 1.0,
+              "n_test": 570764,
+              "n_test_groups": 628,
+              "n_test_positives": 3813,
+              "n_train": 2282977,
+              "nonconverged_fits": 0
+            }
+          ],
+          "fold_summary": {
+            "auprc": {
+              "max": 0.03629569075050132,
+              "mean": 0.03316361914850056,
+              "min": 0.031341089899582834,
+              "n": 5,
+              "n_null": 0,
+              "sd": 0.0019556608362948846
+            },
+            "auroc": {
+              "max": 0.8083274162058769,
+              "mean": 0.7995099590052999,
+              "min": 0.7876038840096439,
+              "n": 5,
+              "n_null": 0,
+              "sd": 0.007944485884818497
+            }
+          },
+          "folds": [
+            {
+              "auprc": 0.03284787290537945,
+              "auroc": 0.8083274162058769,
+              "brier": 0.006692532735691003,
+              "fold": 0,
+              "log_loss": 0.036059056285412124,
+              "n": 570763,
+              "negatives": 566856,
+              "positives": 3907
+            },
+            {
+              "auprc": 0.031341089899582834,
+              "auroc": 0.7985320295750556,
+              "brier": 0.006635037099677855,
+              "fold": 1,
+              "log_loss": 0.036075818035367926,
+              "n": 570765,
+              "negatives": 566897,
+              "positives": 3868
+            },
+            {
+              "auprc": 0.03177974848990735,
+              "auroc": 0.7876038840096439,
+              "brier": 0.00712502610747627,
+              "fold": 2,
+              "log_loss": 0.03862311709750424,
+              "n": 570691,
+              "negatives": 566536,
+              "positives": 4155
+            },
+            {
+              "auprc": 0.03629569075050132,
+              "auroc": 0.8049879750953971,
+              "brier": 0.0067344871445714945,
+              "fold": 3,
+              "log_loss": 0.0362247545923351,
+              "n": 570758,
+              "negatives": 566819,
+              "positives": 3939
+            },
+            {
+              "auprc": 0.033553693697131855,
+              "auroc": 0.7980984901405257,
+              "brier": 0.006534784049885605,
+              "fold": 4,
+              "log_loss": 0.0354840291525127,
+              "n": 570764,
+              "negatives": 566951,
+              "positives": 3813
+            }
+          ],
+          "grouping": "protein",
+          "outer_folds": 5,
+          "per_family": [
+            {
+              "auprc": 0.09940412450003891,
+              "auroc": 0.5690678968713876,
+              "family": "ABL",
+              "n": 3150,
+              "negatives": 2923,
+              "positives": 227
+            },
+            {
+              "auprc": 0.012144310782464926,
+              "auroc": 0.6720230502915452,
+              "family": "ACK",
+              "n": 3150,
+              "negatives": 3136,
+              "positives": 14
+            },
+            {
+              "auprc": 0.043557705503611266,
+              "auroc": 0.7747144130033089,
+              "family": "AGC",
+              "n": 456612,
+              "negatives": 452213,
+              "positives": 4399
+            },
+            {
+              "auprc": 0.002353569891948044,
+              "auroc": 0.7582692023338122,
+              "family": "Alpha",
+              "n": 35124,
+              "negatives": 35103,
+              "positives": 21
+            },
+            {
+              "auprc": 0.01080218898458368,
+              "auroc": 0.7678210118471921,
+              "family": "CAMK",
+              "n": 518079,
+              "negatives": 516664,
+              "positives": 1415
+            },
+            {
+              "auprc": 0.015764097586964388,
+              "auroc": 0.679904596126605,
+              "family": "CK1",
+              "n": 96591,
+              "negatives": 95922,
+              "positives": 669
+            },
+            {
+              "auprc": 0.03927886488708578,
+              "auroc": 0.7975101181628106,
+              "family": "CMGC",
+              "n": 482955,
+              "negatives": 476935,
+              "positives": 6020
+            },
+            {
+              "auprc": 0.03664449420905051,
+              "auroc": 0.5730121743882446,
+              "family": "CSK",
+              "n": 3150,
+              "negatives": 3064,
+              "positives": 86
+            },
+            {
+              "auprc": 0.004771143939909683,
+              "auroc": 0.906130876747141,
+              "family": "DDR",
+              "n": 3150,
+              "negatives": 3148,
+              "positives": 2
+            },
+            {
+              "auprc": 0.0012055182225889749,
+              "auroc": 0.4864273480990468,
+              "family": "EPHR",
+              "n": 18900,
+              "negatives": 18879,
+              "positives": 21
+            },
+            {
+              "auprc": 0.06418507447107046,
+              "auroc": 0.5807509708242553,
+              "family": "ErbB",
+              "n": 4725,
+              "negatives": 4503,
+              "positives": 222
+            },
+            {
+              "auprc": 0.03300825537012592,
+              "auroc": 0.5485443811074918,
+              "family": "FAK",
+              "n": 3150,
+              "negatives": 3070,
+              "positives": 80
+            },
+            {
+              "auprc": 0.01219713590417255,
+              "auroc": 0.9782385781018571,
+              "family": "FAM20",
+              "n": 8781,
+              "negatives": 8777,
+              "positives": 4
+            },
+            {
+              "auprc": 0.010253093027704727,
+              "auroc": 0.5549890066181263,
+              "family": "FES",
+              "n": 3150,
+              "negatives": 3121,
+              "positives": 29
+            },
+            {
+              "auprc": 0.010471118161809711,
+              "auroc": 0.5242345348165454,
+              "family": "FGFR",
+              "n": 6300,
+              "negatives": 6237,
+              "positives": 63
+            },
+            {
+              "auprc": 0.01010877639292696,
+              "auroc": 0.49060685559724637,
+              "family": "FRK",
+              "n": 4725,
+              "negatives": 4683,
+              "positives": 42
+            },
+            {
+              "auprc": 0.01834946061405487,
+              "auroc": 0.650625,
+              "family": "HGFR",
+              "n": 3150,
+              "negatives": 3120,
+              "positives": 30
+            },
+            {
+              "auprc": 0.06908205389071959,
+              "auroc": 0.579934204727309,
+              "family": "INSR",
+              "n": 4725,
+              "negatives": 4498,
+              "positives": 227
+            },
+            {
+              "auprc": 0.04593808790177666,
+              "auroc": 0.6548865328091003,
+              "family": "JAK",
+              "n": 6300,
+              "negatives": 6164,
+              "positives": 136
+            },
+            {
+              "auprc": 0.0056229162629049135,
+              "auroc": 0.5419883040935672,
+              "family": "LTKR",
+              "n": 3150,
+              "negatives": 3135,
+              "positives": 15
+            },
+            {
+              "auprc": null,
+              "auroc": null,
+              "family": "MuSK",
+              "n": 1575,
+              "negatives": 1575,
+              "positives": 0
+            },
+            {
+              "auprc": 0.005178922916050368,
+              "auroc": 0.621701794436186,
+              "family": "NGFR",
+              "n": 4725,
+              "negatives": 4709,
+              "positives": 16
+            },
+            {
+              "auprc": 0.08536491261932797,
+              "auroc": 0.7787283186747646,
+              "family": "Other",
+              "n": 474174,
+              "negatives": 471889,
+              "positives": 2285
+            },
+            {
+              "auprc": 0.009740440591997999,
+              "auroc": 0.5430427983251648,
+              "family": "PDGFR",
+              "n": 7875,
+              "negatives": 7809,
+              "positives": 66
+            },
+            {
+              "auprc": 0.00960393327022812,
+              "auroc": 0.6724945972173834,
+              "family": "PDHK",
+              "n": 26343,
+              "negatives": 26286,
+              "positives": 57
+            },
+            {
+              "auprc": 0.20115881287845314,
+              "auroc": 0.8426616139620695,
+              "family": "PIKK",
+              "n": 43905,
+              "negatives": 42941,
+              "positives": 964
+            },
+            {
+              "auprc": 0.017590550756753417,
+              "auroc": 0.6287283848070678,
+              "family": "RETR",
+              "n": 1575,
+              "negatives": 1558,
+              "positives": 17
+            },
+            {
+              "auprc": 0.0068045167959703825,
+              "auroc": 0.4772436642641246,
+              "family": "ROSR",
+              "n": 1575,
+              "negatives": 1564,
+              "positives": 11
+            },
+            {
+              "auprc": 0.13829519540775861,
+              "auroc": 0.5491268557796966,
+              "family": "SRC",
+              "n": 12600,
+              "negatives": 11192,
+              "positives": 1408
+            },
+            {
+              "auprc": 0.005713448518222335,
+              "auroc": 0.7473832640931086,
+              "family": "STE",
+              "n": 342459,
+              "negatives": 341880,
+              "positives": 579
+            },
+            {
+              "auprc": 0.14523018308235078,
+              "auroc": 0.71303682754818,
+              "family": "SYK",
+              "n": 3150,
+              "negatives": 3039,
+              "positives": 111
+            },
+            {
+              "auprc": 0.0022737325920902892,
+              "auroc": 0.23259533210055475,
+              "family": "TAMR",
+              "n": 4725,
+              "negatives": 4708,
+              "positives": 17
+            },
+            {
+              "auprc": 0.013140239523153619,
+              "auroc": 0.5113415533940225,
+              "family": "TEC",
+              "n": 7875,
+              "negatives": 7776,
+              "positives": 99
+            },
+            {
+              "auprc": 0.002263116124502263,
+              "auroc": 0.480610298792117,
+              "family": "TIER",
+              "n": 1575,
+              "negatives": 1573,
+              "positives": 2
+            },
+            {
+              "auprc": 0.001470974706891376,
+              "auroc": 0.5652169618571984,
+              "family": "TKL",
+              "n": 245868,
+              "negatives": 245553,
+              "positives": 315
+            },
+            {
+              "auprc": 0.01063620559573981,
+              "auroc": 0.6193678986548257,
+              "family": "VEGFR",
+              "n": 4725,
+              "negatives": 4712,
+              "positives": 13
+            }
+          ],
+          "pooled": {
+            "auprc": 0.033502807208256526,
+            "auroc": 0.7986264574825428,
+            "brier": 0.006744363690858871,
+            "log_loss": 0.036493301122955846,
+            "n": 2853741,
+            "negatives": 2834059,
+            "positives": 19682
+          },
+          "precision_at": [
+            {
+              "k": 1,
+              "mean": 0.07309772112784858,
+              "units": 10356,
+              "units_used": 10356
+            },
+            {
+              "k": 3,
+              "mean": 0.07258272177159883,
+              "units": 10356,
+              "units_used": 10356
+            },
+            {
+              "k": 10,
+              "mean": 0.05082078022402706,
+              "units": 10356,
+              "units_used": 10356
+            }
+          ],
+          "primary": false,
+          "reliability": [
+            {
+              "hi": 0.1,
+              "lo": 0.0,
+              "mean_predicted": 0.006865792318405239,
+              "n": 2853726,
+              "observed": 0.006896948060185175
+            },
+            {
+              "hi": 0.2,
+              "lo": 0.1,
+              "mean_predicted": 0.16666666666666666,
+              "n": 3,
+              "observed": 0.0
+            },
+            {
+              "hi": 0.3,
+              "lo": 0.2,
+              "mean_predicted": 0.2643097643097643,
+              "n": 6,
+              "observed": 0.0
+            },
+            {
+              "hi": 0.4,
+              "lo": 0.3,
+              "mean_predicted": null,
+              "n": 0,
+              "observed": null
+            },
+            {
+              "hi": 0.5,
+              "lo": 0.4,
+              "mean_predicted": null,
+              "n": 0,
+              "observed": null
+            },
+            {
+              "hi": 0.6,
+              "lo": 0.5,
+              "mean_predicted": null,
+              "n": 0,
+              "observed": null
+            },
+            {
+              "hi": 0.7,
+              "lo": 0.6,
+              "mean_predicted": 0.6666666666666666,
+              "n": 6,
+              "observed": 0.0
+            },
+            {
+              "hi": 0.8,
+              "lo": 0.7,
+              "mean_predicted": null,
+              "n": 0,
+              "observed": null
+            },
+            {
+              "hi": 0.9,
+              "lo": 0.8,
+              "mean_predicted": null,
+              "n": 0,
+              "observed": null
+            },
+            {
+              "hi": 1.0,
+              "lo": 0.9,
+              "mean_predicted": null,
+              "n": 0,
+              "observed": null
+            }
+          ]
+        }
+      },
+      "uses": {
+        "gate": false,
+        "omnipath": true,
+        "string": false
+      }
+    },
+    {
+      "candidates": 24,
+      "chosen_on_all_rows": {
+        "candidate": {
+          "omnipath_variant": null,
+          "r": 0.1,
+          "string_threshold": 900,
+          "string_variant": "raw"
+        },
+        "inner_score": 0.03664765640843105,
+        "lambda": 100.00000000000004,
+        "note": "chosen by the inner folds on all rows (no held-out data); its performance is the nested estimate above"
+      },
+      "id": "A3",
+      "name": "motif + STRING",
+      "splits": {
+        "kinase": {
+          "assignment": {
+            "rows_per_fold": [
+              571197,
+              570528,
+              571197,
+              571197,
+              569622
+            ],
+            "seed": 1
+          },
+          "choice_summary": {
+            "folds_per_choice": [
+              {
+                "folds": 5,
+                "omnipath_variant": null,
+                "r": 0.1,
+                "string_threshold": 900,
+                "string_variant": "raw"
+              }
+            ],
+            "most_frequent": {
+              "omnipath_variant": null,
+              "r": 0.1,
+              "string_threshold": 900,
+              "string_variant": "raw"
+            },
+            "most_frequent_in_folds": 5
+          },
+          "coverage": {
+            "covered": 17,
+            "fraction": 0.00164156044804944,
+            "sites": 10356,
+            "threshold": 0.5
+          },
+          "fold_choices": [
+            {
+              "candidate_inner_scores": [
+                0.037606063845883504,
+                0.03762568099060497,
+                0.037618710745483834,
+                0.03762689254907552,
+                0.0376247953141511,
+                0.03762776089274381,
+                0.03762797895663401,
+                0.037628383706762164,
+                0.03743084307792733,
+                0.03753639371031416,
+                0.03747547977407162,
+                0.037529976289414596,
+                0.037498842087889867,
+                0.03752641050251274,
+                0.0375127317180401,
+                0.03752271593216738,
+                0.03688082698406146,
+                0.036981476455529384,
+                0.03691563917252781,
+                0.03698578983337945,
+                0.03695462395645464,
+                0.03698846945937839,
+                0.03697883662145266,
+                0.03699021286737063
+              ],
+              "chosen": {
+                "omnipath_variant": null,
+                "r": 0.1,
+                "string_threshold": 900,
+                "string_variant": "raw"
+              },
+              "fold": 0,
+              "inner_score": 0.03688082698406146,
+              "isotonic": true,
+              "lambda": 9.999999999999993,
+              "n_test": 571197,
+              "n_test_groups": 79,
+              "n_test_positives": 3486,
+              "n_train": 2282544,
+              "nonconverged_fits": 0
+            },
+            {
+              "candidate_inner_scores": [
+                0.03642675168167658,
+                0.03644787339330005,
+                0.03644062241300826,
+                0.0364496565008189,
+                0.036447444365612855,
+                0.03645086212700142,
+                0.03645114496949185,
+                0.0364516901728037,
+                0.036188867001743126,
+                0.03627522329616264,
+                0.03623447054223839,
+                0.03627705696194117,
+                0.03625886853589121,
+                0.03627837659089829,
+                0.03627335985270912,
+                0.03627929750275015,
+                0.03573980072900031,
+                0.03586495049635612,
+                0.035794329091695415,
+                0.035871547793662195,
+                0.0358396262040464,
+                0.03587566277980791,
+                0.035866451662394994,
+                0.03587839846573934
+              ],
+              "chosen": {
+                "omnipath_variant": null,
+                "r": 0.1,
+                "string_threshold": 900,
+                "string_variant": "raw"
+              },
+              "fold": 1,
+              "inner_score": 0.03573980072900031,
+              "isotonic": true,
+              "lambda": 100.00000000000004,
+              "n_test": 570528,
+              "n_test_groups": 74,
+              "n_test_positives": 4224,
+              "n_train": 2283213,
+              "nonconverged_fits": 0
+            },
+            {
+              "candidate_inner_scores": [
+                0.03753994422395836,
+                0.03755954897355941,
+                0.037552806294263184,
+                0.03756120386385064,
+                0.037559060494595564,
+                0.0375621602311312,
+                0.037562331105748276,
+                0.03756273705178341,
+                0.03738809468617701,
+                0.037472210275611144,
+                0.0374323171096272,
+                0.03747377878911511,
+                0.03745624392279333,
+                0.03747513730212155,
+                0.03747048351714045,
+                0.03747611591074108,
+                0.036832908782503164,
+                0.03693569972887605,
+                0.03686850322572587,
+                0.03694382435454871,
+                0.03691254330739074,
+                0.03694819686632117,
+                0.03693898784439452,
+                0.036950759037165715
+              ],
+              "chosen": {
+                "omnipath_variant": null,
+                "r": 0.1,
+                "string_threshold": 900,
+                "string_variant": "raw"
+              },
+              "fold": 2,
+              "inner_score": 0.036832908782503164,
+              "isotonic": true,
+              "lambda": 0.001,
+              "n_test": 571197,
+              "n_test_groups": 79,
+              "n_test_positives": 3642,
+              "n_train": 2282544,
+              "nonconverged_fits": 0
+            },
+            {
+              "candidate_inner_scores": [
+                0.033865084662041856,
+                0.03388451684601684,
+                0.03387740129793536,
+                0.03388609315204437,
+                0.033883637540792974,
+                0.0338871591862633,
+                0.033887051450509534,
+                0.033887802352867806,
+                0.033655121822628614,
+                0.033737387284840395,
+                0.0336971056219284,
+                0.033738957745623736,
+                0.03372039572160201,
+                0.03374010131133775,
+                0.03373463650677164,
+                0.03374090904717563,
+                0.03317165637639178,
+                0.033298213529801765,
+                0.03322696304415879,
+                0.03330397177960498,
+                0.03326966453830979,
+                0.03330720586882459,
+                0.03329589056697651,
+                0.03330910465604606
+              ],
+              "chosen": {
+                "omnipath_variant": null,
+                "r": 0.1,
+                "string_threshold": 900,
+                "string_variant": "raw"
+              },
+              "fold": 3,
+              "inner_score": 0.03317165637639178,
+              "isotonic": true,
+              "lambda": 100.00000000000004,
+              "n_test": 571197,
+              "n_test_groups": 79,
+              "n_test_positives": 5590,
+              "n_train": 2282544,
+              "nonconverged_fits": 0
+            },
+            {
+              "candidate_inner_scores": [
+                0.03939648797962311,
+                0.039414831517828756,
+                0.03940913380806373,
+                0.03941659017530614,
+                0.03941523573878546,
+                0.039417829718183896,
+                0.03941838347470309,
+                0.039418654750617885,
+                0.03912883290478172,
+                0.039215640188087444,
+                0.03917365539728359,
+                0.039216524834681854,
+                0.03919777424461548,
+                0.039217306942168476,
+                0.039212173128297466,
+                0.039217967925105034,
+                0.03856229685602774,
+                0.03870027327473152,
+                0.03862817513320966,
+                0.038706549761683376,
+                0.03867288462919717,
+                0.038710204335351724,
+                0.03869991995108448,
+                0.03871250899669031
+              ],
+              "chosen": {
+                "omnipath_variant": null,
+                "r": 0.1,
+                "string_threshold": 900,
+                "string_variant": "raw"
+              },
+              "fold": 4,
+              "inner_score": 0.03856229685602774,
+              "isotonic": false,
+              "lambda": 100.00000000000004,
+              "n_test": 569622,
+              "n_test_groups": 78,
+              "n_test_positives": 2740,
+              "n_train": 2284119,
+              "nonconverged_fits": 0
+            }
+          ],
+          "fold_summary": {
+            "auprc": {
+              "max": 0.06336629612964795,
+              "mean": 0.03938423415412517,
+              "min": 0.021648541471185587,
+              "n": 5,
+              "n_null": 0,
+              "sd": 0.017924672333868772
+            },
+            "auroc": {
+              "max": 0.8284381269229504,
+              "mean": 0.8128575005706491,
+              "min": 0.7952459706704766,
+              "n": 5,
+              "n_null": 0,
+              "sd": 0.013034828702457838
+            }
+          },
+          "folds": [
+            {
+              "auprc": 0.021648541471185587,
+              "auroc": 0.7952459706704766,
+              "brier": 0.006042892361880795,
+              "fold": 0,
+              "log_loss": 0.03392036706327944,
+              "n": 571197,
+              "negatives": 567711,
+              "positives": 3486
+            },
+            {
+              "auprc": 0.06336629612964795,
+              "auroc": 0.8129902145143614,
+              "brier": 0.00716611274130289,
+              "fold": 1,
+              "log_loss": 0.03776897482012968,
+              "n": 570528,
+              "negatives": 566304,
+              "positives": 4224
+            },
+            {
+              "auprc": 0.03680096983247069,
+              "auroc": 0.8284381269229504,
+              "brier": 0.006229025900464266,
+              "fold": 2,
+              "log_loss": 0.033542960225000154,
+              "n": 571197,
+              "negatives": 567555,
+              "positives": 3642
+            },
+            {
+              "auprc": 0.05137474732461825,
+              "auroc": 0.8217086824191185,
+              "brier": 0.009486144458707222,
+              "fold": 3,
+              "log_loss": 0.04818134033679185,
+              "n": 571197,
+              "negatives": 565607,
+              "positives": 5590
+            },
+            {
+              "auprc": 0.02373061601270338,
+              "auroc": 0.805904508326338,
+              "brier": 0.004815365192052695,
+              "fold": 4,
+              "log_loss": 0.02782156675192181,
+              "n": 569622,
+              "negatives": 566882,
+              "positives": 2740
+            }
+          ],
+          "grouping": "kinase",
+          "outer_folds": 5,
+          "per_family": [
+            {
+              "auprc": 0.09075456681225917,
+              "auroc": 0.5442608447961708,
+              "family": "ABL",
+              "n": 3150,
+              "negatives": 2923,
+              "positives": 227
+            },
+            {
+              "auprc": 0.015319157448122038,
+              "auroc": 0.803913083090379,
+              "family": "ACK",
+              "n": 3150,
+              "negatives": 3136,
+              "positives": 14
+            },
+            {
+              "auprc": 0.04264772005855424,
+              "auroc": 0.7792997643027002,
+              "family": "AGC",
+              "n": 456612,
+              "negatives": 452213,
+              "positives": 4399
+            },
+            {
+              "auprc": 0.0023305163737598125,
+              "auroc": 0.7666818600499482,
+              "family": "Alpha",
+              "n": 35124,
+              "negatives": 35103,
+              "positives": 21
+            },
+            {
+              "auprc": 0.013285307513459202,
+              "auroc": 0.8031534420138897,
+              "family": "CAMK",
+              "n": 518079,
+              "negatives": 516664,
+              "positives": 1415
+            },
+            {
+              "auprc": 0.01747576137082926,
+              "auroc": 0.6920871168088147,
+              "family": "CK1",
+              "n": 96591,
+              "negatives": 95922,
+              "positives": 669
+            },
+            {
+              "auprc": 0.04238333618387337,
+              "auroc": 0.8150371457598138,
+              "family": "CMGC",
+              "n": 482955,
+              "negatives": 476935,
+              "positives": 6020
+            },
+            {
+              "auprc": 0.03354903226570928,
+              "auroc": 0.5325516880199163,
+              "family": "CSK",
+              "n": 3150,
+              "negatives": 3064,
+              "positives": 86
+            },
+            {
+              "auprc": 0.008997252747252748,
+              "auroc": 0.9312261753494282,
+              "family": "DDR",
+              "n": 3150,
+              "negatives": 3148,
+              "positives": 2
+            },
+            {
+              "auprc": 0.001429751344417928,
+              "auroc": 0.5517783680027443,
+              "family": "EPHR",
+              "n": 18900,
+              "negatives": 18879,
+              "positives": 21
+            },
+            {
+              "auprc": 0.06163871558530596,
+              "auroc": 0.5600105435215362,
+              "family": "ErbB",
+              "n": 4725,
+              "negatives": 4503,
+              "positives": 222
+            },
+            {
+              "auprc": 0.03439135024450847,
+              "auroc": 0.572842019543974,
+              "family": "FAK",
+              "n": 3150,
+              "negatives": 3070,
+              "positives": 80
+            },
+            {
+              "auprc": 0.011673777975575058,
+              "auroc": 0.9788652159052068,
+              "family": "FAM20",
+              "n": 8781,
+              "negatives": 8777,
+              "positives": 4
+            },
+            {
+              "auprc": 0.013665190783228982,
+              "auroc": 0.6220375874222454,
+              "family": "FES",
+              "n": 3150,
+              "negatives": 3121,
+              "positives": 29
+            },
+            {
+              "auprc": 0.01145784877910488,
+              "auroc": 0.5469369940269411,
+              "family": "FGFR",
+              "n": 6300,
+              "negatives": 6237,
+              "positives": 63
+            },
+            {
+              "auprc": 0.014267404076993546,
+              "auroc": 0.6400328442288724,
+              "family": "FRK",
+              "n": 4725,
+              "negatives": 4683,
+              "positives": 42
+            },
+            {
+              "auprc": 0.030062164850132703,
+              "auroc": 0.7072061965811965,
+              "family": "HGFR",
+              "n": 3150,
+              "negatives": 3120,
+              "positives": 30
+            },
+            {
+              "auprc": 0.07806145391811253,
+              "auroc": 0.5575806574826208,
+              "family": "INSR",
+              "n": 4725,
+              "negatives": 4498,
+              "positives": 227
+            },
+            {
+              "auprc": 0.0456023499157353,
+              "auroc": 0.6881960482116273,
+              "family": "JAK",
+              "n": 6300,
+              "negatives": 6164,
+              "positives": 136
+            },
+            {
+              "auprc": 0.0057494060280708775,
+              "auroc": 0.5702923976608187,
+              "family": "LTKR",
+              "n": 3150,
+              "negatives": 3135,
+              "positives": 15
+            },
+            {
+              "auprc": null,
+              "auroc": null,
+              "family": "MuSK",
+              "n": 1575,
+              "negatives": 1575,
+              "positives": 0
+            },
+            {
+              "auprc": 0.0051468670607412075,
+              "auroc": 0.6383786366532173,
+              "family": "NGFR",
+              "n": 4725,
+              "negatives": 4709,
+              "positives": 16
+            },
+            {
+              "auprc": 0.08223283771275088,
+              "auroc": 0.7945241109324597,
+              "family": "Other",
+              "n": 474174,
+              "negatives": 471889,
+              "positives": 2285
+            },
+            {
+              "auprc": 0.00931191481701809,
+              "auroc": 0.5483338960096548,
+              "family": "PDGFR",
+              "n": 7875,
+              "negatives": 7809,
+              "positives": 66
+            },
+            {
+              "auprc": 0.011047826271245308,
+              "auroc": 0.8010514569158954,
+              "family": "PDHK",
+              "n": 26343,
+              "negatives": 26286,
+              "positives": 57
+            },
+            {
+              "auprc": 0.19435430412865162,
+              "auroc": 0.8232345191187251,
+              "family": "PIKK",
+              "n": 43905,
+              "negatives": 42941,
+              "positives": 964
+            },
+            {
+              "auprc": 0.012619091833545006,
+              "auroc": 0.5587291399229781,
+              "family": "RETR",
+              "n": 1575,
+              "negatives": 1558,
+              "positives": 17
+            },
+            {
+              "auprc": 0.007199168889189304,
+              "auroc": 0.5222332015810277,
+              "family": "ROSR",
+              "n": 1575,
+              "negatives": 1564,
+              "positives": 11
+            },
+            {
+              "auprc": 0.14181673128495995,
+              "auroc": 0.5547768812646209,
+              "family": "SRC",
+              "n": 12600,
+              "negatives": 11192,
+              "positives": 1408
+            },
+            {
+              "auprc": 0.006033142663569181,
+              "auroc": 0.7659734662325336,
+              "family": "STE",
+              "n": 342459,
+              "negatives": 341880,
+              "positives": 579
+            },
+            {
+              "auprc": 0.13808485716450475,
+              "auroc": 0.7135719134731968,
+              "family": "SYK",
+              "n": 3150,
+              "negatives": 3039,
+              "positives": 111
+            },
+            {
+              "auprc": 0.002603916518153291,
+              "auroc": 0.29081288420210905,
+              "family": "TAMR",
+              "n": 4725,
+              "negatives": 4708,
+              "positives": 17
+            },
+            {
+              "auprc": 0.013204962016641546,
+              "auroc": 0.5063611942469968,
+              "family": "TEC",
+              "n": 7875,
+              "negatives": 7776,
+              "positives": 99
+            },
+            {
+              "auprc": 0.002344414460122895,
+              "auroc": 0.5092180546726002,
+              "family": "TIER",
+              "n": 1575,
+              "negatives": 1573,
+              "positives": 2
+            },
+            {
+              "auprc": 0.0016068441415885593,
+              "auroc": 0.6057155798454011,
+              "family": "TKL",
+              "n": 245868,
+              "negatives": 245553,
+              "positives": 315
+            },
+            {
+              "auprc": 0.011838790095913708,
+              "auroc": 0.638321144051195,
+              "family": "VEGFR",
+              "n": 4725,
+              "negatives": 4712,
+              "positives": 13
+            }
+          ],
+          "pooled": {
+            "auprc": 0.03511186106969863,
+            "auroc": 0.8091758934723324,
+            "brier": 0.006748876675766454,
+            "log_loss": 0.03625133513371708,
+            "n": 2853741,
+            "negatives": 2834059,
+            "positives": 19682
+          },
+          "precision_at": [
+            {
+              "k": 1,
+              "mean": 0.19067459101770726,
+              "units": 51780,
+              "units_used": 16321
+            },
+            {
+              "k": 3,
+              "mean": 0.14033045360782295,
+              "units": 51780,
+              "units_used": 16321
+            },
+            {
+              "k": 10,
+              "mean": 0.07952944059799903,
+              "units": 51780,
+              "units_used": 16321
+            }
+          ],
+          "primary": true,
+          "reliability": [
+            {
+              "hi": 0.1,
+              "lo": 0.0,
+              "mean_predicted": 0.006809404068083212,
+              "n": 2851263,
+              "observed": 0.006865729327669878
+            },
+            {
+              "hi": 0.2,
+              "lo": 0.1,
+              "mean_predicted": 0.12551928678434254,
+              "n": 2253,
+              "observed": 0.043941411451398134
+            },
+            {
+              "hi": 0.3,
+              "lo": 0.2,
+              "mean_predicted": 0.24255214756028026,
+              "n": 144,
+              "observed": 0.041666666666666664
+            },
+            {
+              "hi": 0.4,
+              "lo": 0.3,
+              "mean_predicted": 0.34667634909740996,
+              "n": 41,
+              "observed": 0.0
+            },
+            {
+              "hi": 0.5,
+              "lo": 0.4,
+              "mean_predicted": 0.4306183475562349,
+              "n": 23,
+              "observed": 0.0
+            },
+            {
+              "hi": 0.6,
+              "lo": 0.5,
+              "mean_predicted": 0.5530576113447101,
+              "n": 4,
+              "observed": 0.25
+            },
+            {
+              "hi": 0.7,
+              "lo": 0.6,
+              "mean_predicted": 0.6233932088172809,
+              "n": 7,
+              "observed": 0.0
+            },
+            {
+              "hi": 0.8,
+              "lo": 0.7,
+              "mean_predicted": null,
+              "n": 0,
+              "observed": null
+            },
+            {
+              "hi": 0.9,
+              "lo": 0.8,
+              "mean_predicted": null,
+              "n": 0,
+              "observed": null
+            },
+            {
+              "hi": 1.0,
+              "lo": 0.9,
+              "mean_predicted": 0.9998473362884854,
+              "n": 6,
+              "observed": 0.0
+            }
+          ]
+        },
+        "protein": {
+          "assignment": {
+            "rows_per_fold": [
+              570763,
+              570765,
+              570691,
+              570758,
+              570764
+            ],
+            "seed": 1
+          },
+          "choice_summary": {
+            "folds_per_choice": [
+              {
+                "folds": 5,
+                "omnipath_variant": null,
+                "r": 0.1,
+                "string_threshold": 900,
+                "string_variant": "raw"
+              }
+            ],
+            "most_frequent": {
+              "omnipath_variant": null,
+              "r": 0.1,
+              "string_threshold": 900,
+              "string_variant": "raw"
+            },
+            "most_frequent_in_folds": 5
+          },
+          "coverage": {
+            "covered": 0,
+            "fraction": 0.0,
+            "sites": 10356,
+            "threshold": 0.5
+          },
+          "fold_choices": [
+            {
+              "candidate_inner_scores": [
+                0.03683229514087716,
+                0.03685230935699024,
+                0.0368456944421912,
+                0.036854196654833665,
+                0.03685224093325381,
+                0.03685550090351331,
+                0.03685580312271983,
+                0.03685638185452777,
+                0.03661022005951198,
+                0.036696381643138716,
+                0.03665400493935129,
+                0.036699220940726286,
+                0.03667797238116619,
+                0.03670002091057518,
+                0.03669261507530286,
+                0.03669950391584934,
+                0.036072528033700174,
+                0.03619018159655126,
+                0.036118050408363654,
+                0.036197235952031726,
+                0.036162091097539865,
+                0.03620112965137444,
+                0.036189586424608476,
+                0.03620339002964133
+              ],
+              "chosen": {
+                "omnipath_variant": null,
+                "r": 0.1,
+                "string_threshold": 900,
+                "string_variant": "raw"
+              },
+              "fold": 0,
+              "inner_score": 0.036072528033700174,
+              "isotonic": true,
+              "lambda": 1.0,
+              "n_test": 570763,
+              "n_test_groups": 627,
+              "n_test_positives": 3907,
+              "n_train": 2282978,
+              "nonconverged_fits": 0
+            },
+            {
+              "candidate_inner_scores": [
+                0.03683905192869275,
+                0.03685774552974751,
+                0.03685145180265855,
+                0.03685958841180567,
+                0.03685777317376689,
+                0.03686092082282181,
+                0.036861166919042405,
+                0.036861775098197186,
+                0.03662333606330498,
+                0.03670835279931317,
+                0.03666690756980984,
+                0.036710335658883236,
+                0.036690827537000675,
+                0.03671099452243137,
+                0.03670515125662357,
+                0.03671116544212266,
+                0.03608194075277632,
+                0.03620327123426355,
+                0.03612962908157948,
+                0.03620911640551899,
+                0.036173535495382936,
+                0.03621219536542089,
+                0.03620068998908319,
+                0.03621403817651148
+              ],
+              "chosen": {
+                "omnipath_variant": null,
+                "r": 0.1,
+                "string_threshold": 900,
+                "string_variant": "raw"
+              },
+              "fold": 1,
+              "inner_score": 0.03608194075277632,
+              "isotonic": true,
+              "lambda": 1.0,
+              "n_test": 570765,
+              "n_test_groups": 629,
+              "n_test_positives": 3868,
+              "n_train": 2282976,
+              "nonconverged_fits": 0
+            },
+            {
+              "candidate_inner_scores": [
+                0.03622048780775862,
+                0.036239666695315524,
+                0.03623372316849701,
+                0.0362416183708806,
+                0.03624009573458631,
+                0.03624300307184831,
+                0.03624349097701859,
+                0.0362439700058147,
+                0.036006971788674985,
+                0.03610642244114582,
+                0.03605460438451763,
+                0.036105346970868445,
+                0.036078685203764074,
+                0.036104004051907085,
+                0.036092860451935334,
+                0.03610163839694618,
+                0.035430815725589586,
+                0.03558903973494891,
+                0.03551869933342233,
+                0.035593738949987755,
+                0.03556145342858047,
+                0.03559520953575009,
+                0.03558599631162359,
+                0.03559736444467933
+              ],
+              "chosen": {
+                "omnipath_variant": null,
+                "r": 0.1,
+                "string_threshold": 900,
+                "string_variant": "raw"
+              },
+              "fold": 2,
+              "inner_score": 0.035430815725589586,
+              "isotonic": true,
+              "lambda": 1.0,
+              "n_test": 570691,
+              "n_test_groups": 628,
+              "n_test_positives": 4155,
+              "n_train": 2283050,
+              "nonconverged_fits": 0
+            },
+            {
+              "candidate_inner_scores": [
+                0.036825484346369376,
+                0.03684949673327446,
+                0.03683712131538713,
+                0.03684866586781543,
+                0.03684293008866512,
+                0.03684765001346743,
+                0.03684600663646501,
+                0.03684678534249743,
+                0.03661187522379581,
+                0.03668851822992156,
+                0.03665177175854055,
+                0.036690222606361504,
+                0.03667376310750252,
+                0.03669145653032183,
+                0.036687047217500074,
+                0.036692337070545054,
+                0.0360797368458699,
+                0.03618941334414935,
+                0.03612606620637428,
+                0.03619562633181748,
+                0.036165622063176354,
+                0.03619884170249205,
+                0.03618957931936966,
+                0.03620066530685036
+              ],
+              "chosen": {
+                "omnipath_variant": null,
+                "r": 0.1,
+                "string_threshold": 900,
+                "string_variant": "raw"
+              },
+              "fold": 3,
+              "inner_score": 0.0360797368458699,
+              "isotonic": true,
+              "lambda": 1.0,
+              "n_test": 570758,
+              "n_test_groups": 628,
+              "n_test_positives": 3939,
+              "n_train": 2282983,
+              "nonconverged_fits": 0
+            },
+            {
+              "candidate_inner_scores": [
+                0.03701914214354532,
+                0.03704007937997573,
+                0.03703304668847453,
+                0.03704179979396344,
+                0.03703972039944012,
+                0.03704300487406263,
+                0.0370432286968361,
+                0.0370437901709367,
+                0.036802526415068273,
+                0.036894077645340466,
+                0.0368507139225715,
+                0.0368955217342702,
+                0.03687629438830978,
+                0.03689680327076295,
+                0.03689149669994226,
+                0.03689776395029639,
+                0.03625397262096184,
+                0.03638820445515877,
+                0.036310216080165006,
+                0.0363945628187307,
+                0.03635762053514396,
+                0.03639781844110434,
+                0.03638620970541229,
+                0.03639979175616228
+              ],
+              "chosen": {
+                "omnipath_variant": null,
+                "r": 0.1,
+                "string_threshold": 900,
+                "string_variant": "raw"
+              },
+              "fold": 4,
+              "inner_score": 0.03625397262096184,
+              "isotonic": true,
+              "lambda": 1.0,
+              "n_test": 570764,
+              "n_test_groups": 628,
+              "n_test_positives": 3813,
+              "n_train": 2282977,
+              "nonconverged_fits": 0
+            }
+          ],
+          "fold_summary": {
+            "auprc": {
+              "max": 0.042087444065655774,
+              "mean": 0.03829819390530461,
+              "min": 0.03620115560141971,
+              "n": 5,
+              "n_null": 0,
+              "sd": 0.0023841288960513816
+            },
+            "auroc": {
+              "max": 0.8232357578349374,
+              "mean": 0.8158849600154181,
+              "min": 0.8044743349781042,
+              "n": 5,
+              "n_null": 0,
+              "sd": 0.007509462008434743
+            }
+          },
+          "folds": [
+            {
+              "auprc": 0.03781032769448121,
+              "auroc": 0.8232357578349374,
+              "brier": 0.006672509528880108,
+              "fold": 0,
+              "log_loss": 0.0354720004594557,
+              "n": 570763,
+              "negatives": 566856,
+              "positives": 3907
+            },
+            {
+              "auprc": 0.036467799138062244,
+              "auroc": 0.8145436573829112,
+              "brier": 0.00661377492795262,
+              "fold": 1,
+              "log_loss": 0.03547249109878831,
+              "n": 570765,
+              "negatives": 566897,
+              "positives": 3868
+            },
+            {
+              "auprc": 0.03620115560141971,
+              "auroc": 0.8044743349781042,
+              "brier": 0.007103876208354377,
+              "fold": 2,
+              "log_loss": 0.037985657282557476,
+              "n": 570691,
+              "negatives": 566536,
+              "positives": 4155
+            },
+            {
+              "auprc": 0.042087444065655774,
+              "auroc": 0.8221172590554899,
+              "brier": 0.006710942079946358,
+              "fold": 3,
+              "log_loss": 0.035571121347729044,
+              "n": 570758,
+              "negatives": 566819,
+              "positives": 3939
+            },
+            {
+              "auprc": 0.03892424302690413,
+              "auroc": 0.8150537908256478,
+              "brier": 0.006508065297716951,
+              "fold": 4,
+              "log_loss": 0.0348628308329669,
+              "n": 570764,
+              "negatives": 566951,
+              "positives": 3813
+            }
+          ],
+          "grouping": "protein",
+          "outer_folds": 5,
+          "per_family": [
+            {
+              "auprc": 0.10015107195296345,
+              "auroc": 0.5749290527353317,
+              "family": "ABL",
+              "n": 3150,
+              "negatives": 2923,
+              "positives": 227
+            },
+            {
+              "auprc": 0.013988443905298452,
+              "auroc": 0.7975810860058309,
+              "family": "ACK",
+              "n": 3150,
+              "negatives": 3136,
+              "positives": 14
+            },
+            {
+              "auprc": 0.044191314706889154,
+              "auroc": 0.7787405229133215,
+              "family": "AGC",
+              "n": 456612,
+              "negatives": 452213,
+              "positives": 4399
+            },
+            {
+              "auprc": 0.0023877537365517725,
+              "auroc": 0.7673920150631542,
+              "family": "Alpha",
+              "n": 35124,
+              "negatives": 35103,
+              "positives": 21
+            },
+            {
+              "auprc": 0.012853341004807346,
+              "auroc": 0.803156295328514,
+              "family": "CAMK",
+              "n": 518079,
+              "negatives": 516664,
+              "positives": 1415
+            },
+            {
+              "auprc": 0.016401853199191335,
+              "auroc": 0.7031189766199237,
+              "family": "CK1",
+              "n": 96591,
+              "negatives": 95922,
+              "positives": 669
+            },
+            {
+              "auprc": 0.0472854426510836,
+              "auroc": 0.8244658923447609,
+              "family": "CMGC",
+              "n": 482955,
+              "negatives": 476935,
+              "positives": 6020
+            },
+            {
+              "auprc": 0.03625903109434964,
+              "auroc": 0.5757047331349808,
+              "family": "CSK",
+              "n": 3150,
+              "negatives": 3064,
+              "positives": 86
+            },
+            {
+              "auprc": 0.009305210918114145,
+              "auroc": 0.8939008894536213,
+              "family": "DDR",
+              "n": 3150,
+              "negatives": 3148,
+              "positives": 2
+            },
+            {
+              "auprc": 0.001452801644364177,
+              "auroc": 0.5431129070092998,
+              "family": "EPHR",
+              "n": 18900,
+              "negatives": 18879,
+              "positives": 21
+            },
+            {
+              "auprc": 0.06113797161889459,
+              "auroc": 0.5598149782027197,
+              "family": "ErbB",
+              "n": 4725,
+              "negatives": 4503,
+              "positives": 222
+            },
+            {
+              "auprc": 0.03534154484456758,
+              "auroc": 0.573597312703583,
+              "family": "FAK",
+              "n": 3150,
+              "negatives": 3070,
+              "positives": 80
+            },
+            {
+              "auprc": 0.012708834040355778,
+              "auroc": 0.9791785348068817,
+              "family": "FAM20",
+              "n": 8781,
+              "negatives": 8777,
+              "positives": 4
+            },
+            {
+              "auprc": 0.01233737490245241,
+              "auroc": 0.5964489719254439,
+              "family": "FES",
+              "n": 3150,
+              "negatives": 3121,
+              "positives": 29
+            },
+            {
+              "auprc": 0.011474333816202978,
+              "auroc": 0.5601505098859596,
+              "family": "FGFR",
+              "n": 6300,
+              "negatives": 6237,
+              "positives": 63
+            },
+            {
+              "auprc": 0.012859016205934552,
+              "auroc": 0.6543882126841768,
+              "family": "FRK",
+              "n": 4725,
+              "negatives": 4683,
+              "positives": 42
+            },
+            {
+              "auprc": 0.03358248016579965,
+              "auroc": 0.7088888888888889,
+              "family": "HGFR",
+              "n": 3150,
+              "negatives": 3120,
+              "positives": 30
+            },
+            {
+              "auprc": 0.07241481009870238,
+              "auroc": 0.5800923758576989,
+              "family": "INSR",
+              "n": 4725,
+              "negatives": 4498,
+              "positives": 227
+            },
+            {
+              "auprc": 0.051196866100056374,
+              "auroc": 0.674165338588388,
+              "family": "JAK",
+              "n": 6300,
+              "negatives": 6164,
+              "positives": 136
+            },
+            {
+              "auprc": 0.006088579217421397,
+              "auroc": 0.5792557150451887,
+              "family": "LTKR",
+              "n": 3150,
+              "negatives": 3135,
+              "positives": 15
+            },
+            {
+              "auprc": null,
+              "auroc": null,
+              "family": "MuSK",
+              "n": 1575,
+              "negatives": 1575,
+              "positives": 0
+            },
+            {
+              "auprc": 0.005509412672450671,
+              "auroc": 0.6455922170312168,
+              "family": "NGFR",
+              "n": 4725,
+              "negatives": 4709,
+              "positives": 16
+            },
+            {
+              "auprc": 0.10369547042367401,
+              "auroc": 0.7989251918286443,
+              "family": "Other",
+              "n": 474174,
+              "negatives": 471889,
+              "positives": 2285
+            },
+            {
+              "auprc": 0.009093539908930732,
+              "auroc": 0.5295502081902389,
+              "family": "PDGFR",
+              "n": 7875,
+              "negatives": 7809,
+              "positives": 66
+            },
+            {
+              "auprc": 0.005548288951495221,
+              "auroc": 0.6253051787957301,
+              "family": "PDHK",
+              "n": 26343,
+              "negatives": 26286,
+              "positives": 57
+            },
+            {
+              "auprc": 0.20907347764574327,
+              "auroc": 0.8263763625880188,
+              "family": "PIKK",
+              "n": 43905,
+              "negatives": 42941,
+              "positives": 964
+            },
+            {
+              "auprc": 0.011772743791688413,
+              "auroc": 0.5435701880238617,
+              "family": "RETR",
+              "n": 1575,
+              "negatives": 1558,
+              "positives": 17
+            },
+            {
+              "auprc": 0.007313067282441572,
+              "auroc": 0.5015984654731458,
+              "family": "ROSR",
+              "n": 1575,
+              "negatives": 1564,
+              "positives": 11
+            },
+            {
+              "auprc": 0.13988743064623008,
+              "auroc": 0.5548403080122165,
+              "family": "SRC",
+              "n": 12600,
+              "negatives": 11192,
+              "positives": 1408
+            },
+            {
+              "auprc": 0.00599917143397819,
+              "auroc": 0.7671029215070666,
+              "family": "STE",
+              "n": 342459,
+              "negatives": 341880,
+              "positives": 579
+            },
+            {
+              "auprc": 0.14216393549639603,
+              "auroc": 0.7001206537238126,
+              "family": "SYK",
+              "n": 3150,
+              "negatives": 3039,
+              "positives": 111
+            },
+            {
+              "auprc": 0.0024923106223722225,
+              "auroc": 0.28652731270928083,
+              "family": "TAMR",
+              "n": 4725,
+              "negatives": 4708,
+              "positives": 17
+            },
+            {
+              "auprc": 0.012737553830186831,
+              "auroc": 0.49858928794113977,
+              "family": "TEC",
+              "n": 7875,
+              "negatives": 7776,
+              "positives": 99
+            },
+            {
+              "auprc": 0.002401998217336783,
+              "auroc": 0.5055626191989828,
+              "family": "TIER",
+              "n": 1575,
+              "negatives": 1573,
+              "positives": 2
+            },
+            {
+              "auprc": 0.001617584771970505,
+              "auroc": 0.6050846295168295,
+              "family": "TKL",
+              "n": 245868,
+              "negatives": 245553,
+              "positives": 315
+            },
+            {
+              "auprc": 0.011625132537237909,
+              "auroc": 0.6393822645944887,
+              "family": "VEGFR",
+              "n": 4725,
+              "negatives": 4712,
+              "positives": 13
+            }
+          ],
+          "pooled": {
+            "auprc": 0.0388020434338529,
+            "auroc": 0.8151235679688519,
+            "brier": 0.006721823838076005,
+            "log_loss": 0.035872766791353435,
+            "n": 2853741,
+            "negatives": 2834059,
+            "positives": 19682
+          },
+          "precision_at": [
+            {
+              "k": 1,
+              "mean": 0.07744302819621475,
+              "units": 10356,
+              "units_used": 10356
+            },
+            {
+              "k": 3,
+              "mean": 0.07734646581691906,
+              "units": 10356,
+              "units_used": 10356
+            },
+            {
+              "k": 10,
+              "mean": 0.054297025878720546,
+              "units": 10356,
+              "units_used": 10356
+            }
+          ],
+          "primary": false,
+          "reliability": [
+            {
+              "hi": 0.1,
+              "lo": 0.0,
+              "mean_predicted": 0.006839965952318718,
+              "n": 2852648,
+              "observed": 0.0068609937153129305
+            },
+            {
+              "hi": 0.2,
+              "lo": 0.1,
+              "mean_predicted": 0.12590738191040704,
+              "n": 1088,
+              "observed": 0.10110294117647059
+            },
+            {
+              "hi": 0.3,
+              "lo": 0.2,
+              "mean_predicted": 0.2857142857142857,
+              "n": 5,
+              "observed": 0.0
+            },
+            {
+              "hi": 0.4,
+              "lo": 0.3,
+              "mean_predicted": null,
+              "n": 0,
+              "observed": null
+            },
+            {
+              "hi": 0.5,
+              "lo": 0.4,
+              "mean_predicted": null,
+              "n": 0,
+              "observed": null
+            },
+            {
+              "hi": 0.6,
+              "lo": 0.5,
+              "mean_predicted": null,
+              "n": 0,
+              "observed": null
+            },
+            {
+              "hi": 0.7,
+              "lo": 0.6,
+              "mean_predicted": null,
+              "n": 0,
+              "observed": null
+            },
+            {
+              "hi": 0.8,
+              "lo": 0.7,
+              "mean_predicted": null,
+              "n": 0,
+              "observed": null
+            },
+            {
+              "hi": 0.9,
+              "lo": 0.8,
+              "mean_predicted": null,
+              "n": 0,
+              "observed": null
+            },
+            {
+              "hi": 1.0,
+              "lo": 0.9,
+              "mean_predicted": null,
+              "n": 0,
+              "observed": null
+            }
+          ]
+        }
+      },
+      "uses": {
+        "gate": false,
+        "omnipath": false,
+        "string": true
+      }
+    },
+    {
+      "candidates": 48,
+      "chosen_on_all_rows": {
+        "candidate": {
+          "omnipath_variant": "raw",
+          "r": 0.1,
+          "string_threshold": 900,
+          "string_variant": "raw"
+        },
+        "inner_score": 0.03652730384767441,
+        "lambda": 100.00000000000004,
+        "note": "chosen by the inner folds on all rows (no held-out data); its performance is the nested estimate above"
+      },
+      "id": "A4",
+      "name": "motif + OmniPath + STRING",
+      "splits": {
+        "kinase": {
+          "assignment": {
+            "rows_per_fold": [
+              571197,
+              570528,
+              571197,
+              571197,
+              569622
+            ],
+            "seed": 1
+          },
+          "choice_summary": {
+            "folds_per_choice": [
+              {
+                "folds": 2,
+                "omnipath_variant": "raw",
+                "r": 0.1,
+                "string_threshold": 900,
+                "string_variant": "raw"
+              },
+              {
+                "folds": 3,
+                "omnipath_variant": "raw",
+                "r": 0.1,
+                "string_threshold": 900,
+                "string_variant": "dc"
+              }
+            ],
+            "most_frequent": {
+              "omnipath_variant": "raw",
+              "r": 0.1,
+              "string_threshold": 900,
+              "string_variant": "dc"
+            },
+            "most_frequent_in_folds": 3
+          },
+          "coverage": {
+            "covered": 6,
+            "fraction": 0.0005793742757821553,
+            "sites": 10356,
+            "threshold": 0.5
+          },
+          "fold_choices": [
+            {
+              "candidate_inner_scores": [
+                0.037020523833247124,
+                0.03721485822982333,
+                0.03755021371453889,
+                0.03746544662936365,
+                0.03706914975992749,
+                0.037318350590287916,
+                0.03761388108842552,
+                0.0375278643535253,
+                0.0371003788756905,
+                0.03742719655848478,
+                0.03764991047189701,
+                0.03761449553309373,
+                0.03713238905822319,
+                0.03754863064336417,
+                0.037655309366731046,
+                0.03766332644195786,
+                0.03713360601786962,
+                0.03722295044653474,
+                0.037399295441599985,
+                0.03749750137455182,
+                0.037148488120519824,
+                0.03731543364145581,
+                0.03746185861185141,
+                0.03756020644378817,
+                0.037174732918609774,
+                0.03740406892292366,
+                0.03750108636369799,
+                0.03762358640705453,
+                0.03721064597864973,
+                0.037468836726518774,
+                0.03750886667258478,
+                0.037647551638939986,
+                0.03671330852122492,
+                0.03671373412738848,
+                0.03684846714638028,
+                0.036941204905326624,
+                0.036742446493584,
+                0.036812248881169754,
+                0.03691344302352527,
+                0.036979203787796955,
+                0.036800697945192876,
+                0.03689173350432993,
+                0.036962613359573376,
+                0.037008263410822126,
+                0.0368909168145016,
+                0.03694998833659147,
+                0.03698817418319649,
+                0.037007502878670176
+              ],
+              "chosen": {
+                "omnipath_variant": "raw",
+                "r": 0.1,
+                "string_threshold": 900,
+                "string_variant": "raw"
+              },
+              "fold": 0,
+              "inner_score": 0.03671330852122492,
+              "isotonic": true,
+              "lambda": 9.999999999999993,
+              "n_test": 571197,
+              "n_test_groups": 79,
+              "n_test_positives": 3486,
+              "n_train": 2282544,
+              "nonconverged_fits": 0
+            },
+            {
+              "candidate_inner_scores": [
+                0.03594260446109169,
+                0.03610682781281425,
+                0.036332355361323725,
+                0.03624580804563619,
+                0.03601243071494779,
+                0.03616523915937059,
+                0.03636310626608854,
+                0.036254513426101136,
+                0.036050800536754614,
+                0.03626183076937118,
+                0.0364134307760366,
+                0.036288413913994795,
+                0.03607671351589422,
+                0.0363711434174772,
+                0.03642439857777776,
+                0.036418420612202095,
+                0.035911934574493695,
+                0.036022687993157755,
+                0.036123140796581035,
+                0.03621576961552478,
+                0.03595512046727712,
+                0.036074749259022695,
+                0.03617895913339179,
+                0.03626959804752671,
+                0.0359873656497589,
+                0.03615751124026172,
+                0.03622939910870176,
+                0.036331865116829246,
+                0.036024795634746094,
+                0.03622515292708309,
+                0.0362497847264164,
+                0.03639083743345366,
+                0.03564036503804525,
+                0.03563661723944477,
+                0.035688263169623764,
+                0.03576546280741078,
+                0.03564336148571687,
+                0.03570214626343628,
+                0.03576908510283581,
+                0.03580208766634735,
+                0.03568845101442984,
+                0.03577460775927265,
+                0.03582836156749568,
+                0.03585347360325563,
+                0.03576957452356932,
+                0.03583428719681107,
+                0.035855798347884445,
+                0.035871689801668064
+              ],
+              "chosen": {
+                "omnipath_variant": "raw",
+                "r": 0.1,
+                "string_threshold": 900,
+                "string_variant": "dc"
+              },
+              "fold": 1,
+              "inner_score": 0.03563661723944477,
+              "isotonic": true,
+              "lambda": 100.00000000000004,
+              "n_test": 570528,
+              "n_test_groups": 74,
+              "n_test_positives": 4224,
+              "n_train": 2283213,
+              "nonconverged_fits": 0
+            },
+            {
+              "candidate_inner_scores": [
+                0.03705900467608656,
+                0.03720141687665486,
+                0.03743543107991785,
+                0.037202590439747114,
+                0.037143082617695646,
+                0.03728390063194186,
+                0.03750571561763862,
+                0.03731441246687196,
+                0.03717948494081081,
+                0.037370286259408886,
+                0.0375950927048667,
+                0.03747441101870737,
+                0.03720630890446336,
+                0.037478691167098635,
+                0.03762871108612231,
+                0.0375569390495621,
+                0.03708694191594102,
+                0.037191348954105814,
+                0.03739905199035135,
+                0.03736687393474711,
+                0.03714632195639848,
+                0.037290099964399075,
+                0.03744859331733034,
+                0.03745788381456885,
+                0.0371729933167889,
+                0.03737107148394582,
+                0.03746910072131289,
+                0.037536361085962984,
+                0.03719688881016876,
+                0.03743112418440812,
+                0.037465176386919784,
+                0.037585282652614,
+                0.03666679258632307,
+                0.03668190645912116,
+                0.036860855007302545,
+                0.03690461428372331,
+                0.03672132486470177,
+                0.03678406075479016,
+                0.03689700436631364,
+                0.03695893478831408,
+                0.03677339056977482,
+                0.036859161727349654,
+                0.0369306770268255,
+                0.036976415674064615,
+                0.036854107632074355,
+                0.0369136554817961,
+                0.03694447888952721,
+                0.03696037858755749
+              ],
+              "chosen": {
+                "omnipath_variant": "raw",
+                "r": 0.1,
+                "string_threshold": 900,
+                "string_variant": "raw"
+              },
+              "fold": 2,
+              "inner_score": 0.03666679258632307,
+              "isotonic": true,
+              "lambda": 0.001,
+              "n_test": 571197,
+              "n_test_groups": 79,
+              "n_test_positives": 3642,
+              "n_train": 2282544,
+              "nonconverged_fits": 0
+            },
+            {
+              "candidate_inner_scores": [
+                0.03338347796284421,
+                0.03355889644126764,
+                0.03367044802632672,
+                0.03340974465323948,
+                0.033432661247115684,
+                0.03360654079433143,
+                0.03371203343676129,
+                0.033462575666098386,
+                0.03345879074691551,
+                0.033693591120827836,
+                0.0337395087814606,
+                0.033518830094299595,
+                0.03347757525152196,
+                0.033789981917723845,
+                0.0338023811010343,
+                0.033639254606587544,
+                0.03339792179735818,
+                0.03349024100789368,
+                0.03355035156029473,
+                0.033462536758733105,
+                0.03340186395467791,
+                0.03354078703278702,
+                0.03362529065138506,
+                0.03356264639427452,
+                0.03341390442563779,
+                0.03361973449307,
+                0.03368458487693978,
+                0.03363292782016238,
+                0.03343701400264803,
+                0.03368584991404124,
+                0.03372576768503176,
+                0.03369225271088624,
+                0.03308796065479947,
+                0.033075250217067295,
+                0.03309265587497499,
+                0.03312794731109432,
+                0.03309738776822281,
+                0.03313857304009337,
+                0.03318150022941354,
+                0.03318825046957673,
+                0.03314992125377464,
+                0.033209801325961345,
+                0.03325282882741091,
+                0.03324852604677676,
+                0.03324854290884546,
+                0.0332665263383365,
+                0.033290090479894056,
+                0.0332958192564831
+              ],
+              "chosen": {
+                "omnipath_variant": "raw",
+                "r": 0.1,
+                "string_threshold": 900,
+                "string_variant": "dc"
+              },
+              "fold": 3,
+              "inner_score": 0.033075250217067295,
+              "isotonic": true,
+              "lambda": 100.00000000000004,
+              "n_test": 571197,
+              "n_test_groups": 79,
+              "n_test_positives": 5590,
+              "n_train": 2282544,
+              "nonconverged_fits": 0
+            },
+            {
+              "candidate_inner_scores": [
+                0.03899050269001987,
+                0.0391494990262241,
+                0.03939871622107731,
+                0.039269638020308265,
+                0.03897754588417465,
+                0.0391742839809138,
+                0.039455609704832285,
+                0.03936669625537292,
+                0.03897499007366526,
+                0.03925405278558632,
+                0.03948261758714853,
+                0.0394542565479428,
+                0.038974027490512056,
+                0.03932833063323424,
+                0.039443393191835686,
+                0.039515005768366515,
+                0.03892464637325605,
+                0.038967711180455215,
+                0.03910609574033553,
+                0.03922783564411777,
+                0.038897515797292885,
+                0.039017853111110286,
+                0.03916190968144709,
+                0.03928324508750501,
+                0.03888970027094122,
+                0.039100723073987154,
+                0.039194493473704205,
+                0.03932547834171654,
+                0.038902522407024416,
+                0.03916580615920043,
+                0.03920885265943157,
+                0.039331147718875664,
+                0.0385545283879287,
+                0.03849618064627127,
+                0.038553368440057,
+                0.038703030798108884,
+                0.038533501496776625,
+                0.0385483946458551,
+                0.03863633235880298,
+                0.03871749978706527,
+                0.03856747079893277,
+                0.03861763809411939,
+                0.03868676428445714,
+                0.03872888076774881,
+                0.03864476981568183,
+                0.03867296880553209,
+                0.038714496173920275,
+                0.03872762273241606
+              ],
+              "chosen": {
+                "omnipath_variant": "raw",
+                "r": 0.1,
+                "string_threshold": 900,
+                "string_variant": "dc"
+              },
+              "fold": 4,
+              "inner_score": 0.03849618064627127,
+              "isotonic": true,
+              "lambda": 100.00000000000004,
+              "n_test": 569622,
+              "n_test_groups": 78,
+              "n_test_positives": 2740,
+              "n_train": 2284119,
+              "nonconverged_fits": 0
+            }
+          ],
+          "fold_summary": {
+            "auprc": {
+              "max": 0.06318309024756642,
+              "mean": 0.03894853463337684,
+              "min": 0.0213811394078883,
+              "n": 5,
+              "n_null": 0,
+              "sd": 0.018159235453766416
+            },
+            "auroc": {
+              "max": 0.828064388991981,
+              "mean": 0.811619288227238,
+              "min": 0.7917736181136331,
+              "n": 5,
+              "n_null": 0,
+              "sd": 0.014208527315587033
+            }
+          },
+          "folds": [
+            {
+              "auprc": 0.0213811394078883,
+              "auroc": 0.7917736181136331,
+              "brier": 0.006049819973844567,
+              "fold": 0,
+              "log_loss": 0.034048748805256004,
+              "n": 571197,
+              "negatives": 567711,
+              "positives": 3486
+            },
+            {
+              "auprc": 0.06318309024756642,
+              "auroc": 0.8124244787385853,
+              "brier": 0.00716500572936384,
+              "fold": 1,
+              "log_loss": 0.03783412391636001,
+              "n": 570528,
+              "negatives": 566304,
+              "positives": 4224
+            },
+            {
+              "auprc": 0.036063617923556064,
+              "auroc": 0.828064388991981,
+              "brier": 0.006236256361940812,
+              "fold": 2,
+              "log_loss": 0.03357833063109633,
+              "n": 571197,
+              "negatives": 567555,
+              "positives": 3642
+            },
+            {
+              "auprc": 0.051333771576723815,
+              "auroc": 0.8212602595265226,
+              "brier": 0.009484277566831671,
+              "fold": 3,
+              "log_loss": 0.048213095759052,
+              "n": 571197,
+              "negatives": 565607,
+              "positives": 5590
+            },
+            {
+              "auprc": 0.022781054011149587,
+              "auroc": 0.8045736957654674,
+              "brier": 0.004766335755169796,
+              "fold": 4,
+              "log_loss": 0.027637588907571863,
+              "n": 569622,
+              "negatives": 566882,
+              "positives": 2740
+            }
+          ],
+          "grouping": "kinase",
+          "outer_folds": 5,
+          "per_family": [
+            {
+              "auprc": 0.08949596688851909,
+              "auroc": 0.5438207682952009,
+              "family": "ABL",
+              "n": 3150,
+              "negatives": 2923,
+              "positives": 227
+            },
+            {
+              "auprc": 0.014684607515493284,
+              "auroc": 0.8013734511661808,
+              "family": "ACK",
+              "n": 3150,
+              "negatives": 3136,
+              "positives": 14
+            },
+            {
+              "auprc": 0.04371259278453628,
+              "auroc": 0.7778252576235826,
+              "family": "AGC",
+              "n": 456612,
+              "negatives": 452213,
+              "positives": 4399
+            },
+            {
+              "auprc": 0.0023590669783500433,
+              "auroc": 0.765110972742799,
+              "family": "Alpha",
+              "n": 35124,
+              "negatives": 35103,
+              "positives": 21
+            },
+            {
+              "auprc": 0.012764968544780911,
+              "auroc": 0.8030438109909679,
+              "family": "CAMK",
+              "n": 518079,
+              "negatives": 516664,
+              "positives": 1415
+            },
+            {
+              "auprc": 0.017507096193033173,
+              "auroc": 0.6978899522528721,
+              "family": "CK1",
+              "n": 96591,
+              "negatives": 95922,
+              "positives": 669
+            },
+            {
+              "auprc": 0.04222584903311096,
+              "auroc": 0.8123597786837025,
+              "family": "CMGC",
+              "n": 482955,
+              "negatives": 476935,
+              "positives": 6020
+            },
+            {
+              "auprc": 0.03272566762282964,
+              "auroc": 0.5350222387515939,
+              "family": "CSK",
+              "n": 3150,
+              "negatives": 3064,
+              "positives": 86
+            },
+            {
+              "auprc": 0.006594422043010753,
+              "auroc": 0.9274936467598475,
+              "family": "DDR",
+              "n": 3150,
+              "negatives": 3148,
+              "positives": 2
+            },
+            {
+              "auprc": 0.001227934908790224,
+              "auroc": 0.5365308897010788,
+              "family": "EPHR",
+              "n": 18900,
+              "negatives": 18879,
+              "positives": 21
+            },
+            {
+              "auprc": 0.061486672362655745,
+              "auroc": 0.5605217142525604,
+              "family": "ErbB",
+              "n": 4725,
+              "negatives": 4503,
+              "positives": 222
+            },
+            {
+              "auprc": 0.03502877103453624,
+              "auroc": 0.5826750814332248,
+              "family": "FAK",
+              "n": 3150,
+              "negatives": 3070,
+              "positives": 80
+            },
+            {
+              "auprc": 0.011801631617028317,
+              "auroc": 0.9787797652956591,
+              "family": "FAM20",
+              "n": 8781,
+              "negatives": 8777,
+              "positives": 4
+            },
+            {
+              "auprc": 0.01288566668180405,
+              "auroc": 0.6186677567976665,
+              "family": "FES",
+              "n": 3150,
+              "negatives": 3121,
+              "positives": 29
+            },
+            {
+              "auprc": 0.011183624952123388,
+              "auroc": 0.540073193512347,
+              "family": "FGFR",
+              "n": 6300,
+              "negatives": 6237,
+              "positives": 63
+            },
+            {
+              "auprc": 0.013994221426731103,
+              "auroc": 0.6391634381704849,
+              "family": "FRK",
+              "n": 4725,
+              "negatives": 4683,
+              "positives": 42
+            },
+            {
+              "auprc": 0.023533127376507552,
+              "auroc": 0.687857905982906,
+              "family": "HGFR",
+              "n": 3150,
+              "negatives": 3120,
+              "positives": 30
+            },
+            {
+              "auprc": 0.07252470901402733,
+              "auroc": 0.5689890563206751,
+              "family": "INSR",
+              "n": 4725,
+              "negatives": 4498,
+              "positives": 227
+            },
+            {
+              "auprc": 0.04651301115765386,
+              "auroc": 0.6857995428865901,
+              "family": "JAK",
+              "n": 6300,
+              "negatives": 6164,
+              "positives": 136
+            },
+            {
+              "auprc": 0.005577314486015984,
+              "auroc": 0.5606166932482722,
+              "family": "LTKR",
+              "n": 3150,
+              "negatives": 3135,
+              "positives": 15
+            },
+            {
+              "auprc": null,
+              "auroc": null,
+              "family": "MuSK",
+              "n": 1575,
+              "negatives": 1575,
+              "positives": 0
+            },
+            {
+              "auprc": 0.005333224501917655,
+              "auroc": 0.6478087173497558,
+              "family": "NGFR",
+              "n": 4725,
+              "negatives": 4709,
+              "positives": 16
+            },
+            {
+              "auprc": 0.08378241863039922,
+              "auroc": 0.7934528315737642,
+              "family": "Other",
+              "n": 474174,
+              "negatives": 471889,
+              "positives": 2285
+            },
+            {
+              "auprc": 0.010999160622879535,
+              "auroc": 0.5605895683690536,
+              "family": "PDGFR",
+              "n": 7875,
+              "negatives": 7809,
+              "positives": 66
+            },
+            {
+              "auprc": 0.00448218406981854,
+              "auroc": 0.6562335230147194,
+              "family": "PDHK",
+              "n": 26343,
+              "negatives": 26286,
+              "positives": 57
+            },
+            {
+              "auprc": 0.196206607981349,
+              "auroc": 0.8217175771716495,
+              "family": "PIKK",
+              "n": 43905,
+              "negatives": 42941,
+              "positives": 964
+            },
+            {
+              "auprc": 0.013721335131816809,
+              "auroc": 0.5754738352337083,
+              "family": "RETR",
+              "n": 1575,
+              "negatives": 1558,
+              "positives": 17
+            },
+            {
+              "auprc": 0.015377194160644,
+              "auroc": 0.5538828179493142,
+              "family": "ROSR",
+              "n": 1575,
+              "negatives": 1564,
+              "positives": 11
+            },
+            {
+              "auprc": 0.1359036243844195,
+              "auroc": 0.5505175165702775,
+              "family": "SRC",
+              "n": 12600,
+              "negatives": 11192,
+              "positives": 1408
+            },
+            {
+              "auprc": 0.005650551236150891,
+              "auroc": 0.7567685502270994,
+              "family": "STE",
+              "n": 342459,
+              "negatives": 341880,
+              "positives": 579
+            },
+            {
+              "auprc": 0.13644060164236715,
+              "auroc": 0.717418306756905,
+              "family": "SYK",
+              "n": 3150,
+              "negatives": 3039,
+              "positives": 111
+            },
+            {
+              "auprc": 0.0025428063915342437,
+              "auroc": 0.2872519866060273,
+              "family": "TAMR",
+              "n": 4725,
+              "negatives": 4708,
+              "positives": 17
+            },
+            {
+              "auprc": 0.013697059121090028,
+              "auroc": 0.5175715488215489,
+              "family": "TEC",
+              "n": 7875,
+              "negatives": 7776,
+              "positives": 99
+            },
+            {
+              "auprc": 0.002361679294658397,
+              "auroc": 0.5100127145581691,
+              "family": "TIER",
+              "n": 1575,
+              "negatives": 1573,
+              "positives": 2
+            },
+            {
+              "auprc": 0.0016128063335953944,
+              "auroc": 0.6066042574845155,
+              "family": "TKL",
+              "n": 245868,
+              "negatives": 245553,
+              "positives": 315
+            },
+            {
+              "auprc": 0.0053264738528320124,
+              "auroc": 0.6283547734099517,
+              "family": "VEGFR",
+              "n": 4725,
+              "negatives": 4712,
+              "positives": 13
+            }
+          ],
+          "pooled": {
+            "auprc": 0.035182670472866745,
+            "auroc": 0.8084570333434192,
+            "brier": 0.006741328989679993,
+            "log_loss": 0.03626676922309991,
+            "n": 2853741,
+            "negatives": 2834059,
+            "positives": 19682
+          },
+          "precision_at": [
+            {
+              "k": 1,
+              "mean": 0.19018442497395993,
+              "units": 51780,
+              "units_used": 16321
+            },
+            {
+              "k": 3,
+              "mean": 0.13898249698751713,
+              "units": 51780,
+              "units_used": 16321
+            },
+            {
+              "k": 10,
+              "mean": 0.07920470559401667,
+              "units": 51780,
+              "units_used": 16321
+            }
+          ],
+          "primary": true,
+          "reliability": [
+            {
+              "hi": 0.1,
+              "lo": 0.0,
+              "mean_predicted": 0.006798146329562146,
+              "n": 2851337,
+              "observed": 0.00685923831521844
+            },
+            {
+              "hi": 0.2,
+              "lo": 0.1,
+              "mean_predicted": 0.11426950003607331,
+              "n": 2387,
+              "observed": 0.05194805194805195
+            },
+            {
+              "hi": 0.3,
+              "lo": 0.2,
+              "mean_predicted": 0.22619047619047622,
+              "n": 7,
+              "observed": 0.0
+            },
+            {
+              "hi": 0.4,
+              "lo": 0.3,
+              "mean_predicted": 0.3333333333333333,
+              "n": 4,
+              "observed": 0.0
+            },
+            {
+              "hi": 0.5,
+              "lo": 0.4,
+              "mean_predicted": null,
+              "n": 0,
+              "observed": null
+            },
+            {
+              "hi": 0.6,
+              "lo": 0.5,
+              "mean_predicted": 0.5,
+              "n": 6,
+              "observed": 0.0
+            },
+            {
+              "hi": 0.7,
+              "lo": 0.6,
+              "mean_predicted": null,
+              "n": 0,
+              "observed": null
+            },
+            {
+              "hi": 0.8,
+              "lo": 0.7,
+              "mean_predicted": null,
+              "n": 0,
+              "observed": null
+            },
+            {
+              "hi": 0.9,
+              "lo": 0.8,
+              "mean_predicted": null,
+              "n": 0,
+              "observed": null
+            },
+            {
+              "hi": 1.0,
+              "lo": 0.9,
+              "mean_predicted": null,
+              "n": 0,
+              "observed": null
+            }
+          ]
+        },
+        "protein": {
+          "assignment": {
+            "rows_per_fold": [
+              570763,
+              570765,
+              570691,
+              570758,
+              570764
+            ],
+            "seed": 1
+          },
+          "choice_summary": {
+            "folds_per_choice": [
+              {
+                "folds": 2,
+                "omnipath_variant": "raw",
+                "r": 0.1,
+                "string_threshold": 900,
+                "string_variant": "raw"
+              },
+              {
+                "folds": 3,
+                "omnipath_variant": "raw",
+                "r": 0.1,
+                "string_threshold": 900,
+                "string_variant": "dc"
+              }
+            ],
+            "most_frequent": {
+              "omnipath_variant": "raw",
+              "r": 0.1,
+              "string_threshold": 900,
+              "string_variant": "dc"
+            },
+            "most_frequent_in_folds": 3
+          },
+          "coverage": {
+            "covered": 6,
+            "fraction": 0.0005793742757821553,
+            "sites": 10356,
+            "threshold": 0.5
+          },
+          "fold_choices": [
+            {
+              "candidate_inner_scores": [
+                0.036562364177219815,
+                0.03655264375857711,
+                0.0368076221842923,
+                0.03665959630652618,
+                0.03672905913423583,
+                0.036586269694807015,
+                0.03685540076396128,
+                0.036740404940508245,
+                0.0367557060024041,
+                0.03665106327497039,
+                0.03689414039497651,
+                0.036800573442253244,
+                0.03669504661927062,
+                0.03674531839560139,
+                0.0369063520180131,
+                0.03686944192771612,
+                0.03638999250219994,
+                0.03642176010695493,
+                0.03654514974112962,
+                0.036644506196779045,
+                0.036495132842076214,
+                0.03648961445871236,
+                0.036604187095558315,
+                0.03670310197186893,
+                0.03654341266552577,
+                0.036573325066360754,
+                0.036651083611457164,
+                0.03676592270825589,
+                0.036574357391785974,
+                0.03664195774301668,
+                0.036671115504728215,
+                0.03680641153330779,
+                0.03595674676155122,
+                0.035950327990899776,
+                0.036020439058054195,
+                0.03616893475198949,
+                0.03598197853593181,
+                0.03602272895166982,
+                0.03609014864131478,
+                0.03618434038864284,
+                0.036033826863655784,
+                0.036097841737679874,
+                0.03614791051618511,
+                0.03620379078674592,
+                0.036114339998666624,
+                0.03615809938338398,
+                0.036179900742685844,
+                0.036213921350083854
+              ],
+              "chosen": {
+                "omnipath_variant": "raw",
+                "r": 0.1,
+                "string_threshold": 900,
+                "string_variant": "dc"
+              },
+              "fold": 0,
+              "inner_score": 0.035950327990899776,
+              "isotonic": true,
+              "lambda": 1.0,
+              "n_test": 570763,
+              "n_test_groups": 627,
+              "n_test_positives": 3907,
+              "n_train": 2282978,
+              "nonconverged_fits": 0
+            },
+            {
+              "candidate_inner_scores": [
+                0.03607855265413186,
+                0.03644082082568342,
+                0.036638096087303326,
+                0.036383090378292814,
+                0.03608775944028584,
+                0.03651953247182808,
+                0.03665621352328436,
+                0.03643517245929327,
+                0.03609896049586741,
+                0.03664277177375751,
+                0.036684415904818184,
+                0.036456221325145276,
+                0.036105291042313005,
+                0.03676534889468439,
+                0.03676020812988739,
+                0.036543261971216844,
+                0.0362441134199382,
+                0.036451328580990934,
+                0.03652362029690912,
+                0.036440057665011454,
+                0.03622499422968571,
+                0.036507243649249205,
+                0.03658088054053961,
+                0.03650837370293335,
+                0.03621673147423758,
+                0.03659632829583463,
+                0.03662978100299361,
+                0.0365630352681159,
+                0.03621281997881788,
+                0.03666124087656427,
+                0.03667230274936011,
+                0.03661457624096057,
+                0.0359747070332498,
+                0.035966725598218084,
+                0.035999348023817906,
+                0.036017122467798396,
+                0.03599601651198471,
+                0.03603915654595225,
+                0.03607478214656668,
+                0.036067979679429825,
+                0.036063662743213765,
+                0.036112707184729954,
+                0.03614205844357885,
+                0.036119888387537755,
+                0.036187356977046385,
+                0.03617110259797446,
+                0.03618180014779454,
+                0.03617968138479158
+              ],
+              "chosen": {
+                "omnipath_variant": "raw",
+                "r": 0.1,
+                "string_threshold": 900,
+                "string_variant": "dc"
+              },
+              "fold": 1,
+              "inner_score": 0.035966725598218084,
+              "isotonic": true,
+              "lambda": 1.0,
+              "n_test": 570765,
+              "n_test_groups": 629,
+              "n_test_positives": 3868,
+              "n_train": 2282976,
+              "nonconverged_fits": 0
+            },
+            {
+              "candidate_inner_scores": [
+                0.03603500081585214,
+                0.03599064499420525,
+                0.036295045289255624,
+                0.03615437911811978,
+                0.036160676932585734,
+                0.03599804042653214,
+                0.03632909413058746,
+                0.03626138187304679,
+                0.036189447641620597,
+                0.03607267930713508,
+                0.03634207411099532,
+                0.036331679204803215,
+                0.036091027285743586,
+                0.036166726925639006,
+                0.036254231413873364,
+                0.03635581000541892,
+                0.035875937915818765,
+                0.035849255102214664,
+                0.036025625370780565,
+                0.03613928724465492,
+                0.035990355213131806,
+                0.03590513972332701,
+                0.03604172592154692,
+                0.03622677154696267,
+                0.03602498403022674,
+                0.03598823958830832,
+                0.036056205056331066,
+                0.03624592964878747,
+                0.03601291254843279,
+                0.03605044186164988,
+                0.03606956752901306,
+                0.03625053992278997,
+                0.03535363446733598,
+                0.03535938142068729,
+                0.03543724624735191,
+                0.03560467866151012,
+                0.03538973926542,
+                0.03543436911941423,
+                0.035505150678074415,
+                0.035597080459678396,
+                0.03543665294313973,
+                0.035504341115683395,
+                0.03554823966601981,
+                0.03557452441851023,
+                0.035522109627107265,
+                0.03555842530403527,
+                0.0355731967123649,
+                0.035582409484537524
+              ],
+              "chosen": {
+                "omnipath_variant": "raw",
+                "r": 0.1,
+                "string_threshold": 900,
+                "string_variant": "raw"
+              },
+              "fold": 2,
+              "inner_score": 0.03535363446733598,
+              "isotonic": true,
+              "lambda": 1.0,
+              "n_test": 570691,
+              "n_test_groups": 628,
+              "n_test_positives": 4155,
+              "n_train": 2283050,
+              "nonconverged_fits": 0
+            },
+            {
+              "candidate_inner_scores": [
+                0.03663185832846415,
+                0.036529203426829256,
+                0.03664166721199258,
+                0.036346051982511854,
+                0.03674871100204702,
+                0.036562633323900556,
+                0.0367194704362526,
+                0.03644709502992434,
+                0.03671907261928921,
+                0.03663220004375778,
+                0.03681932126785294,
+                0.03656147755460482,
+                0.03664348327977539,
+                0.036752292726107846,
+                0.036816549932307784,
+                0.036723773916233514,
+                0.03645010652386852,
+                0.036432876032275706,
+                0.036508669578013,
+                0.03647466250400592,
+                0.03653032548166365,
+                0.03649348021982302,
+                0.03658754503834479,
+                0.03657760089799902,
+                0.036538498634663796,
+                0.03657417338785093,
+                0.036643023507571634,
+                0.03668106560629237,
+                0.0365104933743607,
+                0.03663959521838145,
+                0.0366613675722784,
+                0.036760923865617585,
+                0.035980241402105914,
+                0.03595856205478589,
+                0.036001215593026485,
+                0.03603489622629714,
+                0.03603301195811087,
+                0.03602951143513175,
+                0.03609178482572139,
+                0.03611202540358969,
+                0.036078849677151206,
+                0.03610145171068499,
+                0.03614792393717387,
+                0.036170346734859894,
+                0.036104599753060795,
+                0.03615880727796278,
+                0.036175072670910746,
+                0.03618762079969362
+              ],
+              "chosen": {
+                "omnipath_variant": "raw",
+                "r": 0.1,
+                "string_threshold": 900,
+                "string_variant": "dc"
+              },
+              "fold": 3,
+              "inner_score": 0.03595856205478589,
+              "isotonic": true,
+              "lambda": 1.0,
+              "n_test": 570758,
+              "n_test_groups": 628,
+              "n_test_positives": 3939,
+              "n_train": 2282983,
+              "nonconverged_fits": 0
+            },
+            {
+              "candidate_inner_scores": [
+                0.03667801535671015,
+                0.03662569665856404,
+                0.03694371610194836,
+                0.03683104066657812,
+                0.036788918165212445,
+                0.03674220075559458,
+                0.03698778872648445,
+                0.03690425304789609,
+                0.03680892654408336,
+                0.03684621116558974,
+                0.03704436416869447,
+                0.03700688025888639,
+                0.03677934039909515,
+                0.0369647721157334,
+                0.03706674362007751,
+                0.03707758505822942,
+                0.03652112008934149,
+                0.036561194306359006,
+                0.03676022516039269,
+                0.03682457214388073,
+                0.036606260693856765,
+                0.036686468030395575,
+                0.03682801742922229,
+                0.036896940982514226,
+                0.0366311217120071,
+                0.036776943048069756,
+                0.03687049400244369,
+                0.03697086095771236,
+                0.03663611591585827,
+                0.036845132352003554,
+                0.036881036047153516,
+                0.03702654469371834,
+                0.036071313936262416,
+                0.03608205685490012,
+                0.03623232731830853,
+                0.036305224033069954,
+                0.03613983315731373,
+                0.03620616223283888,
+                0.03630800824883797,
+                0.03635715113900565,
+                0.03620172201687167,
+                0.03629180613804873,
+                0.03636274748448377,
+                0.036407190603097946,
+                0.036295044112989464,
+                0.036354560611869854,
+                0.036383707818772155,
+                0.03640729881143455
+              ],
+              "chosen": {
+                "omnipath_variant": "raw",
+                "r": 0.1,
+                "string_threshold": 900,
+                "string_variant": "raw"
+              },
+              "fold": 4,
+              "inner_score": 0.036071313936262416,
+              "isotonic": true,
+              "lambda": 1.0,
+              "n_test": 570764,
+              "n_test_groups": 628,
+              "n_test_positives": 3813,
+              "n_train": 2282977,
+              "nonconverged_fits": 0
+            }
+          ],
+          "fold_summary": {
+            "auprc": {
+              "max": 0.04077119706149579,
+              "mean": 0.03753440611461352,
+              "min": 0.035748003216173545,
+              "n": 5,
+              "n_null": 0,
+              "sd": 0.002092112375011801
+            },
+            "auroc": {
+              "max": 0.8227370377770599,
+              "mean": 0.8148422619582514,
+              "min": 0.8035966350329548,
+              "n": 5,
+              "n_null": 0,
+              "sd": 0.007435103266535082
+            }
+          },
+          "folds": [
+            {
+              "auprc": 0.03708652065377485,
+              "auroc": 0.8227370377770599,
+              "brier": 0.0066746300447812395,
+              "fold": 0,
+              "log_loss": 0.03551228905934529,
+              "n": 570763,
+              "negatives": 566856,
+              "positives": 3907
+            },
+            {
+              "auprc": 0.035748003216173545,
+              "auroc": 0.8130128894557481,
+              "brier": 0.0066173735214376615,
+              "fold": 1,
+              "log_loss": 0.03555010256535768,
+              "n": 570765,
+              "negatives": 566897,
+              "positives": 3868
+            },
+            {
+              "auprc": 0.035780841221063286,
+              "auroc": 0.8035966350329548,
+              "brier": 0.007106153070523578,
+              "fold": 2,
+              "log_loss": 0.03804863517072112,
+              "n": 570691,
+              "negatives": 566536,
+              "positives": 4155
+            },
+            {
+              "auprc": 0.04077119706149579,
+              "auroc": 0.8202223083579905,
+              "brier": 0.006713718852353176,
+              "fold": 3,
+              "log_loss": 0.035640588414783014,
+              "n": 570758,
+              "negatives": 566819,
+              "positives": 3939
+            },
+            {
+              "auprc": 0.038285468420560104,
+              "auroc": 0.8146424391675036,
+              "brier": 0.006516169788789771,
+              "fold": 4,
+              "log_loss": 0.03490732920454069,
+              "n": 570764,
+              "negatives": 566951,
+              "positives": 3813
+            }
+          ],
+          "grouping": "protein",
+          "outer_folds": 5,
+          "per_family": [
+            {
+              "auprc": 0.1039654595485584,
+              "auroc": 0.5783833518456839,
+              "family": "ABL",
+              "n": 3150,
+              "negatives": 2923,
+              "positives": 227
+            },
+            {
+              "auprc": 0.016690242791175022,
+              "auroc": 0.8051316508746356,
+              "family": "ACK",
+              "n": 3150,
+              "negatives": 3136,
+              "positives": 14
+            },
+            {
+              "auprc": 0.04377584182966267,
+              "auroc": 0.7786876921220137,
+              "family": "AGC",
+              "n": 456612,
+              "negatives": 452213,
+              "positives": 4399
+            },
+            {
+              "auprc": 0.0024741849152685094,
+              "auroc": 0.7786697107695313,
+              "family": "Alpha",
+              "n": 35124,
+              "negatives": 35103,
+              "positives": 21
+            },
+            {
+              "auprc": 0.012668342329603205,
+              "auroc": 0.803628819139739,
+              "family": "CAMK",
+              "n": 518079,
+              "negatives": 516664,
+              "positives": 1415
+            },
+            {
+              "auprc": 0.01651799715644545,
+              "auroc": 0.7048317066535345,
+              "family": "CK1",
+              "n": 96591,
+              "negatives": 95922,
+              "positives": 669
+            },
+            {
+              "auprc": 0.046730575770166524,
+              "auroc": 0.8238727905315388,
+              "family": "CMGC",
+              "n": 482955,
+              "negatives": 476935,
+              "positives": 6020
+            },
+            {
+              "auprc": 0.033984271701211204,
+              "auroc": 0.5725662608537252,
+              "family": "CSK",
+              "n": 3150,
+              "negatives": 3064,
+              "positives": 86
+            },
+            {
+              "auprc": 0.009827768841461023,
+              "auroc": 0.9336086404066074,
+              "family": "DDR",
+              "n": 3150,
+              "negatives": 3148,
+              "positives": 2
+            },
+            {
+              "auprc": 0.0012316369111280666,
+              "auroc": 0.5177017043376491,
+              "family": "EPHR",
+              "n": 18900,
+              "negatives": 18879,
+              "positives": 21
+            },
+            {
+              "auprc": 0.06109931344804244,
+              "auroc": 0.5599035077715957,
+              "family": "ErbB",
+              "n": 4725,
+              "negatives": 4503,
+              "positives": 222
+            },
+            {
+              "auprc": 0.03420948304486099,
+              "auroc": 0.5775366449511401,
+              "family": "FAK",
+              "n": 3150,
+              "negatives": 3070,
+              "positives": 80
+            },
+            {
+              "auprc": 0.012553896012616654,
+              "auroc": 0.9787655235274012,
+              "family": "FAM20",
+              "n": 8781,
+              "negatives": 8777,
+              "positives": 4
+            },
+            {
+              "auprc": 0.011324674674950056,
+              "auroc": 0.5897645538012795,
+              "family": "FES",
+              "n": 3150,
+              "negatives": 3121,
+              "positives": 29
+            },
+            {
+              "auprc": 0.011221633752394782,
+              "auroc": 0.5544077713389882,
+              "family": "FGFR",
+              "n": 6300,
+              "negatives": 6237,
+              "positives": 63
+            },
+            {
+              "auprc": 0.01297846798816016,
+              "auroc": 0.6533281474024587,
+              "family": "FRK",
+              "n": 4725,
+              "negatives": 4683,
+              "positives": 42
+            },
+            {
+              "auprc": 0.020731463646639445,
+              "auroc": 0.6729326923076923,
+              "family": "HGFR",
+              "n": 3150,
+              "negatives": 3120,
+              "positives": 30
+            },
+            {
+              "auprc": 0.0704314709761068,
+              "auroc": 0.5820697598345226,
+              "family": "INSR",
+              "n": 4725,
+              "negatives": 4498,
+              "positives": 227
+            },
+            {
+              "auprc": 0.04959849827578719,
+              "auroc": 0.6715881112341108,
+              "family": "JAK",
+              "n": 6300,
+              "negatives": 6164,
+              "positives": 136
+            },
+            {
+              "auprc": 0.005933365456552072,
+              "auroc": 0.5720893141945773,
+              "family": "LTKR",
+              "n": 3150,
+              "negatives": 3135,
+              "positives": 15
+            },
+            {
+              "auprc": null,
+              "auroc": null,
+              "family": "MuSK",
+              "n": 1575,
+              "negatives": 1575,
+              "positives": 0
+            },
+            {
+              "auprc": 0.005590594204839504,
+              "auroc": 0.6476693565512848,
+              "family": "NGFR",
+              "n": 4725,
+              "negatives": 4709,
+              "positives": 16
+            },
+            {
+              "auprc": 0.09663630629211557,
+              "auroc": 0.7955379499387426,
+              "family": "Other",
+              "n": 474174,
+              "negatives": 471889,
+              "positives": 2285
+            },
+            {
+              "auprc": 0.009976008401556363,
+              "auroc": 0.5489906750951699,
+              "family": "PDGFR",
+              "n": 7875,
+              "negatives": 7809,
+              "positives": 66
+            },
+            {
+              "auprc": 0.010471120489674133,
+              "auroc": 0.6723647836017038,
+              "family": "PDHK",
+              "n": 26343,
+              "negatives": 26286,
+              "positives": 57
+            },
+            {
+              "auprc": 0.1948446638761579,
+              "auroc": 0.8234790889864226,
+              "family": "PIKK",
+              "n": 43905,
+              "negatives": 42941,
+              "positives": 964
+            },
+            {
+              "auprc": 0.01625564705419016,
+              "auroc": 0.5965793249263762,
+              "family": "RETR",
+              "n": 1575,
+              "negatives": 1558,
+              "positives": 17
+            },
+            {
+              "auprc": 0.007333713806882966,
+              "auroc": 0.5123517786561265,
+              "family": "ROSR",
+              "n": 1575,
+              "negatives": 1564,
+              "positives": 11
+            },
+            {
+              "auprc": 0.13934395268560662,
+              "auroc": 0.5549743323152901,
+              "family": "SRC",
+              "n": 12600,
+              "negatives": 11192,
+              "positives": 1408
+            },
+            {
+              "auprc": 0.005774335078812817,
+              "auroc": 0.7564873028603598,
+              "family": "STE",
+              "n": 342459,
+              "negatives": 341880,
+              "positives": 579
+            },
+            {
+              "auprc": 0.1354416967192232,
+              "auroc": 0.7020683072015748,
+              "family": "SYK",
+              "n": 3150,
+              "negatives": 3039,
+              "positives": 111
+            },
+            {
+              "auprc": 0.002427300735873964,
+              "auroc": 0.2774938777550102,
+              "family": "TAMR",
+              "n": 4725,
+              "negatives": 4708,
+              "positives": 17
+            },
+            {
+              "auprc": 0.013099867963166202,
+              "auroc": 0.5033176414349254,
+              "family": "TEC",
+              "n": 7875,
+              "negatives": 7776,
+              "positives": 99
+            },
+            {
+              "auprc": 0.0024739242384568387,
+              "auroc": 0.5235219326128417,
+              "family": "TIER",
+              "n": 1575,
+              "negatives": 1573,
+              "positives": 2
+            },
+            {
+              "auprc": 0.0016350557116858893,
+              "auroc": 0.6066173474720713,
+              "family": "TKL",
+              "n": 245868,
+              "negatives": 245553,
+              "positives": 315
+            },
+            {
+              "auprc": 0.00843558025573673,
+              "auroc": 0.6388598667885594,
+              "family": "VEGFR",
+              "n": 4725,
+              "negatives": 4712,
+              "positives": 13
+            }
+          ],
+          "pooled": {
+            "auprc": 0.038080086754243216,
+            "auroc": 0.8142248839850047,
+            "brier": 0.006725599326009317,
+            "log_loss": 0.03593173535857328,
+            "n": 2853741,
+            "negatives": 2834059,
+            "positives": 19682
+          },
+          "precision_at": [
+            {
+              "k": 1,
+              "mean": 0.07493240633449208,
+              "units": 10356,
+              "units_used": 10356
+            },
+            {
+              "k": 3,
+              "mean": 0.07589803012746359,
+              "units": 10356,
+              "units_used": 10356
+            },
+            {
+              "k": 10,
+              "mean": 0.053736964078797765,
+              "units": 10356,
+              "units_used": 10356
+            }
+          ],
+          "primary": false,
+          "reliability": [
+            {
+              "hi": 0.1,
+              "lo": 0.0,
+              "mean_predicted": 0.006782260215684485,
+              "n": 2852003,
+              "observed": 0.00684992266838429
+            },
+            {
+              "hi": 0.2,
+              "lo": 0.1,
+              "mean_predicted": 0.11327008802332464,
+              "n": 1728,
+              "observed": 0.08449074074074074
+            },
+            {
+              "hi": 0.3,
+              "lo": 0.2,
+              "mean_predicted": 0.2153846153846154,
+              "n": 2,
+              "observed": 0.0
+            },
+            {
+              "hi": 0.4,
+              "lo": 0.3,
+              "mean_predicted": 0.3,
+              "n": 2,
+              "observed": 0.0
+            },
+            {
+              "hi": 0.5,
+              "lo": 0.4,
+              "mean_predicted": null,
+              "n": 0,
+              "observed": null
+            },
+            {
+              "hi": 0.6,
+              "lo": 0.5,
+              "mean_predicted": null,
+              "n": 0,
+              "observed": null
+            },
+            {
+              "hi": 0.7,
+              "lo": 0.6,
+              "mean_predicted": null,
+              "n": 0,
+              "observed": null
+            },
+            {
+              "hi": 0.8,
+              "lo": 0.7,
+              "mean_predicted": 0.75,
+              "n": 6,
+              "observed": 0.0
+            },
+            {
+              "hi": 0.9,
+              "lo": 0.8,
+              "mean_predicted": null,
+              "n": 0,
+              "observed": null
+            },
+            {
+              "hi": 1.0,
+              "lo": 0.9,
+              "mean_predicted": null,
+              "n": 0,
+              "observed": null
+            }
+          ]
+        }
+      },
+      "uses": {
+        "gate": false,
+        "omnipath": true,
+        "string": true
+      }
+    }
+  ],
+  "arms_not_run": [
+    {
+      "arm": "A5",
+      "reason": "no expression list was given"
+    }
+  ],
+  "closed_world": "Negatives are the scored kinases of the same site and kinase type that are not curated for it (a closed-world assumption). Some of them are true substrates that nobody has curated, so the probabilities are lower bounds on the truth for a link and the metrics are pessimistic. The curated pairs are also study-biased (well-studied kinases and sites are over-represented), and hub proteins are over-represented in networks.",
+  "context_configurations": [
+    {
+      "curated_pairs_masked": 11276,
+      "edges_of_curated_pairs_in_network": 11181,
+      "kinases_in_network": 389,
+      "kinases_not_in_network": 0,
+      "network": "omnipath",
+      "r": 0.1,
+      "rows_null_dc_only": 171454,
+      "rows_null_kinase_not_in_network": 0,
+      "rows_null_substrate_not_in_network": 0,
+      "rows_with_context": 2853741,
+      "string_threshold": null,
+      "walks_not_converged": 0
+    },
+    {
+      "curated_pairs_masked": 11276,
+      "edges_of_curated_pairs_in_network": 11181,
+      "kinases_in_network": 389,
+      "kinases_not_in_network": 0,
+      "network": "omnipath",
+      "r": 0.3,
+      "rows_null_dc_only": 171454,
+      "rows_null_kinase_not_in_network": 0,
+      "rows_null_substrate_not_in_network": 0,
+      "rows_with_context": 2853741,
+      "string_threshold": null,
+      "walks_not_converged": 0
+    },
+    {
+      "curated_pairs_masked": 11276,
+      "edges_of_curated_pairs_in_network": 11181,
+      "kinases_in_network": 389,
+      "kinases_not_in_network": 0,
+      "network": "omnipath",
+      "r": 0.5,
+      "rows_null_dc_only": 171454,
+      "rows_null_kinase_not_in_network": 0,
+      "rows_null_substrate_not_in_network": 0,
+      "rows_with_context": 2853741,
+      "string_threshold": null,
+      "walks_not_converged": 0
+    },
+    {
+      "curated_pairs_masked": 11276,
+      "edges_of_curated_pairs_in_network": 11181,
+      "kinases_in_network": 389,
+      "kinases_not_in_network": 0,
+      "network": "omnipath",
+      "r": 0.7,
+      "rows_null_dc_only": 171454,
+      "rows_null_kinase_not_in_network": 0,
+      "rows_null_substrate_not_in_network": 0,
+      "rows_with_context": 2853741,
+      "string_threshold": null,
+      "walks_not_converged": 0
+    },
+    {
+      "curated_pairs_masked": 11276,
+      "edges_of_curated_pairs_in_network": 11032,
+      "kinases_in_network": 388,
+      "kinases_not_in_network": 1,
+      "network": "string",
+      "r": 0.1,
+      "rows_null_dc_only": 0,
+      "rows_null_kinase_not_in_network": 8781,
+      "rows_null_substrate_not_in_network": 13802,
+      "rows_with_context": 2831158,
+      "string_threshold": 400,
+      "walks_not_converged": 0
+    },
+    {
+      "curated_pairs_masked": 11276,
+      "edges_of_curated_pairs_in_network": 11032,
+      "kinases_in_network": 388,
+      "kinases_not_in_network": 1,
+      "network": "string",
+      "r": 0.3,
+      "rows_null_dc_only": 0,
+      "rows_null_kinase_not_in_network": 8781,
+      "rows_null_substrate_not_in_network": 13802,
+      "rows_with_context": 2831158,
+      "string_threshold": 400,
+      "walks_not_converged": 0
+    },
+    {
+      "curated_pairs_masked": 11276,
+      "edges_of_curated_pairs_in_network": 11032,
+      "kinases_in_network": 388,
+      "kinases_not_in_network": 1,
+      "network": "string",
+      "r": 0.5,
+      "rows_null_dc_only": 0,
+      "rows_null_kinase_not_in_network": 8781,
+      "rows_null_substrate_not_in_network": 13802,
+      "rows_with_context": 2831158,
+      "string_threshold": 400,
+      "walks_not_converged": 0
+    },
+    {
+      "curated_pairs_masked": 11276,
+      "edges_of_curated_pairs_in_network": 11032,
+      "kinases_in_network": 388,
+      "kinases_not_in_network": 1,
+      "network": "string",
+      "r": 0.7,
+      "rows_null_dc_only": 0,
+      "rows_null_kinase_not_in_network": 8781,
+      "rows_null_substrate_not_in_network": 13802,
+      "rows_with_context": 2831158,
+      "string_threshold": 400,
+      "walks_not_converged": 0
+    },
+    {
+      "curated_pairs_masked": 11276,
+      "edges_of_curated_pairs_in_network": 10926,
+      "kinases_in_network": 371,
+      "kinases_not_in_network": 18,
+      "network": "string",
+      "r": 0.1,
+      "rows_null_dc_only": 0,
+      "rows_null_kinase_not_in_network": 150852,
+      "rows_null_substrate_not_in_network": 35735,
+      "rows_with_context": 2667154,
+      "string_threshold": 700,
+      "walks_not_converged": 0
+    },
+    {
+      "curated_pairs_masked": 11276,
+      "edges_of_curated_pairs_in_network": 10926,
+      "kinases_in_network": 371,
+      "kinases_not_in_network": 18,
+      "network": "string",
+      "r": 0.3,
+      "rows_null_dc_only": 0,
+      "rows_null_kinase_not_in_network": 150852,
+      "rows_null_substrate_not_in_network": 35735,
+      "rows_with_context": 2667154,
+      "string_threshold": 700,
+      "walks_not_converged": 0
+    },
+    {
+      "curated_pairs_masked": 11276,
+      "edges_of_curated_pairs_in_network": 10926,
+      "kinases_in_network": 371,
+      "kinases_not_in_network": 18,
+      "network": "string",
+      "r": 0.5,
+      "rows_null_dc_only": 0,
+      "rows_null_kinase_not_in_network": 150852,
+      "rows_null_substrate_not_in_network": 35735,
+      "rows_with_context": 2667154,
+      "string_threshold": 700,
+      "walks_not_converged": 0
+    },
+    {
+      "curated_pairs_masked": 11276,
+      "edges_of_curated_pairs_in_network": 10926,
+      "kinases_in_network": 371,
+      "kinases_not_in_network": 18,
+      "network": "string",
+      "r": 0.7,
+      "rows_null_dc_only": 0,
+      "rows_null_kinase_not_in_network": 150852,
+      "rows_null_substrate_not_in_network": 35735,
+      "rows_with_context": 2667154,
+      "string_threshold": 700,
+      "walks_not_converged": 0
+    },
+    {
+      "curated_pairs_masked": 11276,
+      "edges_of_curated_pairs_in_network": 10458,
+      "kinases_in_network": 335,
+      "kinases_not_in_network": 54,
+      "network": "string",
+      "r": 0.1,
+      "rows_null_dc_only": 0,
+      "rows_null_kinase_not_in_network": 445350,
+      "rows_null_substrate_not_in_network": 121796,
+      "rows_with_context": 2286595,
+      "string_threshold": 900,
+      "walks_not_converged": 0
+    },
+    {
+      "curated_pairs_masked": 11276,
+      "edges_of_curated_pairs_in_network": 10458,
+      "kinases_in_network": 335,
+      "kinases_not_in_network": 54,
+      "network": "string",
+      "r": 0.3,
+      "rows_null_dc_only": 0,
+      "rows_null_kinase_not_in_network": 445350,
+      "rows_null_substrate_not_in_network": 121796,
+      "rows_with_context": 2286595,
+      "string_threshold": 900,
+      "walks_not_converged": 0
+    },
+    {
+      "curated_pairs_masked": 11276,
+      "edges_of_curated_pairs_in_network": 10458,
+      "kinases_in_network": 335,
+      "kinases_not_in_network": 54,
+      "network": "string",
+      "r": 0.5,
+      "rows_null_dc_only": 0,
+      "rows_null_kinase_not_in_network": 445350,
+      "rows_null_substrate_not_in_network": 121796,
+      "rows_with_context": 2286595,
+      "string_threshold": 900,
+      "walks_not_converged": 0
+    },
+    {
+      "curated_pairs_masked": 11276,
+      "edges_of_curated_pairs_in_network": 10458,
+      "kinases_in_network": 335,
+      "kinases_not_in_network": 54,
+      "network": "string",
+      "r": 0.7,
+      "rows_null_dc_only": 0,
+      "rows_null_kinase_not_in_network": 445350,
+      "rows_null_substrate_not_in_network": 121796,
+      "rows_with_context": 2286595,
+      "string_threshold": 900,
+      "walks_not_converged": 0
+    }
+  ],
+  "data": {
+    "curated_pairs": 26000,
+    "curated_pairs_not_in_links": 6318,
+    "curated_pairs_seen_not_used": 0,
+    "curated_pairs_used_as_positive": 19682,
+    "duplicate_sites": 0,
+    "expression_gate": null,
+    "family": {
+      "families": 36,
+      "kinases_without_family": 0,
+      "source": "the FAMILY column of the kinome table kinome_information.tsv"
+    },
+    "kinases": 389,
+    "kinases_with_two_kin_types": 0,
+    "links_in_duplicate_sites": 0,
+    "links_in_sites_without_positive": 277778,
+    "links_of_another_kin_type": 0,
+    "links_read": 3131519,
+    "links_skipped_by_reason": {},
+    "negatives": 2834059,
+    "positives": 19682,
+    "rows": 2853741,
+    "rows_repeating_a_kinase_site_pair": 0,
+    "sites": 10356,
+    "sites_seen": 11414,
+    "sites_used": 10356,
+    "sites_without_positive": 1058,
+    "substrate_proteins": 3140
+  },
+  "format": "ptmlink-bench-results/1",
+  "inputs": {
+    "curated_resources": {
+      "BEL-Large-Corpus_ProtMapper": {
+        "licences": [],
+        "rows": 898,
+        "rows_without_licence": 898
+      },
+      "KEA": {
+        "licences": [],
+        "rows": 9600,
+        "rows_without_licence": 9600
+      },
+      "NCI-PID_ProtMapper": {
+        "licences": [],
+        "rows": 1658,
+        "rows_without_licence": 1658
+      },
+      "PhosphoSite_ProtMapper": {
+        "licences": [],
+        "rows": 9119,
+        "rows_without_licence": 9119
+      },
+      "ProtMapper": {
+        "licences": [],
+        "rows": 20702,
+        "rows_without_licence": 20702
+      },
+      "REACH_ProtMapper": {
+        "licences": [],
+        "rows": 5059,
+        "rows_without_licence": 5059
+      },
+      "RLIMS-P_ProtMapper": {
+        "licences": [],
+        "rows": 2125,
+        "rows_without_licence": 2125
+      },
+      "Reactome_ProtMapper": {
+        "licences": [],
+        "rows": 976,
+        "rows_without_licence": 976
+      },
+      "SIGNOR_ProtMapper": {
+        "licences": [],
+        "rows": 7224,
+        "rows_without_licence": 7224
+      },
+      "Sparser_ProtMapper": {
+        "licences": [],
+        "rows": 5388,
+        "rows_without_licence": 5388
+      }
+    },
+    "files": [
+      {
+        "folder": "/tmp/claude-1009/s/208093072286/scratchpad/bench10/links",
+        "manifest_sha256": "ac0fb9cde03476bfd65786a8e22bfd048892159d058dcea6f84bd105edd2954b",
+        "role": "links bundle"
+      },
+      {
+        "bytes": 30123293,
+        "file": "/tmp/claude-1009/s/208093072286/scratchpad/bench10/links/links.parquet",
+        "role": "links bundle/links.parquet",
+        "sha256": "98ff5362cde8dd67b384cc7df67aa00b382cfc0a0c005525ae574a59b9c777c7"
+      },
+      {
+        "bytes": 3903592,
+        "file": "/tmp/claude-1009/s/208093072286/scratchpad/bench10/pairs/pairs_sensitivity.csv",
+        "role": "curated pairs",
+        "sha256": "d79330a3c00d537fd8704d461ace26fe5f9a5b71bd9e3be698b87c6cebb67bdf"
+      },
+      {
+        "bytes": 5415,
+        "file": "/tmp/claude-1009/s/208093072286/scratchpad/bench10/net/omnipath_commercial/manifest.json",
+        "role": "omnipath/manifest.json",
+        "sha256": "b17e38316704cddf5beec05fb7bd39c99519359a9171a70d0657d0b6d4ef2c5b"
+      },
+      {
+        "bytes": 444651,
+        "file": "/tmp/claude-1009/s/208093072286/scratchpad/bench10/net/omnipath_commercial/nodes.parquet",
+        "role": "omnipath/nodes.parquet",
+        "sha256": "58c9e40ec5593cf0bf2c951baa09646f6686c7d15b9919a1e6d7601dd9573ba9"
+      },
+      {
+        "bytes": 864436,
+        "file": "/tmp/claude-1009/s/208093072286/scratchpad/bench10/net/omnipath_commercial/edges.parquet",
+        "role": "omnipath/edges.parquet",
+        "sha256": "83b1b7fa2bce596010313656ec65d4a58369aca96cf6145a397d54ab62616bc2"
+      },
+      {
+        "bytes": 83164437,
+        "file": "/tmp/claude-1009/s/208093072286/scratchpad/bench10/in/9606.protein.links.v12.0.txt.gz",
+        "role": "string links",
+        "sha256": "3e22f32572211aa341d5b4bd08d30c32e693e294603202120936872f87719d4f"
+      },
+      {
+        "bytes": 19777800,
+        "file": "/tmp/claude-1009/s/208093072286/scratchpad/bench10/in/9606.protein.aliases.v12.0.txt.gz",
+        "role": "string aliases",
+        "sha256": "b65f730b993ed0c1bd72edf4565d3d425db42861101b29699704810e8f125680"
+      },
+      {
+        "bytes": 144663,
+        "file": "/tmp/claude-1009/s/208093072286/scratchpad/bench10/entities_all.csv",
+        "role": "string known accessions",
+        "sha256": "c7337242ce5719e4a5f3087e98acd5e7fabbcbc195b8ac6385a1efc747d5bb5c"
+      },
+      {
+        "bytes": 31220,
+        "file": "/tmp/claude-1009/s/208093072286/scratchpad/klenv312/.venv/lib/python3.12/site-packages/kinase_library/databases/kinase_data/kinome_information.tsv",
+        "role": "kinome table",
+        "sha256": "f38b5c7d2d1fe96928d8f3c89badaa344ca01ad674fade65496a4081ed421e34"
+      }
+    ],
+    "software": {
+      "created": "2026-12-22T10:04:09Z",
+      "git_commit": "372908178cc9c3058f96bac53dcfc33508b9ef7b",
+      "git_dirty": true,
+      "ptmlink": "0.1.0",
+      "ptmlink-bench": "0.2.0-dev"
+    }
+  },
+  "interval_note": "Fold-wise: mean, sample sd, min and max over the outer folds (k values); with so few folds this is a rough spread, not a confidence interval.",
+  "label_leakage": "The context networks (OmniPath, STRING) can contain the very kinase-substrate edges that are the curated positives, so context_* can encode the label. Unless the mask is on, AUROC and AUPRC of a model with context are not clean estimates of how it ranks a pair with no such edge, and the context coefficient is inflated.",
+  "mask_curated": {
+    "edges_by_configuration": "see context_configurations (curated_pairs_masked, edges_of_curated_pairs_in_network)",
+    "mode": "held-out",
+    "note": "in each outer fold the context of the held-out rows is computed on the network without the direct edge between the kinase and the protein of each held-out curated pair; training rows keep the unmasked context"
+  },
+  "not_run": [
+    "Nothing was run on data other than the files listed under inputs.",
+    "The curated pairs and the networks can share their sources: the direct edge of each curated pair was removed as --mask-curated says (see mask_curated); indirect paths through other edges of the same literature remain (docs/benchmarks.md, benchmarks/reports/CURATED_SOURCES.md)."
+  ],
+  "paired_vs_a1": {
+    "kinase": {
+      "A2": {
+        "delta_auprc_by_fold": [
+          0.0002404448017298451,
+          -0.0014394621167007973,
+          -0.001638759384371552,
+          -0.002347136477643827,
+          -0.0004646416548519626
+        ],
+        "delta_auprc_fold_summary": {
+          "max": 0.0002404448017298451,
+          "mean": -0.0011299109663676587,
+          "min": -0.002347136477643827,
+          "n": 5,
+          "n_null": 0,
+          "sd": 0.0010194170834945124
+        },
+        "delta_auprc_pooled": -0.0007323515175936372,
+        "delta_auroc_pooled": 0.0012540328192400807,
+        "folds_compared": 5,
+        "folds_where_auprc_improved": 1
+      },
+      "A3": {
+        "delta_auprc_by_fold": [
+          0.003496850954481774,
+          0.009477445279639361,
+          0.0032215803833462106,
+          0.0029398109586241117,
+          0.0006180482473939729
+        ],
+        "delta_auprc_fold_summary": {
+          "max": 0.009477445279639361,
+          "mean": 0.003950747164697086,
+          "min": 0.0006180482473939729,
+          "n": 5,
+          "n_null": 0,
+          "sd": 0.0032943501675035424
+        },
+        "delta_auprc_pooled": 0.003925445524745063,
+        "delta_auroc_pooled": 0.019069042873480657,
+        "folds_compared": 5,
+        "folds_where_auprc_improved": 5
+      },
+      "A4": {
+        "delta_auprc_by_fold": [
+          0.0032294488911844867,
+          0.009294239397557837,
+          0.0024842284744315823,
+          0.002898835210729679,
+          -0.00033151375415981996
+        ],
+        "delta_auprc_fold_summary": {
+          "max": 0.009294239397557837,
+          "mean": 0.003515047643948753,
+          "min": -0.00033151375415981996,
+          "n": 5,
+          "n_null": 0,
+          "sd": 0.003525583798645288
+        },
+        "delta_auprc_pooled": 0.003996254927913178,
+        "delta_auroc_pooled": 0.018350182744567456,
+        "folds_compared": 5,
+        "folds_where_auprc_improved": 4
+      }
+    },
+    "protein": {
+      "A2": {
+        "delta_auprc_by_fold": [
+          -0.0006726937992042117,
+          -0.0008087261690559039,
+          -0.0007815113787965206,
+          -0.00016299184122497978,
+          -0.00005541029870811953
+        ],
+        "delta_auprc_fold_summary": {
+          "max": -0.00005541029870811953,
+          "mean": -0.0004962666973979471,
+          "min": -0.0008087261690559039,
+          "n": 5,
+          "n_null": 0,
+          "sd": 0.0003590085186905659
+        },
+        "delta_auprc_pooled": -0.0006436189762500377,
+        "delta_auroc_pooled": 0.0018481127610954218,
+        "folds_compared": 5,
+        "folds_where_auprc_improved": 0
+      },
+      "A3": {
+        "delta_auprc_by_fold": [
+          0.0042897609898975494,
+          0.004317983069423506,
+          0.0036398957327158435,
+          0.005628761473929475,
+          0.005315139031064155
+        ],
+        "delta_auprc_fold_summary": {
+          "max": 0.005628761473929475,
+          "mean": 0.004638308059406106,
+          "min": 0.0036398957327158435,
+          "n": 5,
+          "n_null": 0,
+          "sd": 0.0008154781516837219
+        },
+        "delta_auprc_pooled": 0.004655617249346336,
+        "delta_auroc_pooled": 0.018345223247404507,
+        "folds_compared": 5,
+        "folds_where_auprc_improved": 5
+      },
+      "A4": {
+        "delta_auprc_by_fold": [
+          0.0035659539491911876,
+          0.0035981871475348065,
+          0.0032195813523594186,
+          0.004312514469769491,
+          0.004676364424720129
+        ],
+        "delta_auprc_fold_summary": {
+          "max": 0.004676364424720129,
+          "mean": 0.0038745202687150066,
+          "min": 0.0032195813523594186,
+          "n": 5,
+          "n_null": 0,
+          "sd": 0.0005990223539734603
+        },
+        "delta_auprc_pooled": 0.003933660569736652,
+        "delta_auroc_pooled": 0.017446539263557326,
+        "folds_compared": 5,
+        "folds_where_auprc_improved": 5
+      }
+    }
+  },
+  "primary_split": "kinase",
+  "primary_split_note": "The primary split is the one by kinase (spec 5.4 and 5.5); the split by substrate protein is reported as well.",
+  "pynetworkin": null,
+  "run_id": "v02-sensitivity-masked",
+  "settings": {
+    "candidate_order": "STRING threshold ascending, then r ascending, then OmniPath variant (raw first), then STRING variant (raw first); a tie in the inner score goes to the earlier candidate",
+    "class_weighting": "none",
+    "coverage_threshold": 0.5,
+    "folds": 5,
+    "inner_folds": 3,
+    "isotonic": "auto",
+    "lambda": {
+      "max": 1000.0,
+      "min": 0.001,
+      "n": 7
+    },
+    "mask_curated": "held-out",
+    "max_iter": 1000,
+    "percentile_clip": 0.001,
+    "r_grid": [
+      0.1,
+      0.3,
+      0.5,
+      0.7
+    ],
+    "seed": 1,
+    "string_threshold_grid": [
+      400,
+      700,
+      900
+    ],
+    "threads_requested": null,
+    "tol": 1e-9
+  },
+  "threads": 48,
+  "timings": {
+    "fit_seconds": 2605.896128474,
+    "total_seconds": 2620.901435796
+  }
+}

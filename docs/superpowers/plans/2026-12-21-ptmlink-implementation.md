@@ -165,7 +165,7 @@ rebased onto `main`). The owner reviews, merges and tags; the agent never pushes
   `benchmarks/reports/CURATED_SOURCES.md`: each curated-pair resource used, its licence and whether its terms allow a
   derived model to be redistributed (with the source of that statement), for the owner's open decision. Outputs JSON + log per run in
   `benchmarks/results/` (aggregates only) and Markdown in `benchmarks/reports/`.
-- [ ] **10.2** Run it on at least one real public dataset the owner names (ask if none is named; otherwise use the
+- [x] **10.2** Run it on at least one real public dataset the owner names (ask if none is named; otherwise use the
   curated pairs alone). Report honestly, including arms that do not help.
 
 ## Phase 11: docs, release preparation v0.2.0
