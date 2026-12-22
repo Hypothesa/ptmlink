@@ -1,7 +1,7 @@
 cff-version: 1.2.0
 message: "If you use this software, please cite it as below, and the Kinase Library papers listed under references."
 title: "ptmlink"
-abstract: "Links PTM sites to enzymes: Kinase Library motif scores, percentiles and ranks from sequence only (version 0.1; network context and calibrated probabilities are planned for 0.2). Rust core, command line and Python bindings."
+abstract: "Links PTM sites to enzymes: Kinase Library motif scores, percentiles and ranks from sequence only (version 0.2: motif scores, optional network context from OmniPath and STRING, an expression gate and a calibration you fit yourself; no calibration is published). Rust core, command line and Python bindings."
 type: software
 url: "https://bibymaths.github.io/ptmlink/"
 authors:

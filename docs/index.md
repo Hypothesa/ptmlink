@@ -13,7 +13,7 @@ title: Home
 
 | page | what is in it |
 |---|---|
-| [Quick start](quickstart.md) | install, fetch the library, score, check; v0.2 (unreleased): context, the gate, calibration; the same in Python |
+| [Quick start](quickstart.md) | install, fetch the library, score, check; v0.2: context, the gate, calibration; the same in Python |
 | [Method](method.md) | the score, the percentile, the ranks, the batch route, the parity gate; the random walk, the gate and the calibration model of v0.2 |
 | [Data and licences](data-and-licences.md) | what is fetched, where it goes, what CC BY-NC-SA 3.0 means for outputs and for a calibration |
 | [Calibration release](calibration-release.md) | the owner's procedure for publishing a calibration (nothing is published) |

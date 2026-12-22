@@ -1,7 +1,7 @@
 # Method
 
 What ptmlink computes for a site: the v0.1 motif score, and **how it agrees with `kinase-library==1.8.0`** (the rules the
-parity gate settled and its aggregate results), then the v0.2 parts (unreleased): network context, the expression gate
+parity gate settled and its aggregate results), then the v0.2 parts : network context, the expression gate
 and the calibration. The page contains rules and counts only, no Kinase Library value. The method is the
 Kinase Library's (Johnson et al. 2023, Yaron-Barir et al. 2024; see [Data and licences](data-and-licences.md)); ptmlink
 was written from the published method and from the conventions of the package's source (file layout, rounding,

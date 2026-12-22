@@ -9,7 +9,7 @@
 [![licence: BSD-3-Clause](https://img.shields.io/badge/licence-BSD--3--Clause-1f2a44)](https://github.com/bibymaths/ptmlink/blob/main/LICENSE)
 
 <!-- --8<-- [start:body] -->
-Kinase Library motif scores, percentiles and ranks for PTM sites from sequence (released 0.1.0); network context, an expression gate and a calibrated probability on top (0.2, unreleased).
+Kinase Library motif scores, percentiles and ranks for PTM sites from sequence, with optional network context (OmniPath, STRING), an expression gate and a calibration you fit yourself (0.2.0; no calibration is published).
 
 ptmlink links each post-translational modification site to the enzymes likely to modify it. **Version 0.1 scores
 each phospho-Ser/Thr/Tyr site against the Kinase Library's measured specificity matrices** (311 Ser/Thr and 93
@@ -20,16 +20,17 @@ writes a result bundle: links, edges in [ptmweave](https://github.com/bibymaths/
 every input row with its reason if it was not scored, and a manifest with every input's sha256, the counts and the
 licences. Version 0.2 adds network context, an expression gate and a calibrated probability.
 
-**Status.** Version **0.1.0 is released** (GitHub release `v0.1.0`, crates.io and PyPI `ptmlink` 0.1.0, checked
-2026-12-22). Version **0.2.0 is planned and not released**: its code and documentation are on branch `feat/v0.2`, and the
-owner publishes it. v0.1 is **sequence only**: no cell, expression or network information, and a percentile is a rank
-against a reference, not a probability. v0.2 (unreleased) adds those inputs and a probability; read what they do and do not
-show in the [limitations](https://bibymaths.github.io/ptmlink/limitations/).
+**Status.** Version **0.2.0** (this README) adds network context, an expression gate and a calibration to the 0.1.0
+motif scores. Version 0.1.0 was released earlier (GitHub release `v0.1.0`, crates.io and PyPI `ptmlink` 0.1.0, checked
+2026-12-22). Without the optional inputs ptmlink is **sequence only**: no cell, expression or network information, and a
+percentile is a rank against a reference, not a probability. The optional inputs add context and, if you fit one, a
+probability; read what they do and do not show in the [limitations](https://bibymaths.github.io/ptmlink/limitations/).
+**No fitted calibration is published**: a published one would be a separate asset, and it does not exist yet.
 
-| version | status | what |
-|---|---|---|
-| 0.1.0 | released | Kinase Library scores, percentiles and ranks, identical to `kinase-library` 1.8.0 (batch route); CLI; Python bindings |
-| 0.2.0 | planned, unreleased (branch `feat/v0.2`) | network context from OmniPath and STRING v12 (random walk with restart), an expression gate, calibrated probabilities (`ptmlink calibrate`; **no calibration is published**, and when it is, it is a separate CC BY-NC-SA 3.0 asset), a benchmark, and a stricter rule for numbered-isoform sites (`ACC-1` is refused) |
+| version | what |
+|---|---|
+| 0.1.0 | Kinase Library scores, percentiles and ranks, identical to `kinase-library` 1.8.0 (batch route); CLI; Python bindings |
+| 0.2.0 | network context from OmniPath and STRING v12 (random walk with restart), an expression gate, calibrated probabilities (`ptmlink calibrate`; **no calibration is published**, and when it is, it is a separate CC BY-NC-SA 3.0 asset), a benchmark, and a stricter rule for numbered-isoform sites (`ACC-1` is refused: breaking for callers who relied on `-1`) |
 
 **What v0.2 adds, and what the first benchmark found.** `ptmlink score` takes a network you bring (a ptmweave network folder
 of OmniPath, and/or the STRING v12 human files) and adds four context columns (a random walk with restart from the kinase to
@@ -51,9 +52,8 @@ matrix, no tolerance) finds 0 mismatches. Numbers and rules:
 
 ## Install
 
-0.1.0 is on crates.io and PyPI: `cargo install ptmlink --features cli` and `pip install ptmlink` (Python 3.11 to 3.14).
-The v0.2 features are not in them. To use v0.2 (unreleased), build from a checkout of branch `feat/v0.2` (Rust 1.85 or
-newer):
+From the registries once 0.2.0 is published: `cargo install ptmlink --features cli` and `pip install ptmlink` (Python 3.11
+to 3.14). From a checkout (Rust 1.85 or newer):
 
 ```bash
 cargo install --path . --features cli                              # the `ptmlink` command
@@ -76,7 +76,7 @@ links = ptmlink.score("sites.csv", "human.fasta", top_k=10)   # a pyarrow.Table,
 print(links.to_pandas().head())
 ```
 
-With v0.2 (unreleased; the values after `=` are yours to choose, ptmlink has no defaults for them):
+With v0.2 (the values after `=` are yours to choose, ptmlink has no defaults for them):
 
 ```bash
 ptmlink score --sites sites.csv --sequences human.fasta --out links/ \

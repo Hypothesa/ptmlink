@@ -1,7 +1,7 @@
 # Benchmarks
 
 This page holds what was measured for **v0.1** (the agreement with `kinase-library` 1.8.0 and the speed of scoring) and
-the results of the **v0.2 benchmark** (unreleased: motif only against motif plus network context, on curated
+the results of the **v0.2 benchmark** (motif only against motif plus network context, on curated
 kinase-substrate pairs with held-out kinases; the expression gate was not run). v0.1 has no benchmark of how often a
 predicted link is real; the v0.2 one measures that on a closed-world label set and says what it does not show.
 
@@ -115,16 +115,16 @@ repository. Its steps and the data-preparation scripts are in `benchmarks/prep/R
 benchmarks/reports/BENCHMARK_v0.2.md` regenerates the tables of the report from the `results.json` files (run on
 2026-12-22 against a copy: the output is identical to the committed report).
 
-## The v0.2 benchmark (unreleased)
+## The v0.2 benchmark
 
-**Status: v0.2 (unreleased).** These are the results of one run of the harness on public data, made on 2026-12-22. Every
+**Status: v0.2.** These are the results of one run of the harness on public data, made on 2026-12-22. Every
 number below is copied from `benchmarks/results/*/results.json` (aggregates only; the tables between the markers of
 `benchmarks/reports/BENCHMARK_v0.2.md` are written by `benchmarks/prep/make_report.py` from those files, and the
 tables here are copies of them). The full report, with the per-family table and every per-fold record, is
 [`BENCHMARK_v0.2.md`](https://github.com/bibymaths/ptmlink/blob/feat/v0.2/benchmarks/reports/BENCHMARK_v0.2.md); the
 resources and their terms are in
 [`CURATED_SOURCES.md`](https://github.com/bibymaths/ptmlink/blob/feat/v0.2/benchmarks/reports/CURATED_SOURCES.md).
-The two files are on branch `feat/v0.2` until the owner merges it. **This benchmark chose no default**: the walk
+The two files are on branch `feat/v0.2` until it is merged to `main`. **This benchmark chose no default**: the walk
 parameters and the STRING threshold have none in 0.2.0 (see "Candidate values, not defaults" below).
 
 ### What was run

@@ -2,10 +2,11 @@
 
 ## 1. Install
 
-!!! note "0.1.0 is released; v0.2 is not"
-    ptmlink 0.1.0 is on crates.io and PyPI (checked 2026-12-22). Everything marked **(v0.2)** below (network context, the
-    expression gate, calibration, `ptmlink context`, `ptmlink calibrate`, `fetch calibration`) is **unreleased**: it is on
-    branch `feat/v0.2` and needs a build from a checkout until the owner publishes 0.2.0.
+!!! note "Versions"
+    This page describes ptmlink 0.2.0. Everything marked **(v0.2)** below (network context, the expression gate,
+    calibration, `ptmlink context`, `ptmlink calibrate`, `fetch calibration`) is new in 0.2.0; 0.1.0 has none of it. Once
+    0.2.0 is published, `cargo install ptmlink --features cli` and `pip install ptmlink` install it; before that, and for
+    development, build from a checkout. No calibration is published, so `fetch calibration` has nothing to download yet.
 
 From a checkout of <https://github.com/bibymaths/ptmlink> (Rust 1.85 or newer):
 
@@ -14,7 +15,7 @@ cargo install --path . --features cli                          # the `ptmlink` c
 python -m pip install maturin pyarrow && (cd ptmlink-py && maturin develop --release)       # `import ptmlink`
 ```
 
-The released 0.1.0 (without the v0.2 features):
+From the registries (once 0.2.0 is published; 0.1.0 is there now and lacks the v0.2 features):
 
 ```bash
 cargo install ptmlink --features cli     # the command line
@@ -92,7 +93,7 @@ The bundle holds `links.parquet` (one row per site and kinase kept), `edges.parq
 network format v1 edges, one per kinase accession and site, with a `score_kind` column), `sites.csv` (every input row, used or not, and why) and `manifest.json`; see
 [Formats](formats.md).
 
-## 6. Add network context (v0.2, unreleased)
+## 6. Add network context (v0.2)
 
 Context says how close a kinase is to the site's protein in a protein network: a random walk with restart from the
 kinase. It needs a network you bring (ptmlink never downloads one) and the walk parameters, which have **no default in
@@ -123,7 +124,7 @@ accession; a network you did not give has null columns. The summary and `manifes
 STRING is CC BY 4.0: the manifest credits it and lists the changes ptmlink made. **Read the leakage warning before you
 trust the numbers**: a context value can encode the curated label ([Limitations](limitations.md)).
 
-## 7. Flag the kinases your study detected (v0.2, unreleased)
+## 7. Flag the kinases your study detected (v0.2)
 
 The gate marks each link by whether its **kinase** is in a list of the proteins detected in your study. The list is one
 column, `uniprot`, of UniProt accessions (the header is exactly `uniprot`; `.csv`, `.tsv`, `.txt` or `.parquet`):
@@ -139,7 +140,7 @@ ptmlink score --sites sites.csv --sequences human.fasta --out links/ --expressed
 in the table. Any other column or an accession that is not canonical stops the run with the line numbers. The gate was
 **not benchmarked** (no defensible public expression list; [Benchmarks](benchmarks.md)). See [Method](method.md).
 
-## 8. Fit and apply a calibration (v0.2, unreleased)
+## 8. Fit and apply a calibration (v0.2)
 
 A calibration gives each link a **probability**, learned from curated kinase-site pairs you bring (a table with the columns
 `source_id`, `target_id`, `evidence_class` = `curated`, `source_db`, `reference` and optionally `licence`; any other
@@ -177,7 +178,7 @@ curated for a site, a closed-world assumption: some are real substrates nobody c
 bounds. A calibration is derived from the Kinase Library (CC BY-NC-SA 3.0) and from the curated pairs' licences: keep it out
 of any BSD package or repository.
 
-## 9. Get a published calibration (v0.2, unreleased)
+## 9. Get a published calibration (v0.2)
 
 **No calibration is published.** `ptmlink fetch calibration` downloads the `calibration-<version>.json` that the owner
 attaches to a release, and checks it against a sha256 pinned in ptmlink (or given with `--sha256`) before it is cached:
@@ -227,7 +228,7 @@ print(links.to_pandas().head())                                              # n
 print(ptmlink.check("links/").ok, ptmlink.read("links/").manifest["counts"]["sites"])
 ```
 
-`ptmlink.fetch()` does what `ptmlink fetch kinase-library` does. With v0.2 (unreleased):
+`ptmlink.fetch()` does what `ptmlink fetch kinase-library` does. With v0.2:
 `ptmlink.score(..., omnipath="omnipath-net/", rwr=(R, T, M))` returns the links with the context columns;
 `ptmlink.context("links/", omnipath=..., rwr=...)` adds them to an existing bundle;
 `ptmlink.score(..., expressed=detected_accessions)` adds the `gate` column (a path, a list or a pandas Series of the

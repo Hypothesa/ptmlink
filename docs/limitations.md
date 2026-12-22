@@ -1,7 +1,7 @@
 # Limitations
 
-What ptmlink is, and is not. v0.1.0 is released; the parts marked **(v0.2)** (network context, the expression gate, the
-calibration and the benchmark) are **unreleased**. The list is drawn from the reports of the implementation, the review of
+What ptmlink is, and is not. The parts marked **(v0.2)** (network context, the expression gate, the calibration and the
+benchmark) are new in 0.2.0; without them ptmlink is the sequence-only scorer of 0.1.0. The list is drawn from the reports of the implementation, the review of
 each phase and the v0.2 benchmark; what was not run is listed at the end.
 
 ## What the scores mean
@@ -10,7 +10,7 @@ each phase and the v0.2 benchmark; what was not run is listed at the end.
   knows nothing about the cell, the tissue, which kinases are expressed or active, localisation, scaffolds,
   structure, or the interaction network. A high percentile says the sequence fits the kinase's motif better than most
   of the reference phosphoproteome does; it does **not** say the kinase modifies the site. Network context, an
-  expression gate and a calibrated probability are added by v0.2 (unreleased), with the limits below.
+  expression gate and a calibrated probability are added by v0.2, with the limits below.
 - **The expression gate is a flag from a list you bring, not a measurement of the kinase.** `gate` says whether the
   kinase's accession is in a list of proteins you give. Detected phosphosites are not evidence that the kinase is
   expressed, so the list must be proteins detected in the study (for example a total proteome); a list of the proteins
@@ -20,7 +20,7 @@ each phase and the v0.2 benchmark; what was not run is listed at the end.
 - **Kinases only.** The data model says `enzyme`, but v0.1 has the 311 Ser/Thr and 93 tyrosine matrices of the
   Kinase Library (78 of the tyrosine ones are canonical, scored by default). No phosphatases and no other enzymes.
 - **Phosphorylation of Ser, Thr and Tyr only.** Other residues and other modifications are counted as unused rows.
-## Network context, calibration and the benchmark (v0.2, unreleased)
+## Network context, calibration and the benchmark (v0.2)
 
 What the first benchmark ([Benchmarks](benchmarks.md), 2026-12-22, curated SIGNOR pairs, whole kinases held out, the
 held-out pairs' own network edges masked) supports, in one place: **motif only is already a useful ranker** (AUROC 0.8131

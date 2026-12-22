@@ -6,11 +6,11 @@ released, and the results come back as `pyarrow` tables. The wheels are built wi
 only installs on Python 3.11 to 3.13 (its pinned dependencies), while ptmlink scores with its own implementation and
 reads the package's files, which need no Python at all.
 
-!!! note "Not published yet"
-    ptmlink 0.1.0 is released; **v0.2 (this page's context, gate and calibration functions) is unreleased**. Until the owner
-    publishes it, build the bindings from a checkout of branch `feat/v0.2`: `cd ptmlink-py && maturin develop --release`.
-    `pip install ptmlink` (it needs `pyarrow>=14`; `pip install "ptmlink[pandas]"` adds pandas) gives the released 0.1.0
-    without them.
+!!! note "Versions"
+    This page describes ptmlink 0.2.0. `pip install ptmlink` (it needs `pyarrow>=14`; `pip install "ptmlink[pandas]"` adds
+    pandas) installs it once it is published; until then, and for development, build the bindings from a checkout:
+    `cd ptmlink-py && maturin develop --release`. The context, gate and calibration arguments are new in 0.2.0; 0.1.0 has
+    none of them.
 
 ```python
 import ptmlink

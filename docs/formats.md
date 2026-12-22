@@ -137,7 +137,7 @@ can take them as predicted edges, plus one column of ptmlink's own, `score_kind`
 | `licence` | `CC BY-NC-SA 3.0` |
 | `score_kind` | `percentile` without a calibration (as in v0.1), `probability` only when `score --calibration` was used (string). The column is ptmlink's addition to format v1, see [Integration](INTEGRATION.md) |
 
-**With a calibration (v0.2, unreleased).** `edges.parquet` has the same columns, `score` is the probability in [0, 1] and
+**With a calibration (v0.2).** `edges.parquet` has the same columns, `score` is the probability in [0, 1] and
 `score_kind` is `probability`; the edge of an (enzyme, site) pair is then the link with the highest probability (ties: the
 higher log2 score, then the smaller matrix name), and the manifest's `edges.dedup_rule` says so. A bundle without a
 calibration never has `score_kind = probability` (`check` fails a bundle that has it without a `calibration` block). Per

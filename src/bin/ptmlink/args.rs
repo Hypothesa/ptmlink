@@ -8,7 +8,7 @@ const ABOUT: &str =
     "Link PTM sites to the kinases likely to modify them: Kinase Library motif scores";
 
 const LONG_ABOUT: &str = "\
-Link PTM sites to the kinases likely to modify them. v0.1 scores each phospho-Ser/Thr/Tyr site against the \
+Link PTM sites to the kinases likely to modify them. ptmlink scores each phospho-Ser/Thr/Tyr site against the \
 Kinase Library matrices (log2 score, percentile, ranks) and writes a result bundle: links.parquet (and links.csv), \
 edges.parquet in ptmweave format v1, sites.csv (every input row, used or not, with its reason) and manifest.json. \
 With a network (OmniPath through ptmweave, and/or STRING v12) the links also get context columns, a random walk with \
@@ -70,7 +70,7 @@ pub enum ProgressMode {
     None,
 }
 
-/// The subcommands (`calibrate` and `benchmark` arrive later in v0.2).
+/// The subcommands.
 #[derive(Subcommand, Debug)]
 pub enum Command {
     /// Get data ptmlink needs (the Kinase Library).
