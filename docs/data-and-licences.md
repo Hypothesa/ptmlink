@@ -94,3 +94,10 @@ scores and from curated pairs, so it will be released **separately** from the co
 if an input requires it), as a GitHub release asset with its own Zenodo record, never inside the crate, the wheels or
 the repository. Which curated-pair resources go into it is still an open decision of the owner. The calibration is
 not in 0.1.0.
+
+`ptmlink fetch calibration` (`ptmlink.fetch_calibration`) is how a user gets the published file: it downloads
+`calibration-<version>.json` from the GitHub release of that version, checks the bytes against a sha256 **pinned in
+ptmlink** (`CALIBRATION_PINS` in `src/fetch.rs`, empty until the owner publishes a calibration) or given with
+`--sha256`, validates the file, and refuses one whose licence block does not name CC BY-NC-SA 3.0. It prints the licence
+terms (non-commercial, attribution, share-alike) every time. The file is stored in the user's cache, never in ptmlink.
+The owner's procedure for publishing it is `docs/calibration-release.md`.

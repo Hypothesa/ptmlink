@@ -21,6 +21,7 @@ __all__ = [
     "check",
     "context",
     "fetch",
+    "fetch_calibration",
     "read",
     "score",
 ]
@@ -106,6 +107,15 @@ def fetch(
     version: str = ...,
     cache: _PathLike | None = None,
     from_installed: _PathLike | None = None,
+    force: bool = False,
+    progress: _Progress | None = None,
+) -> dict[str, Any]: ...
+
+def fetch_calibration(
+    version: str | None = None,
+    cache: _PathLike | None = None,
+    sha256: str | None = None,
+    from_file: _PathLike | None = None,
     force: bool = False,
     progress: _Progress | None = None,
 ) -> dict[str, Any]: ...

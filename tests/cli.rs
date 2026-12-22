@@ -410,6 +410,116 @@ fn fetch_from_installed_with_a_bad_path_fails_clearly() {
         .stderr(predicate::str::contains("--from-installed takes"));
 }
 
+// (8b) fetch calibration: offline paths only (nothing is published, so there is nothing to download). The calibration
+// here is INVENTED and minimal: it passes the loader, it is not a fit of anything.
+
+fn invented_calibration(licence: &str) -> String {
+    serde_json::json!({
+        "format": "ptmlink-calibration/1",
+        "generator": {"name": "ptmlink", "version": "9.9.9", "git_commit": null},
+        "created": "2026-12-22T00:00:00Z",
+        "requires": {
+            "links_format": "ptmlink-links/1",
+            "matrix": {"package": "kinase-library", "version": "9.9.9", "sdist_sha256": null},
+            "scoring": {"parity": false, "score_decimals": 6, "percentile_decimals": 6, "include_noncanonical": false},
+            "networks": {}, "rwr": null, "gate": false
+        },
+        "settings": {}, "parameters": {}, "context_selection": {}, "folds": {}, "metrics": {}, "data": {}, "inputs": {},
+        "model": {
+            "kind": "logistic", "intercept": -1.0, "percentile_clip": 0.001, "context": [], "gate": false,
+            "features": [
+                {"name": "logit_percentile", "mean": 0.0, "sd": 1.0, "coefficient": 0.5, "constant_in_training": false},
+                {"name": "log2_score", "mean": 0.0, "sd": 1.0, "coefficient": 0.25, "constant_in_training": false}
+            ],
+            "isotonic": {"used": false}
+        },
+        "licence": {"licence": licence}
+    })
+    .to_string()
+}
+
+#[test]
+fn fetch_calibration_without_a_pin_says_so_and_prints_the_licence() {
+    let dir = tempfile::tempdir().unwrap();
+    ptmlink()
+        .args(["fetch", "calibration", "--version", "9.9.9", "--cache"])
+        .arg(dir.path())
+        .assert()
+        .failure()
+        .code(1)
+        .stderr(predicate::str::contains("CC BY-NC-SA 3.0"))
+        .stderr(predicate::str::contains("non-commercial"))
+        .stderr(predicate::str::contains(
+            "no calibration is published for this ptmlink version",
+        ))
+        .stderr(predicate::str::contains("--sha256 <hex>"));
+    assert!(!dir.path().join("calibration").exists());
+}
+
+#[test]
+fn fetch_calibration_from_file_installs_and_score_can_name_the_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("mine.json");
+    fs::write(&file, invented_calibration("CC BY-NC-SA 3.0")).unwrap();
+    let cache = dir.path().join("cache");
+    ptmlink()
+        .args(["fetch", "calibration", "--from-file"])
+        .arg(&file)
+        .arg("--cache")
+        .arg(&cache)
+        .assert()
+        .success()
+        .stderr(predicate::str::contains("non-commercial"))
+        .stdout(predicate::str::contains("installed from a local file"))
+        .stdout(predicate::str::contains(
+            "calibration/9.9.9/calibration.json",
+        ))
+        .stdout(predicate::str::contains("computed here"))
+        .stdout(predicate::str::contains("--calibration"));
+    assert!(cache.join("calibration/9.9.9/calibration.json").is_file());
+    assert!(cache.join("calibration/9.9.9/provenance.json").is_file());
+    // Again: reused, nothing written.
+    ptmlink()
+        .args(["fetch", "calibration", "--from-file"])
+        .arg(&file)
+        .arg("--cache")
+        .arg(&cache)
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("already installed"));
+}
+
+#[test]
+fn fetch_calibration_from_file_refuses_a_wrong_licence_and_a_wrong_sha() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("cache");
+    let file = dir.path().join("mit.json");
+    fs::write(&file, invented_calibration("MIT")).unwrap();
+    ptmlink()
+        .args(["fetch", "calibration", "--from-file"])
+        .arg(&file)
+        .arg("--cache")
+        .arg(&cache)
+        .assert()
+        .failure()
+        .code(1)
+        .stderr(predicate::str::contains("does not name CC BY-NC-SA 3.0"));
+    let good = dir.path().join("good.json");
+    fs::write(&good, invented_calibration("CC BY-NC-SA 3.0")).unwrap();
+    ptmlink()
+        .args(["fetch", "calibration", "--sha256"])
+        .arg("0".repeat(64))
+        .arg("--from-file")
+        .arg(&good)
+        .arg("--cache")
+        .arg(&cache)
+        .assert()
+        .failure()
+        .code(1)
+        .stderr(predicate::str::contains("sha256 mismatch"));
+    assert!(!cache.join("calibration/9.9.9").exists());
+}
+
 // (9) help snapshots: plain text goldens, one per command, with no machine-specific paths.
 
 const HELP_CASES: &[(&str, &[&str])] = &[
@@ -419,6 +529,7 @@ const HELP_CASES: &[(&str, &[&str])] = &[
         "fetch_kinase_library",
         &["fetch", "kinase-library", "--help"],
     ),
+    ("fetch_calibration", &["fetch", "calibration", "--help"]),
     ("inspect", &["inspect", "--help"]),
     ("score", &["score", "--help"]),
     ("context", &["context", "--help"]),

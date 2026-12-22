@@ -115,6 +115,17 @@ closed-world assumption (see [Method](method.md)): the probabilities are lower b
 the Kinase Library (CC BY-NC-SA 3.0) and from the curated pairs' licences: do not put it in a package or a repository of
 BSD code.** The API is additive: nothing that 0.1 or the context and gate functions accept has changed.
 
+`fetch_calibration(version=None, cache=None, sha256=None, from_file=None, force=False, progress=None)` is the Python form
+of `ptmlink fetch calibration`: it downloads the published `calibration-<version>.json` (a GitHub release asset of
+`bibymaths/ptmlink`, never part of the crate or the wheels), checks its sha256 against the one pinned in ptmlink (or
+`sha256`) **before** anything is cached, validates it and refuses it unless its licence block names CC BY-NC-SA 3.0, and
+stores it as `<cache>/calibration/<version>/calibration.json` with a `provenance.json`. It returns a dict whose `path`
+is what `score(calibration=...)` takes, and it raises a `PtmlinkWarning` with the licence terms (non-commercial,
+attribution, share-alike) on every call. `from_file` installs a local file after the same checks and no network. **No
+calibration is published yet**: the pin table is empty, so the call fails with `FetchError` ("no calibration is
+published for this ptmlink version; fit your own with `ptmlink calibrate` or pass --sha256 <hex> for a file you trust")
+unless you give `sha256` or `from_file`.
+
 ## `fetch`, `read`, `check`
 
 ```python

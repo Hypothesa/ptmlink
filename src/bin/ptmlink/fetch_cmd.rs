@@ -1,9 +1,9 @@
 //! `ptmlink fetch kinase-library`: the only command that uses the network (through `ptmlink::fetch`).
 
-use crate::args::{FetchArgs, ProgressMode};
+use crate::args::{CalibrationFetchArgs, FetchArgs, ProgressMode};
 use crate::util::{Display, Fail, cache_dir, choose_display, fail};
 use indicatif::{ProgressBar, ProgressDrawTarget, ProgressStyle};
-use ptmlink::fetch::{self, Fetched, Progress, Stage};
+use ptmlink::fetch::{self, Fetched, FetchedCalibration, Progress, Stage};
 use std::io::{IsTerminal, Write};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -153,6 +153,81 @@ pub fn run(a: &FetchArgs, mode: ProgressMode, quiet: bool) -> Result<(), Fail> {
     };
     if !quiet {
         crate::util::out(&summary(&fetched, &cache))?;
+    }
+    Ok(())
+}
+
+/// Text printed when a calibration is installed (stdout): where it is, where it came from, the licence terms.
+pub fn calibration_summary(f: &FetchedCalibration) -> String {
+    let p = &f.provenance;
+    let how = match (p.source.as_str(), f.reused) {
+        (_, true) => "already installed; nothing was downloaded or written",
+        ("file", _) => "installed from a local file",
+        _ => "downloaded and installed",
+    };
+    let mut s = format!("calibration {}: {how}\n", p.version);
+    s.push_str(&format!("  file: {}\n", f.path.display()));
+    s.push_str(&format!(
+        "  sha256: {} ({})\n",
+        p.sha256,
+        match p.sha256_from.as_str() {
+            "pinned" => "checked against the sha256 pinned in ptmlink",
+            "given" => "checked against the --sha256 given",
+            _ => "computed here: not checked against any pin",
+        }
+    ));
+    if let Some(u) = &p.url {
+        s.push_str(&format!("  url: {u}\n"));
+    }
+    s.push_str(&format!("  fitted by ptmlink {}\n", p.generator_version));
+    s.push_str(&format!(
+        "  licence: {} (non-commercial, share-alike, attribution)\n",
+        p.licence
+    ));
+    s.push_str(&format!(
+        "next: ptmlink score ... --calibration {}\n",
+        f.path.display()
+    ));
+    s
+}
+
+/// `ptmlink fetch calibration`.
+pub fn run_calibration(
+    a: &CalibrationFetchArgs,
+    mode: ProgressMode,
+    quiet: bool,
+) -> Result<(), Fail> {
+    let cache: PathBuf = cache_dir(a.cache.as_deref())?;
+    let opts = fetch::CalibrationOptions {
+        sha256: a.sha256.clone(),
+        force: a.force,
+        ..fetch::CalibrationOptions::default()
+    };
+    // The licence is said first, on stderr, whatever else happens (and also with --quiet: it is not progress).
+    let _ = writeln!(std::io::stderr(), "{}", fetch::CALIBRATION_NOTICE);
+    let fetched = match &a.from_file {
+        Some(file) => fetch::install_calibration_file(file, a.version.as_deref(), &cache, &opts)
+            .map_err(|e| {
+                fail(e).hint("--from-file takes a calibration.json written by `ptmlink calibrate` (or a release asset)")
+            })?,
+        None => {
+            let version = a
+                .version
+                .clone()
+                .unwrap_or_else(|| ptmlink::VERSION.to_owned());
+            let mut bar = FetchProgress::new(choose_display(mode, quiet));
+            tracing::info!(version = %version, cache = %cache.display(), "fetching the calibration");
+            let r = fetch::fetch_calibration(&version, &cache, &opts, &mut |p| bar.update(p));
+            bar.finish();
+            r.map_err(|e| {
+                fail(e).hint(
+                    "see docs/calibration-release.md; or fit your own with `ptmlink calibrate`, or install a file with --from-file",
+                )
+            })?
+        }
+    };
+    if !quiet {
+        crate::util::out(&calibration_summary(&fetched))?;
     }
     Ok(())
 }

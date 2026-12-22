@@ -34,6 +34,9 @@ fn run(cli: Cli) -> Result<ExitCode, Fail> {
         Command::Fetch {
             what: FetchWhat::KinaseLibrary(a),
         } => fetch_cmd::run(a, cli.progress, cli.quiet).map(|()| ExitCode::SUCCESS),
+        Command::Fetch {
+            what: FetchWhat::Calibration(a),
+        } => fetch_cmd::run_calibration(a, cli.progress, cli.quiet).map(|()| ExitCode::SUCCESS),
         Command::Inspect(a) => inspect::run(a).map(|()| ExitCode::SUCCESS),
         Command::Score(a) => {
             let reporter = Reporter::new(cli.progress, cli.quiet);

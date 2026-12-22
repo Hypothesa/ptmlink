@@ -112,3 +112,29 @@ def test_the_real_package_list_has_no_calibration_file():
     named = [p for p in listed if Path(p).name.lower().startswith("calibration") and p.endswith(".json")]
     assert named == ["schema/calibration.schema.json"], named
     assert check_package.check_package(listed) == []
+
+
+def test_the_pin_table_and_the_fetch_code_are_packaged_but_no_calibration_asset_is():
+    """Task 9.4: `src/fetch.rs` (the pinned sha256 table and `fetch calibration`) is in the crate; the release assets
+    `calibration-<version>.json`, `LICENSE-calibration.txt` and `ATTRIBUTION-calibration.md` are not, and nothing under
+    the cache layout `calibration/<version>/` is."""
+    import shutil
+
+    if shutil.which("cargo") is None:
+        import pytest
+
+        pytest.skip("cargo is not installed")
+    root = Path(__file__).resolve().parents[2]
+    out = subprocess.run(["cargo", "package", "--locked", "--list", "--allow-dirty", "-p", "ptmlink"], cwd=root,
+                         capture_output=True, text=True, timeout=300)
+    assert out.returncode == 0, out.stderr
+    listed = out.stdout.split()
+    assert "src/fetch.rs" in listed
+    assets = [p for p in listed
+              if Path(p).name.lower().startswith(("calibration-", "license-calibration", "attribution-calibration"))]
+    assert assets == [], assets
+    assert [p for p in listed if p.startswith("calibration/")] == []
+    # and the source holds the table as a constant array, not a file the crate reads at run time
+    src = (root / "src" / "fetch.rs").read_text(encoding="utf-8")
+    assert "pub const CALIBRATION_PINS: &[(&str, &str)]" in src
+    assert "include_str!" not in src and "include_bytes!" not in src

@@ -8,6 +8,20 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `ptmlink fetch calibration [--version V] [--cache DIR] [--sha256 HEX] [--from-file PATH] [--force]` and Python
+  `ptmlink.fetch_calibration(...)` (task 9.4, code in `src/fetch.rs`, the only module that uses the network). It
+  downloads `calibration-<version>.json` from the GitHub release `v<version>` of `bibymaths/ptmlink`
+  (`https://github.com/bibymaths/ptmlink/releases/download/v<version>/calibration-<version>.json`; the URL form was
+  checked on the v0.1.0 assets: a 302 to an https host), follows redirects with the same https-only rules as the Kinase
+  Library fetch, bounds the size, hashes the bytes and compares them with a **pinned sha256** before anything is cached,
+  then validates the file (calibration loader, the schema's required keys, `generator.version`) and refuses it unless
+  its licence block names CC BY-NC-SA 3.0. It is stored as `<cache>/calibration/<version>/calibration.json` with a
+  `provenance.json` (URL, sha256, retrieval date, licence, generator version); `ptmlink score --calibration` takes that
+  path. The pin table `CALIBRATION_PINS` is a constant array in `src/fetch.rs` and is **empty**: no calibration is
+  published, so a fetch fails with "no calibration is published for this ptmlink version; fit your own with `ptmlink
+  calibrate` or pass --sha256 <hex> for a file you trust" unless `--sha256` is given. `--from-file` installs a local file
+  after the same validation, with no network. The CC BY-NC-SA 3.0 notice (non-commercial, attribution, share-alike) is
+  printed on every fetch (a `PtmlinkWarning` in Python). Not run: a download of a real calibration (none exists).
 - Calibration file, `ptmlink calibrate` and `ptmlink score --calibration` (task 9.3). `ptmlink calibrate --links DIR
   [--links DIR ...] --curated FILE --out DIR --lambda-min L --lambda-max L --lambda-n N --percentile-clip C [--folds N
   --inner-folds N --seed S ...]` builds the training rows from links bundles that carry the context (and gate) columns

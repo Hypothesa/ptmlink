@@ -16,6 +16,7 @@ __all__ = [
     "run_score",
     "run_context",
     "run_fetch",
+    "run_fetch_calibration",
     "run_check",
 ]
 
@@ -87,6 +88,14 @@ def run_fetch(
     version: str,
     cache: str | None,
     from_installed: str | None,
+    force: bool,
+    progress: Callable[[dict[str, Any]], None] | None,
+) -> dict[str, Any]: ...
+def run_fetch_calibration(
+    version: str | None,
+    cache: str | None,
+    sha256: str | None,
+    from_file: str | None,
     force: bool,
     progress: Callable[[dict[str, Any]], None] | None,
 ) -> dict[str, Any]: ...

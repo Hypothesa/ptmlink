@@ -116,6 +116,12 @@ pub enum FetchWhat {
         after_help = "EXAMPLES:\n  ptmlink fetch kinase-library\n  ptmlink fetch kinase-library --from-installed .venv/lib/python3.12/site-packages/kinase_library\n\nThe data is CC BY-NC-SA 3.0 and is never bundled with ptmlink; it goes to your cache folder only (PTMLINK_CACHE or --cache)."
     )]
     KinaseLibrary(FetchArgs),
+    /// Download the published calibration (CC BY-NC-SA 3.0) of a ptmlink release, checked against a pinned sha256.
+    #[command(
+        name = "calibration",
+        after_help = "EXAMPLES:\n  ptmlink fetch calibration --version 0.2.0\n  ptmlink fetch calibration --version 0.2.0 --sha256 <hex>\n  ptmlink fetch calibration --from-file my-calibration.json\n\nThe file calibration-<version>.json is a GitHub release asset of bibymaths/ptmlink, never part of the crate, the wheels or the repository. It is derived from Kinase Library scores (CC BY-NC-SA 3.0: non-commercial, attribution required, share-alike) and carries the terms of the curated resources it was fitted on. The download is checked against the sha256 pinned in ptmlink (or --sha256) before it is cached; with neither, nothing is downloaded. Nothing is published yet: fit your own with `ptmlink calibrate`. It is stored as <cache>/calibration/<version>/calibration.json (cache: PTMLINK_CACHE or --cache); pass that path to `ptmlink score --calibration`."
+    )]
+    Calibration(CalibrationFetchArgs),
 }
 
 /// Arguments of `fetch kinase-library`.
@@ -131,6 +137,28 @@ pub struct FetchArgs {
     #[arg(long, value_name = "DIR")]
     pub cache: Option<PathBuf>,
     /// Download again even if a complete copy is in the cache.
+    #[arg(long)]
+    pub force: bool,
+}
+
+/// Arguments of `fetch calibration`.
+#[derive(Args, Debug)]
+pub struct CalibrationFetchArgs {
+    /// Release version whose calibration to fetch (default: the version of this ptmlink; with --from-file, the
+    /// file's `generator.version`).
+    #[arg(long, value_name = "V")]
+    pub version: Option<String>,
+    /// The sha256 the file must have (64 hex digits). Takes the place of the pinned one; needed for a version that
+    /// is not pinned in this ptmlink.
+    #[arg(long, value_name = "HEX")]
+    pub sha256: Option<String>,
+    /// Install this local calibration file instead of downloading (no network; same checks).
+    #[arg(long, value_name = "PATH")]
+    pub from_file: Option<PathBuf>,
+    /// Cache folder (default: PTMLINK_CACHE, else the platform cache folder).
+    #[arg(long, value_name = "DIR")]
+    pub cache: Option<PathBuf>,
+    /// Download again, or replace a different calibration installed under the same version.
     #[arg(long)]
     pub force: bool,
 }
@@ -497,6 +525,42 @@ mod tests {
         assert_eq!(a.from_installed.unwrap().to_str(), Some("/p"));
         assert_eq!(a.cache.unwrap().to_str(), Some("/c"));
         assert!(a.force);
+    }
+
+    #[test]
+    fn fetch_calibration_takes_its_options() {
+        let cli = parse(&["fetch", "calibration"]).unwrap();
+        let Command::Fetch {
+            what: FetchWhat::Calibration(a),
+        } = cli.command
+        else {
+            panic!("not fetch calibration");
+        };
+        assert!(a.version.is_none() && a.sha256.is_none() && a.from_file.is_none() && !a.force);
+        let cli = parse(&[
+            "fetch",
+            "calibration",
+            "--version",
+            "0.2.0",
+            "--sha256",
+            "ab",
+            "--from-file",
+            "/f.json",
+            "--cache",
+            "/c",
+            "--force",
+        ])
+        .unwrap();
+        let Command::Fetch {
+            what: FetchWhat::Calibration(a),
+        } = cli.command
+        else {
+            panic!("not fetch calibration");
+        };
+        assert_eq!(a.version.as_deref(), Some("0.2.0"));
+        assert_eq!(a.sha256.as_deref(), Some("ab"));
+        assert_eq!(a.from_file.unwrap().to_str(), Some("/f.json"));
+        assert!(a.force && a.cache.is_some());
     }
 
     #[test]

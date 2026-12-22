@@ -634,6 +634,76 @@ fn run_fetch<'py>(
     Ok(d)
 }
 
+/// Fetch (or install from a file) the published calibration; returns the provenance as a dict. See
+/// `ptmlink.fetch_calibration`.
+#[pyfunction]
+#[pyo3(signature = (version, cache, sha256, from_file, force, progress))]
+fn run_fetch_calibration<'py>(
+    py: Python<'py>,
+    version: Option<String>,
+    cache: Option<PathBuf>,
+    sha256: Option<String>,
+    from_file: Option<PathBuf>,
+    force: bool,
+    progress: Option<Py<PyAny>>,
+) -> PyResult<Bound<'py, PyDict>> {
+    let reporter = PyProgress::new(progress);
+    let cache_dir = pipeline::cache_dir(cache.as_deref()).map_err(|e| pipeline_err(py, &e))?;
+    let opts = fetch::CalibrationOptions {
+        sha256,
+        force,
+        ..fetch::CalibrationOptions::default()
+    };
+    let fetched = py.detach(|| {
+        no_panic(|| {
+            let hint = "see docs/calibration-release.md; or fit your own with `ptmlink calibrate`, or install a file with from_file";
+            match &from_file {
+                Some(file) => {
+                    fetch::install_calibration_file(file, version.as_deref(), &cache_dir, &opts)
+                        .map_err(|e| PipelineError::new(ErrorKind::Fetch, e.to_string()).hint(hint))
+                }
+                None => {
+                    let v = version.unwrap_or_else(|| ptmlink::VERSION.to_owned());
+                    fetch::fetch_calibration(&v, &cache_dir, &opts, &mut |p| {
+                        reporter.report(
+                            match p.stage {
+                                fetch::Stage::Index => "index",
+                                fetch::Stage::Download => "download",
+                                fetch::Stage::Verify => "verify",
+                                fetch::Stage::Extract => "extract",
+                            },
+                            p.done,
+                            p.total,
+                        )
+                    })
+                    .map_err(|e| PipelineError::new(ErrorKind::Fetch, e.to_string()).hint(hint))
+                }
+            }
+        })
+    });
+    if let Some(e) = reporter.take_error() {
+        return Err(e);
+    }
+    let f = fetched.map_err(|e| pipeline_err(py, &e))?;
+    let p = &f.provenance;
+    let d = PyDict::new(py);
+    d.set_item("path", f.path.display().to_string())?;
+    d.set_item("reused", f.reused)?;
+    d.set_item("source", &p.source)?;
+    d.set_item("version", &p.version)?;
+    d.set_item("url", &p.url)?;
+    d.set_item("file", &p.path)?;
+    d.set_item("sha256", &p.sha256)?;
+    d.set_item("sha256_from", &p.sha256_from)?;
+    d.set_item("licence", &p.licence)?;
+    d.set_item("generator_version", &p.generator_version)?;
+    d.set_item("retrieved", &p.retrieved)?;
+    d.set_item("ptmlink_version", &p.ptmlink_version)?;
+    d.set_item("cache", cache_dir.display().to_string())?;
+    d.set_item("notice", fetch::CALIBRATION_NOTICE)?;
+    Ok(d)
+}
+
 /// `(severity, code, message)` of one finding.
 type FindingTuple = (String, String, String);
 
@@ -680,6 +750,7 @@ fn _ptmlink(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(run_context, m)?)?;
     m.add_function(wrap_pyfunction!(run_calibrate, m)?)?;
     m.add_function(wrap_pyfunction!(run_fetch, m)?)?;
+    m.add_function(wrap_pyfunction!(run_fetch_calibration, m)?)?;
     m.add_function(wrap_pyfunction!(run_check, m)?)?;
     Ok(())
 }

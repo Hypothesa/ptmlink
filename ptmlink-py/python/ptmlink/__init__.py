@@ -58,6 +58,7 @@ __all__ = [
     "check",
     "context",
     "fetch",
+    "fetch_calibration",
     "read",
     "score",
 ]
@@ -631,6 +632,63 @@ def fetch(
         force,
         progress,
     )
+
+
+def fetch_calibration(
+    version: str | None = None,
+    cache: str | _os.PathLike[str] | None = None,
+    sha256: str | None = None,
+    from_file: str | _os.PathLike[str] | None = None,
+    force: bool = False,
+    progress: Callable[[dict[str, Any]], None] | None = None,
+) -> dict[str, Any]:
+    """Fetch the published calibration of a ptmlink release (or install a local file) into the cache.
+
+    The file ``calibration-<version>.json`` is a GitHub release asset of ``bibymaths/ptmlink``; it is never part of the
+    crate, the wheels or the repository. It is derived from Kinase Library scores (**CC BY-NC-SA 3.0**: non-commercial
+    use only, attribution required, share-alike) and carries the terms of the curated resources it was fitted on; a
+    :class:`PtmlinkWarning` says so on every call. The bytes are checked against the sha256 pinned in ptmlink (or
+    ``sha256``) **before** anything is cached, then validated (format, model, ``generator.version``) and refused unless
+    the licence block names CC BY-NC-SA 3.0. Nothing is published yet: the pin table is empty, and the call then fails
+    asking you to fit your own with :func:`calibrate` or to pass ``sha256`` for a file you trust.
+
+    Parameters
+    ----------
+    version : str, optional
+        Release version (default: the version of this ptmlink; with ``from_file``, the file's ``generator.version``).
+    cache : str or os.PathLike, optional
+        Cache folder (default: ``PTMLINK_CACHE``, else the platform folder).
+    sha256 : str, optional
+        The digest the file must have (64 hex digits); takes the place of the pinned one.
+    from_file : str or os.PathLike, optional
+        Install this local ``calibration.json`` (no network, same checks) instead of downloading.
+    force : bool, default False
+        Download again, or replace a different calibration installed under the same version.
+    progress : callable, optional
+        Called as ``progress({"stage": "download" | "verify", "done": int, "total": int | None})``.
+
+    Returns
+    -------
+    dict
+        ``path`` (``<cache>/calibration/<version>/calibration.json``: pass it as ``score(calibration=...)``),
+        ``reused``, ``source``, ``version``, ``url``, ``file``, ``sha256``, ``sha256_from`` (``pinned``, ``given`` or
+        ``computed``), ``licence``, ``generator_version``, ``retrieved``, ``ptmlink_version``, ``cache``, ``notice``.
+
+    Raises
+    ------
+    FetchError
+        No pin and no ``sha256``; the download, its digest, the file or its licence failed. Nothing is cached.
+    """
+    info = _ptmlink.run_fetch_calibration(
+        version,
+        None if cache is None else _os.fspath(cache),
+        sha256,
+        None if from_file is None else _os.fspath(from_file),
+        force,
+        progress,
+    )
+    _warnings.warn(info["notice"], PtmlinkWarning, stacklevel=2)
+    return info
 
 
 @dataclass(frozen=True)
