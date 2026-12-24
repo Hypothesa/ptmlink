@@ -28,33 +28,51 @@ legal-code URL `https://creativecommons.org/licenses/by-nc-sa/3.0/legalcode` and
   verified at their source and allow redistribution of a derived model: **SIGNOR** (CC BY 4.0) so far. dbPTM is left
   out (no licence could be read at its source; owner, 2026-12-24, issue #7), a licence known only from OmniPath's
   `license` field is not enough (issue #8), iPTMNet (CC BY-NC-SA 4.0, non-commercial) is left out, and the fitted
-  coefficients are treated as an adaptation of the Kinase Library, hence CC BY-NC-SA 3.0 (issue #9), text-mined and INDRA-derived pairs (the
-  ProtMapper family, KEA) are a sensitivity analysis only, and phosphoELM, HPRD, EPSD and every `sign = -1` pair are left
-  out (`benchmarks/reports/CURATED_SOURCES.md`, `benchmarks/repo- **Fit settings (owner decision of 2026-12-24, issue #6).** Context: motif plus **STRING only** (the benchmark's arm
+  coefficients are treated as an adaptation of the Kinase Library, hence CC BY-NC-SA 3.0 (issue #9). Text-mined and
+  INDRA-derived pairs (the ProtMapper family, KEA) are a sensitivity analysis only, and phosphoELM, HPRD, EPSD and every
+  `sign = -1` pair are left out (`benchmarks/reports/CURATED_SOURCES.md`, `benchmarks/reports/BENCHMARK_v0.2.md`). A
+  resource whose terms do not allow it is left out of the curated file, and the release notes say which. `ptmlink
+  calibrate` records a resource without a licence as `unknown` and warns; resolve every `unknown` before publishing.
+- **Fit settings (owner decision of 2026-12-24, issue #6).** Context: motif plus **STRING only** (the benchmark's arm
   A3, the one context arm that improved on motif only once the leakage mask was on; OmniPath is not used). Walk restart
-  **r = 0.3**, STRING threshold **900**, **raw** (not degree-corrected) STRING context, `tol` 1e-9, `max_iter` 1000:
-  the A3 choices of the benchmark run with `--mask-curated all` (`benchmarks/results/v02-signor-maskall/results.json`,
-  r = 0.3 in 4 of 5 outer folds of the kinase split, 900 and raw in 5 of 5), chosen there on training folds. Leakage mask
+  **r = 0.3**, STRING threshold **900**, `tol` 1e-9, `max_iter` 1000, **no isotonic step** (`--isotonic off`): the A3
+  choices of the benchmark run with `--mask-curated all` (`benchmarks/results/v02-signor-maskall/results.json`, kinase
+  split: r = 0.3 in 4 of 5 outer folds, 900 in 5 of 5, isotonic off in 5 of 5), chosen there on training folds. That
+  run also chose **raw** (not degree-corrected) STRING context in 5 of 5 folds; `ptmlink calibrate` has no option to
+  fix the variant, its inner folds choose between raw and degree-corrected, and `report.md` records the choice. Leakage mask
   **`--mask-curated all`**, so the stored model is fitted on masked context (`held-out` would store a model fitted on
   unmasked context, whose context coefficients are inflated by the leak, see [Method](method.md)). Lambda grid
   `--lambda-min 0.001 --lambda-max 1000 --lambda-n 7`, chosen by the inner folds; `--percentile-clip 0.001` (both from
   `benchmarks/results/GRIDS.toml`). These are the settings of the published fit, not defaults of `ptmlink calibrate`,
   which still has none. `report.md` and `calibration.json` (`mask`) record the mode used.
-on masked context; `held-out` masks the evaluation and
-  stores a model fitted on unmasked context, whose context coefficients are then inflated by the leak (see
-  [Method](method.md)). `report.md` and `calibration.json` (`mask`) record which mode was used.
-- **Nothing has been published.** No calibration has been fitted for release, no asset exists, and `CALIBRATION_PINS`
-  is empty; this page is the procedure, not a record of a release.
+- **Nothing has been published.** No asset exists and `CALIBRATION_PINS` is empty; this page is the procedure, not a
+  record of a release. A **candidate** was fitted on 2026-12-24 with these settings and the 0.2.1 binary, for the
+  owner's review only (kept outside the repository, issue #11): stored lambda 100, raw STRING context chosen by the
+  inner folds, kinase split pooled AUROC 0.8301 and AUPRC 0.0378, over-confident above a predicted 0.1 in the
+  reliability table, 83 s and 2.7 GiB at 96 threads (`benchmarks/reports/SPEED_CLI.md`). It has to be fitted again
+  with the release build (next point) before it is published.
 - Fit with a binary built from the commit you will release, whose `Cargo.toml` version is `X.Y.Z`, so that
   `generator.version` is `X.Y.Z`. The inputs (links bundles, curated pairs, networks, expression) stay outside the
   repository.
 
 ## Steps
 
-1. **Fit locally.** Run `ptmlink calibrate --links ... --curated ... --out ~/calibration-X.Y.Z/ --lambda-min ...
-   --lambda-max ... --lambda-n ... --percentile-clip ...` (see `ptmlink calibrate --help`; there are no defaults for the
-   grid or the clip; lambda is chosen by the inner folds on training rows from your grid and recorded per outer fold, hard
-   rule 5; use the fit settings above).
+1. **Fit locally.** First make the links bundle's context with `ptmlink context` at the fit's network and walk
+   settings (STRING only, `--string-threshold 900`, `--rwr-restart 0.3 --rwr-tol 1e-9 --rwr-max-iter 1000`). Then run
+   `ptmlink calibrate` on that bundle, passing **the same network flags again**, because `--mask-curated all` removes the
+   curated pairs' own edges and walks the masked network once more:
+
+   ```sh
+   ptmlink calibrate --links LINKS --curated pairs_signor.csv --out ~/calibration-X.Y.Z/ \
+     --string-links 9606.protein.links.v12.0.txt.gz --string-aliases 9606.protein.aliases.v12.0.txt.gz \
+     --string-threshold 900 --string-known entities.csv --rwr-restart 0.3 --rwr-tol 1e-9 --rwr-max-iter 1000 \
+     --mask-curated all --isotonic off --lambda-min 0.001 --lambda-max 1000 --lambda-n 7 --percentile-clip 0.001
+   ```
+
+   `--string-known` is a strict one-column file with the header `uniprot` (UniProt's plain `.list` download has no
+   header and is refused; add one). There are no defaults for the grid or the clip; lambda is chosen by the inner folds
+   on training rows from the grid and recorded per outer fold (hard rule 5). This is the command of the 2026-12-24
+   candidate fit (see `ptmlink calibrate --help` for every option).
 2. **Review `report.md`.** It holds aggregate metrics only (AUROC, AUPRC, Brier, log-loss, reliability, counts, the
    closed-world statement). Read the `licence.warnings` and `licence.curated_resources` of the JSON as well. No per-link
    score is in either file.
