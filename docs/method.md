@@ -440,8 +440,9 @@ recomputed, the curated pairs and the edges removed (`mask`).
   `c / pi`, is unbounded (hubs have a tiny `pi`). A few extreme rows can set the standardiser's sd and leave the rest
   near one value, so a linear coefficient on the raw or dc column may carry little. A monotone transform of the
   context (for example `log10(x + eps)`, with `eps` fixed from training rows) is **not** a candidate in this version;
-  it is not implemented, and the v0.2 benchmark did **not** evaluate it (its grids only chose between the raw and the
-degree-corrected column), so nothing is known about whether it would help.
+  it is not implemented. The benchmark harness (not ptmlink) evaluated `ln(c + eps)` on 2026-12-24: it improved the AUROC of the
+  arms with context but not their AUPRC, and made the probabilities worse (see [Benchmarks](benchmarks.md) and
+  [Limitations](limitations.md)).
 - *Closed world.* Some of the negatives are true substrates that nobody has curated. The probabilities are therefore
   lower bounds on the truth for a link, and the metrics on held-out groups are pessimistic.
 - *Study bias.* Curated pairs come from the literature, which over-represents well-studied kinases, sites and proteins.
