@@ -104,7 +104,7 @@ a failure instead of a skip.
       licences, open questions.
 - [ ] `python3 tools/check_release.py --strict-release` passes.
 
-The release date is the owner's. 0.1.0 used 2026-12-21; 0.2.0 uses 2026-12-22, 0.2.1 uses 2026-12-24. If the tag is cut later, change the CHANGELOG heading and
+The release date is the owner's. 0.1.0 used 2026-12-21; 0.2.0 uses 2026-12-22, 0.2.1 and 0.3.0 use 2026-12-24. If the tag is cut later, change the CHANGELOG heading and
 `date-released` together (the check fails when they differ).
 
 ## 4. Merge and tag (owner)

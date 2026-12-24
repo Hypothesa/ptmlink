@@ -95,7 +95,7 @@ What I-1 asked of ptmweave, as of this version of ptmlink:
 - **Sites on `-1` are refused (ptmlink 0.2.0, commit d5fbff5, owner decision 2026-12-22).** A site `ACC-1-RES-POS-PTM` is
   an unused row with reason `isoform_not_canonical` (v0.1.0 accepted `-1` and stripped it), because UniProt's canonical
   isoform can carry another number (ptmweave W-4; run 2026-12-22 on an invented id). A site id on `-2` or higher is refused
-  too: with reason `site_format` up to ptmlink 0.2.1, and with `isoform_not_canonical` after it (not yet released, checked
+  too: with reason `site_format` up to ptmlink 0.2.1, and with `isoform_not_canonical` from 0.3.0 (checked
   2026-12-24); ptmweave's connector already maps that code. ptmweave passes only its own canonical ids
   (ptmweave 0.3.0 gives `-1` sites no id), so the connector is not affected.
   Protein accessions (`ACC-1` as a protein, kinase enzymes, network nodes) are unchanged: `-1` is stripped.

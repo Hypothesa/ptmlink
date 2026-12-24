@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-24
+
+A minor release: one changed reason code (isoform `-2` and higher site ids), `mask_curated` in the Python `calibrate`,
+the owner's decisions for a published calibration and the benchmark follow-ups. Scores, percentiles, ranks, the default
+edges and the bundle formats are those of 0.2.1. The notes of this release, with what was and was not run:
+`release-notes/v0.3.0.md`.
+
 ### Added
 
 - Python: `ptmlink.calibrate(..., mask_curated="held-out" | "all")`, the form of `ptmlink calibrate --mask-curated`, with
