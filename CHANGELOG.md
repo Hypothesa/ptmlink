@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-24
+
+A patch release: four read-only methods on the Python result bundle. Scores, models, defaults, ids, formats and
+outputs are those of 0.2.0. The notes of this release, with what was and was not run: `release-notes/v0.2.1.md`.
+
 ### Added
 
 - Python: `LinksBundle.scores()`, `.unmapped()`, `.licences()` and `.context()` return the contents of a bundle read by

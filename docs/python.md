@@ -7,10 +7,10 @@ only installs on Python 3.11 to 3.13 (its pinned dependencies), while ptmlink sc
 reads the package's files, which need no Python at all.
 
 !!! note "Versions"
-    This page describes ptmlink 0.2.0. `pip install ptmlink` (it needs `pyarrow>=14`; `pip install "ptmlink[pandas]"` adds
-    pandas) installs it once it is published; until then, and for development, build the bindings from a checkout:
-    `cd ptmlink-py && maturin develop --release`. The context, gate and calibration arguments are new in 0.2.0; 0.1.0 has
-    none of them.
+    This page describes ptmlink 0.2.1. `pip install ptmlink` (it needs `pyarrow>=14`; `pip install "ptmlink[pandas]"` adds
+    pandas) installs it; for development, build the bindings from a checkout: `cd ptmlink-py && maturin develop --release`.
+    The context, gate and calibration arguments are new in 0.2.0 (0.1.0 has none of them); the [result tables](#result-tables)
+    are new in 0.2.1.
 
 ```python
 import ptmlink
