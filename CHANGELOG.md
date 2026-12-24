@@ -12,6 +12,13 @@ All notable changes to this project are documented here. The format follows
   the network keywords of `score` that it needs (`omnipath`, `string_links`, `string_aliases`, `string_threshold`, `rwr`,
   `string_known`). Additive; the default (`None`) is unchanged: nothing is masked.
 
+### Changed
+
+- Changed reason code: site ids on isoform `-2` and higher (`ACC-2-S-15-phospho`) now report `isoform_not_canonical`
+  instead of `site_format`; counts by reason in a manifest change accordingly (ptmweave already maps that code). The
+  same ids in a curated-pairs table are counted as `target_id_isoform_not_canonical` instead of
+  `target_id_site_format`. Protein accessions are read as before.
+
 ## [0.2.1] - 2026-12-24
 
 A patch release: four read-only methods on the Python result bundle. Scores, models, defaults, ids, formats and

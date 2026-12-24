@@ -456,12 +456,10 @@ impl SiteId {
     pub fn parse(text: &str) -> Result<SiteId, IdError> {
         let parts: Vec<&str> = text.split('-').collect();
         let [acc, residue, position, ptm] = parts.as_slice() else {
-            // `ACC-1-RES-POS-PTM`: a site on isoform -1, refused like any isoform (see `Accession::parse_site`).
-            if let [acc, "1", _, _, _] = parts.as_slice() {
-                if is_accession(acc) {
-                    return Err(IdError::IsoformOneNotAssumed {
-                        text: format!("{acc}-1"),
-                    });
+            // `ACC-N-RES-POS-PTM`: a site on a numbered isoform (see `Accession::parse_site`).
+            if let [acc, iso, _, _, _] = parts.as_slice() {
+                if is_accession(acc) && !iso.is_empty() && iso.bytes().all(|c| c.is_ascii_digit()) {
+                    Accession::parse_site(&format!("{acc}-{iso}"))?;
                 }
             }
             return Err(IdError::SiteFormat {
@@ -670,12 +668,30 @@ mod tests {
             SiteId::parse("Q9ZZB2").unwrap_err().reason_code(),
             "site_format"
         );
+    }
+
+    #[test]
+    fn site_ids_on_other_isoforms_report_the_isoform_reason() {
         assert_eq!(
-            SiteId::parse("P04637-2-S-15-phospho")
-                .unwrap_err()
-                .reason_code(),
-            "site_format"
+            SiteId::parse("P04637-2-S-15-phospho"),
+            Err(IdError::IsoformNotCanonical {
+                text: "P04637-2".into()
+            })
         );
+        for text in ["P04637-01-S-15-phospho", "Q9ZZB2-12-T-7-phospho"] {
+            let err = SiteId::parse(text).unwrap_err();
+            assert_eq!(err.reason_code(), "isoform_not_canonical", "{text}");
+        }
+        // Not an isoform site id: the shape stays the reason.
+        for text in [
+            "SB2-2-S-15-phospho",
+            "P04637-x-S-15-phospho",
+            "P04637-2-S-15",
+            "P04637-2-3-S-15-phospho",
+        ] {
+            let err = SiteId::parse(text).unwrap_err();
+            assert_ne!(err.reason_code(), "isoform_not_canonical", "{text}");
+        }
     }
 
     #[test]
@@ -953,6 +969,8 @@ mod tests {
         #[test]
         fn other_isoforms_are_always_refused(a in accession_text(), n in 2u32..1000) {
             let err = Accession::parse(&format!("{a}-{n}")).unwrap_err();
+            prop_assert_eq!(err.reason_code(), "isoform_not_canonical");
+            let err = SiteId::parse(&format!("{a}-{n}-S-15-phospho")).unwrap_err();
             prop_assert_eq!(err.reason_code(), "isoform_not_canonical");
         }
 

@@ -1150,6 +1150,21 @@ mod tests {
     }
 
     #[test]
+    fn isoform_two_site_ids_are_isoform_not_canonical_in_every_id_column() {
+        let s = store();
+        for text in [
+            "site_id\nQ0SEQ1-2-S-13-phospho\n",
+            "id,kind,uniprot,residue,position,ptm\nQ0SEQ1-2-S-13-phospho,site,Q0SEQ1-2,S,13,phospho\n",
+            "site_id,window\nQ0SEQ1-2-S-13-phospho,IAKQRQISFVKSHFS\n",
+        ] {
+            let (_d, p) = write_temp("a.csv", text);
+            let t = read(&p, Some(&s), &SiteOptions::default()).unwrap();
+            assert_eq!(reason(&t, 1), Some("isoform_not_canonical"), "{text}");
+            assert_accounted(&t);
+        }
+    }
+
+    #[test]
     fn isoform_one_sites_are_refused_in_every_shape() {
         let s = store();
         let shapes = [

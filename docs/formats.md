@@ -52,6 +52,7 @@ One row per input row, in input order, so that `read = used + unused`. Columns:
 - `isoform_not_canonical` covers every numbered isoform of a **site**, `ACC-1` included (v0.2.0; v0.1.0 accepted `-1`):
   a `uniprot` cell `ACC-1`, a `site_id` or entities `id` `ACC-1-S-15-phospho`. `-1` is not assumed canonical because
   UniProt's canonical isoform can carry another number, so its position is not confirmed on the canonical sequence.
+  A `site_id` on `-2` or higher (`ACC-2-S-15-phospho`) has the same reason; up to 0.2.1 it was `site_format`.
 - Reasons for a window: `window_length` (not 15 residues), `window_centre_pad`, `window_not_acceptor` (the centre is not
   S, T or Y), `window_invalid_char`, `window_site_mismatch` (the window disagrees with its site id),
   `window_sequence_mismatch` (it differs from the sequence off-centre). They also appear as counts in the manifest
