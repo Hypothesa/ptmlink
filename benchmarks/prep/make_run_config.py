@@ -43,7 +43,11 @@ def main():
     if s.get("bootstrap"):
         lines.append(f"bootstrap = {toml_val(s['bootstrap'])}")
     lines.append(f"git_commit = {json.dumps(doc['inputs']['software']['git_commit'])}")
-    lines.append(f"git_dirty = {toml_val(doc['inputs']['software']['git_dirty'])}")
+    dirty = doc["inputs"]["software"]["git_dirty"]
+    if dirty is None:
+        lines.append("# git_dirty: not known (the working directory was not the build commit, or no build commit)")
+    else:
+        lines.append(f"git_dirty = {toml_val(dirty)}")
     if len(sys.argv) > 3 and sys.argv[3] != doc["inputs"]["software"]["git_commit"]:
         lines.append(f"# git_commit above is that of the harness' working directory when it ran, not of the binary; the binary was built from:")
         lines.append(f"binary_git_commit = {json.dumps(sys.argv[3])}")

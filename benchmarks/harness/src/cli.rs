@@ -240,6 +240,24 @@ fn dir_records(role: &str, dir: &Path, names: &[&str]) -> Result<Vec<Value>, Str
     Ok(out)
 }
 
+/// Whether the tree the binary was built from had uncommitted changes, as far as it can be known at run time.
+///
+/// `git_commit` of `results.json` is the commit the binary was built from (`ptmlink::io::GIT_COMMIT`, set by the root
+/// crate's build script), never that of the shell's working directory: on 2026-12-24 seven follow-up runs recorded the
+/// commit of another checkout because `git rev-parse HEAD` ran in the working directory. The working directory's
+/// `git status` only says something about the binary's tree when its `HEAD` is the build commit; otherwise (or without
+/// a build commit) the answer is `None`, written as null, never a guess.
+fn git_dirty(
+    build: Option<&str>,
+    cwd_head: Option<&str>,
+    cwd_status: Option<&str>,
+) -> Option<bool> {
+    match (build, cwd_head) {
+        (Some(b), Some(h)) if b == h => cwd_status.map(|s| !s.is_empty()),
+        _ => None,
+    }
+}
+
 fn git(args: &[&str]) -> Option<String> {
     let o = std::process::Command::new("git").args(args).output().ok()?;
     o.status
@@ -498,8 +516,12 @@ fn run_in_pool(a: &Args) -> Result<Done, String> {
         "software": {
             "ptmlink-bench": env!("CARGO_PKG_VERSION"),
             "ptmlink": ptmlink::VERSION,
-            "git_commit": git(&["rev-parse", "HEAD"]),
-            "git_dirty": git(&["status", "--porcelain"]).map(|s| !s.is_empty()),
+            "git_commit": ptmlink::io::GIT_COMMIT,
+            "git_dirty": git_dirty(
+                ptmlink::io::GIT_COMMIT,
+                git(&["rev-parse", "HEAD"]).as_deref(),
+                git(&["status", "--porcelain"]).as_deref(),
+            ),
             "created": created,
         },
     });
@@ -577,4 +599,29 @@ fn run_in_pool(a: &Args) -> Result<Done, String> {
         report: a.report.clone(),
         local_pairs,
     })
+}
+
+#[cfg(test)]
+mod git_provenance_tests {
+    use super::git_dirty;
+
+    const A: &str = "4bdf626aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const B: &str = "5fb588dbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+    #[test]
+    fn dirty_is_read_only_when_the_working_directory_is_the_build_commit() {
+        assert_eq!(git_dirty(Some(A), Some(A), Some("")), Some(false));
+        assert_eq!(
+            git_dirty(Some(A), Some(A), Some(" M src/lib.rs\n")),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn another_checkout_or_no_build_commit_is_unknown() {
+        assert_eq!(git_dirty(Some(A), Some(B), Some("")), None);
+        assert_eq!(git_dirty(None, Some(A), Some("")), None);
+        assert_eq!(git_dirty(Some(A), None, None), None);
+        assert_eq!(git_dirty(Some(A), Some(A), None), None);
+    }
 }
