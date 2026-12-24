@@ -1243,7 +1243,7 @@ dependencies = [
 
 [[package]]
 name = "ptmlink"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "arrow-array",
  "arrow-schema",
@@ -1271,7 +1271,7 @@ dependencies = [
 
 [[package]]
 name = "ptmlink-bench"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "arrow-array",
  "assert_cmd",
@@ -1288,7 +1288,7 @@ dependencies = [
 
 [[package]]
 name = "ptmlink-py"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "ptmlink",
  "pyo3",

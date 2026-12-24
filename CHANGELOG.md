@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-24
+
+A patch release: four read-only methods on the Python result bundle. Scores, models, defaults, ids, formats and
+outputs are those of 0.2.0. The notes of this release, with what was and was not run: `release-notes/v0.2.1.md`.
+
+### Added
+
+- Python: `LinksBundle.scores()`, `.unmapped()`, `.licences()` and `.context()` return the contents of a bundle read by
+  `ptmlink.read` as `pandas.DataFrame` (scores per link, unused input rows with their reason, the terms and citations of
+  the manifest, the network context columns). Read-only: no score, default, id, file or output changes. pandas stays an
+  optional extra (`ptmlink[pandas]`); the methods raise `PtmlinkError` without it.
+
 ## [0.2.0] - 2026-12-22
 
 Network context (OmniPath, STRING v12), an expression gate, a calibration you fit yourself (`ptmlink calibrate`) and a first

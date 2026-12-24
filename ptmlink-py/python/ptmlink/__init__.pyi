@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
+import pandas as pd
 import pyarrow as pa
 
 __all__ = [
@@ -130,6 +131,10 @@ class LinksBundle:
     sites: pa.Table
     manifest: dict[str, Any]
     path: Path
+    def scores(self) -> pd.DataFrame: ...
+    def unmapped(self) -> pd.DataFrame: ...
+    def licences(self) -> pd.DataFrame: ...
+    def context(self) -> pd.DataFrame: ...
 
 def read(dir: _PathLike) -> LinksBundle: ...
 

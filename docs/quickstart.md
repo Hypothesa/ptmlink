@@ -3,10 +3,10 @@
 ## 1. Install
 
 !!! note "Versions"
-    This page describes ptmlink 0.2.0. Everything marked **(v0.2)** below (network context, the expression gate,
-    calibration, `ptmlink context`, `ptmlink calibrate`, `fetch calibration`) is new in 0.2.0; 0.1.0 has none of it. Once
-    0.2.0 is published, `cargo install ptmlink --features cli` and `pip install ptmlink` install it; before that, and for
-    development, build from a checkout. No calibration is published, so `fetch calibration` has nothing to download yet.
+    This page describes ptmlink 0.2.1. Everything marked **(v0.2)** below (network context, the expression gate,
+    calibration, `ptmlink context`, `ptmlink calibrate`, `fetch calibration`) is new in 0.2.0; 0.1.0 has none of it.
+    `cargo install ptmlink --features cli` and `pip install ptmlink` install it; for development, build from a checkout.
+    No calibration is published, so `fetch calibration` has nothing to download yet.
 
 From a checkout of <https://github.com/bibymaths/ptmlink> (Rust 1.85 or newer):
 
@@ -15,7 +15,7 @@ cargo install --path . --features cli                          # the `ptmlink` c
 python -m pip install maturin pyarrow && (cd ptmlink-py && maturin develop --release)       # `import ptmlink`
 ```
 
-From the registries (once 0.2.0 is published; 0.1.0 is there now and lacks the v0.2 features):
+From the registries:
 
 ```bash
 cargo install ptmlink --features cli     # the command line
