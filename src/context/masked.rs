@@ -31,7 +31,9 @@ pub struct MaskedContext {
 }
 
 fn node(graph: &Graph, text: &str) -> Option<usize> {
-    Accession::parse(text).ok().and_then(|a| graph.index_of(&a))
+    Accession::parse_protein(text)
+        .ok()
+        .and_then(|a| graph.index_of(&a))
 }
 
 /// Context of `rows` (each `(kinase accession, substrate protein accession)`) on `graph` without the undirected edges

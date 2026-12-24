@@ -233,7 +233,7 @@ shape of ptmweave format-v1 edges **restricted to the columns needed**:
 
 | column | |
 |---|---|
-| `source_id` | the kinase's canonical UniProt accession |
+| `source_id` | the kinase's UniProt accession; `ACC-n` is read as `ACC`, as in ptmweave's id rules |
 | `target_id` | the site id, `UNIPROT-RESIDUE-POSITION-PTM` |
 | `evidence_class` | must be `curated`; a row of another class is counted and skipped |
 | `source_db` | the resource the pair comes from (needed for the licence block) |

@@ -104,8 +104,10 @@ networks did not beat STRING alone** (0.0308). Nothing else is claimed. The limi
   isoform can carry another number, so the position of a `-1` site is not confirmed on the canonical sequence (in
   PXD054441, 98 of 184 `-1` sites point at a wrong or unconfirmed position). This is v0.2.0 behaviour: v0.1.0 accepted
   `-1` for a site and stripped it. It applies to sites only (a `uniprot` cell `ACC-1`, a site id `ACC-1-S-15-phospho`,
-  a `site_id` column, an entities table); protein accessions elsewhere (the expression list, network nodes, enzymes,
-  FASTA records) keep their rule, see [Method](method.md). A sequence record that is a non-`-1` isoform is not read. A site whose
+  a `site_id` column, an entities table). A protein id in a list (the expression list, the ids of a ptmweave network
+  or edge list, a curated pair's kinase) follows ptmweave's id rules: `ACC-n`, whatever `n`, is the protein `ACC`. A
+  sequence record (FASTA, a sequence table) that is a non-`-1` isoform is not read, because its sequence is not the
+  canonical one. A site whose
   residue does not match the sequence, or lies beyond it, is refused with its reason.
 - **Windows have 15 residues.** The package pads or trims odd-length windows around the middle; ptmlink refuses them as
   `window_length` (cut the window from the sequence instead, which pads with `_` the same way). Even lengths are refused

@@ -49,7 +49,10 @@ pub fn read_edge_list(path: &Path, options: &EdgeListOptions) -> Result<Graph, N
             tally(&mut skipped, "bad_row");
             continue;
         };
-        let (a, b) = match (Accession::parse(&row[ia]), Accession::parse(&row[ib])) {
+        let (a, b) = match (
+            Accession::parse_protein(&row[ia]),
+            Accession::parse_protein(&row[ib]),
+        ) {
             (Ok(a), Ok(b)) => (a, b),
             (Err(e), _) | (_, Err(e)) => {
                 tally(&mut skipped, endpoint_reason(&e));

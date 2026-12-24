@@ -10,9 +10,10 @@
 //!   blank lines are not rows; a UTF-8 byte-order mark and Windows line ends are accepted;
 //! * parquet: exactly one column, `uniprot`, of strings.
 //!
-//! An accession must be canonical ([`Accession::parse`](crate::ids::Accession::parse): the protein rule: `-1` is
-//! accepted and stripped, any other isoform is refused; unlike a site, where `-1` is refused too, see
-//! [`Accession::parse_site`](crate::ids::Accession::parse_site)). **A file with an invalid accession is refused** and the error
+//! An accession is read by the protein rule of ptmweave's id rules
+//! ([`Accession::parse_protein`](crate::ids::Accession::parse_protein)): `ACC-n`, whatever `n`, is the protein `ACC`
+//! (owner decision 2026-12-24; ptmlink 0.3.0 stripped `-1` and refused any other isoform); unlike a site, where every isoform is
+//! refused, see [`Accession::parse_site`](crate::ids::Accession::parse_site). **A file with an invalid accession is refused** and the error
 //! lists the lines (strict input: a typo would otherwise turn a detected kinase into "not detected"). Duplicates are
 //! merged and counted. A file with no accession is refused too: an empty list would flag every kinase as not detected.
 //!
@@ -187,7 +188,7 @@ impl ExpressionTable {
         let mut duplicates = 0usize;
         let rows_read = cells.len();
         for (line, cell) in cells {
-            match Accession::parse(&cell) {
+            match Accession::parse_protein(&cell) {
                 Ok(a) => {
                     if !accessions.insert(a.as_str().to_string()) {
                         duplicates += 1;

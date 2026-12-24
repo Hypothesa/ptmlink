@@ -120,7 +120,7 @@ def test_the_errors_are_input_errors_with_the_reason(run, tmp_path):
     bad.write_text("uniprot\n")
     refused(bad, "no accession")
     refused(["Q0FAK1", "not an accession"], "line 3")
-    e = refused(["Q0FAK1", "P12345-2"], "isoform_not_canonical")
+    e = refused(["Q0FAK1", "P12345-X"], "not_accession")
     assert "not evidence" in (e.hint or "")
     refused([], "no accession")
     refused(["Q0FAK1", 5], "not a UniProt accession string")

@@ -617,8 +617,10 @@ the folder; ptmlink never writes into it. For the calibration's curated pairs pt
 - **The join key is the site id** (`UNIPROTACC-RES-POS-PTM`) for sites and the UniProt accession for proteins and kinases.
   **Nobody joins on gene names.** A kinase with no accession has a null `enzyme_id`, a null context and a null gate, counted
   in the manifest. A site on any numbered isoform, `ACC-1` included, is refused (`isoform_not_canonical`), as in ptmcurve,
-  phoskintime and ptmweave 0.3.0; protein accessions that are not sites (the expression list, network nodes, enzymes) still
-  strip `-1`.
+  phoskintime and ptmweave 0.3.0. A protein id in a list (the expression list, network nodes and edges, a curated
+  pair's kinase) follows ptmweave's id rules (`schema/id-rules-v1.json`, ptmweave 0.4.0): `ACC-n`, whatever `n`, is the
+  protein `ACC` (owner decision 2026-12-24; ptmlink 0.3.0 stripped only `-1`). `tests/id_rules.rs` checks `src/ids.rs`
+  against a copy of that file (ptmlink #21).
 - **Inputs are strict**: the expression file has one column `uniprot`; the network folder is `ptmweave-network/1`; a
   malformed input is an error with the lines, never a silent repair.
 - **Nothing is dropped silently**: every row, node, id or link not used is counted with its reason in the manifest.

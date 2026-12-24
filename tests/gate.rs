@@ -44,6 +44,15 @@ fn crlf_bom_blank_lines_and_the_canonical_isoform_are_accepted() {
 }
 
 #[test]
+fn a_numbered_isoform_is_its_protein_as_in_ptmweave() {
+    // ptmweave's id rules (`isoform`): a protein `ACC-n` is the protein `ACC`, whatever `n` (owner, 2026-12-24).
+    let t = read("e.csv", "uniprot\nQ0FAK1-2\nQ0FAK2-11\nQ0FAK2\n").unwrap();
+    assert!(t.contains("Q0FAK1") && t.contains("Q0FAK2"));
+    assert!(!t.contains("Q0FAK1-2"));
+    assert_eq!((t.len(), t.duplicates()), (2, 1));
+}
+
+#[test]
 fn the_header_must_be_exactly_uniprot() {
     for header in ["UniProt", "accession", "Uniprot", "id", "Q0FAK1"] {
         let e = read("e.csv", &format!("{header}\nQ0FAK1\n")).unwrap_err();
@@ -74,7 +83,7 @@ fn another_column_or_a_second_cell_is_an_error() {
 
 #[test]
 fn invalid_accessions_refuse_the_file_and_name_every_line() {
-    let e = read("e.csv", "uniprot\nQ0FAK1\nnot-an-acc\nQ0FAK2-2\n\nP1\n").unwrap_err();
+    let e = read("e.csv", "uniprot\nQ0FAK1\nnot-an-acc\nQ0FAK2-X\n\nP1\n").unwrap_err();
     let ExpressionError::Invalid { total, listed, .. } = &e else {
         panic!("{e}")
     };
@@ -82,7 +91,7 @@ fn invalid_accessions_refuse_the_file_and_name_every_line() {
     let lines: Vec<usize> = listed.iter().map(|b| b.line).collect();
     assert_eq!(lines, [3, 4, 6]);
     let reasons: Vec<&str> = listed.iter().map(|b| b.reason).collect();
-    assert_eq!(reasons[1], "isoform_not_canonical");
+    assert_eq!(reasons[1], "not_accession");
     let text = e.to_string();
     assert!(text.contains("line 3") && text.contains("line 6"), "{text}");
 }
