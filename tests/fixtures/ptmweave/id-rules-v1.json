@@ -1,0 +1,127 @@
+{
+ "format": "ptmweave-id-rules/1",
+ "protein_id": "the UniProt accession of the canonical isoform, e.g. P04637",
+ "accession": {
+  "pattern": "^(?:[OPQ][0-9][A-Z0-9]{3}[0-9]|[A-NR-Z][0-9](?:[A-Z][A-Z0-9]{2}[0-9]){1,2})$",
+  "rule": "a text of this shape is an accession if it is in the mapping table, or if it is not a gene symbol or synonym there; otherwise it is looked up as a gene (R3HDM1, P2RY12, H2BC11)"
+ },
+ "isoform": {
+  "pattern": "^(.+)-([0-9]+)$",
+  "groups": [
+   "accession",
+   "isoform number"
+  ],
+  "rule": "a protein ACC-n is the protein ACC; a site on ACC-n, ACC-1 included, is not mapped (status isoform): its position may not be on the canonical sequence"
+ },
+ "site_id": {
+  "template": "{uniprot}-{residue}-{position}-{ptm}",
+  "pattern": "^([^-]*)-([ACDEFGHIKLMNPQRSTVWY])-([0-9]+)-(acetyl|adpribosyl|carbonyl|citrullin|cleavage|crotonyl|glcnac|hydroxyl|malonyl|methyl|neddyl|nglyco|nitrosyl|palmitoyl|phospho|succinyl|sulfation|sumo|ubiquitin)$",
+  "groups": [
+   "uniprot",
+   "residue",
+   "position",
+   "ptm"
+  ],
+  "example": "P04637-S-15-phospho"
+ },
+ "residues": "ACDEFGHIKLMNPQRSTVWY",
+ "ptm": {
+  "rule": "a spelling is compared lower-cased, with surrounding space removed",
+  "names": {
+   "phospho": [
+    "phospho",
+    "phosphorylation",
+    "p",
+    "ph",
+    "phosphorylated",
+    "dephosphorylation"
+   ],
+   "acetyl": [
+    "acetyl",
+    "acetylation",
+    "ac",
+    "deacetylation"
+   ],
+   "ubiquitin": [
+    "ubiquitin",
+    "ubiquitination",
+    "ubiquitylation",
+    "ub",
+    "ubi",
+    "deubiquitination"
+   ],
+   "sumo": [
+    "sumo",
+    "sumoylation",
+    "desumoylation"
+   ],
+   "methyl": [
+    "methyl",
+    "methylation",
+    "me",
+    "demethylation"
+   ],
+   "glcnac": [
+    "glcnac",
+    "o-glcnac",
+    "o-glcnac glycosylation",
+    "o-linked glycosylation"
+   ],
+   "nglyco": [
+    "nglyco",
+    "n-linked glycosylation"
+   ],
+   "nitrosyl": [
+    "nitrosyl",
+    "nitrosylation",
+    "s-nitrosylation"
+   ],
+   "palmitoyl": [
+    "palmitoyl",
+    "palmitoylation",
+    "s-palmitoylation"
+   ],
+   "hydroxyl": [
+    "hydroxyl",
+    "hydroxylation"
+   ],
+   "succinyl": [
+    "succinyl",
+    "succinylation"
+   ],
+   "sulfation": [
+    "sulfation",
+    "sulfo",
+    "sulfonation"
+   ],
+   "crotonyl": [
+    "crotonyl",
+    "crotonylation"
+   ],
+   "malonyl": [
+    "malonyl",
+    "malonylation"
+   ],
+   "neddyl": [
+    "neddyl",
+    "neddylation"
+   ],
+   "citrullin": [
+    "citrullin",
+    "citrullination"
+   ],
+   "adpribosyl": [
+    "adpribosyl",
+    "adp-ribosylation"
+   ],
+   "carbonyl": [
+    "carbonyl",
+    "carbonylation"
+   ],
+   "cleavage": [
+    "cleavage",
+    "proteolytic cleavage"
+   ]
+  }
+ }
+}

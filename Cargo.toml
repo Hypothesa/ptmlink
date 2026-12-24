@@ -125,6 +125,9 @@ criterion = "0.5.1"
 jsonschema = { version = "0.67.0", default-features = false }
 assert_cmd = "2.2.2"
 predicates = "3.1.4"
+# tests/id_rules.rs: reads ptmweave's id rules (a JSON copy in tests/fixtures/ptmweave/) and runs their patterns.
+regex = "1.13.2"
+serde_json = "1.0.157"
 
 [profile.release]
 codegen-units = 1

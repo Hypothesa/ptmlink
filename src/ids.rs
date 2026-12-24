@@ -354,10 +354,13 @@ impl fmt::Display for PtmKind {
 pub struct Accession(String);
 
 impl Accession {
-    /// Parse a canonical **protein** accession. Surrounding whitespace is ignored; the isoform suffix `-1` is accepted
-    /// and stripped (a protein `ACC-1` is the protein `ACC`, as in ptmweave); any other isoform is refused.
+    /// Parse the accession of a protein **sequence** (a FASTA record, a row of a sequence table). Surrounding whitespace
+    /// is ignored; the isoform suffix `-1` is accepted and stripped; any other isoform is refused, because its
+    /// sequence is not the canonical one.
     ///
-    /// For the accession of a **site** use [`Accession::parse_site`]: a site on `ACC-1` is refused there.
+    /// For a protein **id in a list** (an expression list, a network or edge list, a curated pair's kinase) use
+    /// [`Accession::parse_protein`], which follows ptmweave's id rules; for the accession of a **site** use
+    /// [`Accession::parse_site`].
     pub fn parse(text: &str) -> Result<Accession, IdError> {
         let text = text.trim();
         if text.is_empty() {
@@ -381,6 +384,21 @@ impl Accession {
                 text: text.to_string(),
             })
         }
+    }
+
+    /// Parse a protein **id in a list** as ptmweave's id rules do (`schema/id-rules-v1.json`, `isoform`, ptmweave
+    /// 0.4.0): a protein `ACC-n`, whatever `n`, is the protein `ACC` (owner decision 2026-12-24). Used for expression
+    /// lists, the ids of ptmweave networks and generic edge lists, and the kinase of a curated pair, where no
+    /// sequence is read. Surrounding whitespace is ignored. Sequences keep [`Accession::parse`], sites
+    /// [`Accession::parse_site`].
+    pub fn parse_protein(text: &str) -> Result<Accession, IdError> {
+        let text = text.trim();
+        if let Some((acc, iso)) = text.rsplit_once('-') {
+            if !iso.is_empty() && iso.bytes().all(|c| c.is_ascii_digit()) && is_accession(acc) {
+                return Ok(Accession(acc.to_string()));
+            }
+        }
+        Accession::parse(text)
     }
 
     /// Parse the accession of a **site** (a `uniprot` cell of a sites table, the accession part of a site id).
@@ -972,6 +990,16 @@ mod tests {
             prop_assert_eq!(err.reason_code(), "isoform_not_canonical");
             let err = SiteId::parse(&format!("{a}-{n}-S-15-phospho")).unwrap_err();
             prop_assert_eq!(err.reason_code(), "isoform_not_canonical");
+        }
+
+        #[test]
+        fn a_protein_id_on_any_isoform_is_its_protein(a in accession_text(), n in 0u32..1000) {
+            let parsed = Accession::parse(&a).unwrap();
+            prop_assert_eq!(Accession::parse_protein(&format!("{a}-{n}")), Ok(parsed.clone()));
+            prop_assert_eq!(Accession::parse_protein(&format!(" {a}-0{n} ")), Ok(parsed.clone()));
+            prop_assert_eq!(Accession::parse_protein(&a), Ok(parsed));
+            let err = Accession::parse_protein(&format!("{a}-{n}x")).unwrap_err();
+            prop_assert_eq!(err.reason_code(), "not_accession");
         }
 
         #[test]

@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **A protein id on a numbered isoform is its protein** in lists, as ptmweave's id rules say (owner decision
+  2026-12-24): `ACC-n`, whatever `n`, is read as `ACC` in an expression list (`--expressed`, `--string-known`), the
+  node and edge ids of a ptmweave network, a generic edge list, and a curated pair's kinase. ptmlink 0.3.0 stripped
+  `-1` and refused any other isoform there (an expression list with `P12345-2` was refused as a whole). New
+  `Accession::parse_protein`. Unchanged: sites on any isoform are refused (`isoform_not_canonical`), and a sequence
+  record (FASTA, a sequence table) on an isoform other than `-1` is not read; STRING's alias file keeps its rule
+  (`Accession::parse`).
+
+### Added
+
+- `tests/id_rules.rs` checks `src/ids.rs` against a copy of ptmweave's `schema/id-rules-v1.json` (ptmweave 0.4.0,
+  in `tests/fixtures/ptmweave/` with its BSD-3-Clause licence): residues, PTM names and spellings, and the accession,
+  isoform and site id patterns on generated ids (#21).
+
 ### Documentation
 
 - `docs/INTEGRATION.md`: P-curated-resources is superseded by ptmweave 0.4.0's opt-in `edge_resources.parquet`

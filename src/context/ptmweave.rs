@@ -104,7 +104,7 @@ pub fn read_ptmweave_network(dir: &Path) -> Result<Graph, NetworkError> {
             tally(&mut node_skipped, "node_not_protein");
             continue;
         }
-        match Accession::parse(id) {
+        match Accession::parse_protein(id) {
             Ok(a) => {
                 builder.node(&a);
             }
@@ -126,7 +126,10 @@ pub fn read_ptmweave_network(dir: &Path) -> Result<Graph, NetworkError> {
             tally(&mut skipped, format!("edge_type:{}", row[e_type]));
             continue;
         }
-        let (a, b) = match (Accession::parse(&row[e_src]), Accession::parse(&row[e_dst])) {
+        let (a, b) = match (
+            Accession::parse_protein(&row[e_src]),
+            Accession::parse_protein(&row[e_dst]),
+        ) {
             (Ok(a), Ok(b)) => (a, b),
             (Err(e), _) | (_, Err(e)) => {
                 tally(&mut skipped, endpoint_reason(&e));

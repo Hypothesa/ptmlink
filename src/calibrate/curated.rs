@@ -205,7 +205,7 @@ pub fn read_curated(path: &Path) -> Result<CuratedPairs, CuratedError> {
             *skipped.entry("no_source_db".into()).or_default() += 1;
             continue;
         }
-        let kinase = match Accession::parse(row[i_src].trim()) {
+        let kinase = match Accession::parse_protein(&row[i_src]) {
             Ok(a) => a.to_string(),
             Err(e) => {
                 *skipped

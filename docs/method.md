@@ -310,8 +310,9 @@ proteome), not the proteins whose sites were detected: do not pass the proteins 
 (a test compares the links with and without a list), so a model that uses the links can see the flag as a feature and
 the user can filter on it. The edges are not changed by the gate in this version.
 
-**Strict input.** One column, `uniprot` (the header is exactly that), of canonical accessions (`-1` is accepted and
-stripped, any other isoform is refused; this is the protein rule, unlike sites, where `-1` is refused too); `.csv`, `.tsv`, `.txt` or `.parquet` (one string column `uniprot`). Any other
+**Strict input.** One column, `uniprot` (the header is exactly that), of accessions, read by the protein rule of ptmweave's id rules: `ACC-n`, whatever `n`, is the protein `ACC` (a
+numbered isoform detected in the study means its protein is expressed; before this change `-1` was stripped and any
+other isoform refused; unlike sites, where every isoform is refused); `.csv`, `.tsv`, `.txt` or `.parquet` (one string column `uniprot`). Any other
 column, a header with another name, an accession that is not canonical (the error lists the lines), or a list with no
 accession is an error, never ignored: a typo would otherwise turn a detected kinase into "not detected". Duplicates are
 merged and counted. The manifest's `gate` block records the file and its sha256, the rows read, the distinct
