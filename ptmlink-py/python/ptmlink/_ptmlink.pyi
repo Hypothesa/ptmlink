@@ -86,6 +86,13 @@ def run_calibrate(
     allow_truncated: bool,
     threads: int | None,
     progress: Callable[[dict[str, Any]], None] | None,
+    mask_curated: str | None,
+    omnipath: str | None,
+    string_links: str | None,
+    string_aliases: str | None,
+    string_threshold: int | None,
+    rwr: tuple[float, float, int] | None,
+    string_known: str | None,
 ) -> dict[str, Any]: ...
 def run_fetch(
     version: str,

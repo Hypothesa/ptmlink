@@ -486,7 +486,8 @@ fn split_dict<'py>(
 #[pyfunction]
 #[pyo3(signature = (
     links, curated, out, folds, inner_folds, seed, lambdas, percentile_clip, class_weighting, isotonic, overwrite,
-    allow_truncated, threads, progress
+    allow_truncated, threads, progress, mask_curated, omnipath, string_links, string_aliases, string_threshold, rwr,
+    string_known
 ))]
 #[allow(clippy::too_many_arguments)]
 fn run_calibrate<'py>(
@@ -505,7 +506,15 @@ fn run_calibrate<'py>(
     allow_truncated: bool,
     threads: Option<usize>,
     progress: Option<Py<PyAny>>,
+    mask_curated: Option<String>,
+    omnipath: Option<PathBuf>,
+    string_links: Option<PathBuf>,
+    string_aliases: Option<PathBuf>,
+    string_threshold: Option<u32>,
+    rwr: Option<(f64, f64, usize)>,
+    string_known: Option<PathBuf>,
 ) -> PyResult<Bound<'py, PyDict>> {
+    use ptmlink::calibrate::mask::{MaskMode, MaskRequest};
     use ptmlink::calibrate::{ClassWeighting, IsotonicMode};
     let weighting = match class_weighting.as_str() {
         "none" => ClassWeighting::None,
@@ -531,6 +540,45 @@ fn run_calibrate<'py>(
             ));
         }
     };
+    let mask = match mask_curated {
+        Some(m) => {
+            let mode = MaskMode::parse(&m).ok_or_else(|| {
+                raise(
+                    py,
+                    Kind::Input,
+                    &format!("mask_curated: {m:?} is not \"held-out\" or \"all\""),
+                    None,
+                )
+            })?;
+            let context = context_options(
+                py,
+                omnipath,
+                string_links,
+                string_aliases,
+                string_threshold,
+                rwr,
+                string_known,
+            )?;
+            Some(MaskRequest { mode, context })
+        }
+        None => {
+            if omnipath.is_some()
+                || string_links.is_some()
+                || string_aliases.is_some()
+                || string_threshold.is_some()
+                || rwr.is_some()
+                || string_known.is_some()
+            {
+                return Err(raise(
+                    py,
+                    Kind::Input,
+                    "network options were given without mask_curated; calibrate reads the context from the bundles and uses the network files only to mask",
+                    None,
+                ));
+            }
+            None
+        }
+    };
     let req = ptmlink::calibrate::run::CalibrateRequest {
         links,
         curated,
@@ -543,7 +591,7 @@ fn run_calibrate<'py>(
         weighting,
         isotonic,
         overwrite,
-        mask: None,
+        mask,
         allow_truncated,
     };
     let reporter = PyProgress::new(progress);

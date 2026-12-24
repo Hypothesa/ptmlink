@@ -111,7 +111,8 @@ log2 score has a null probability; a missing context or gate uses the recorded i
 manifest's `calibration` block.
 
 `calibrate(links, curated, out, *, lambdas, percentile_clip, folds=5, inner_folds=3, seed=1, class_weighting="none",
-isotonic="auto", overwrite=False, progress=None, threads=None)` fits a calibration from links bundles (folders made by
+isotonic="auto", overwrite=False, allow_truncated=False, progress=None, threads=None, mask_curated=None, omnipath=None,
+string_links=None, string_aliases=None, string_threshold=None, rwr=None, string_known=None)` fits a calibration from links bundles (folders made by
 `score(..., out=...)` with a network, which must pass `check` and have been made the same way) and a curated-pairs table
 (columns `source_id`, `target_id`, `evidence_class`, `source_db`, `reference`, optionally `licence`; any other column is
 an error). `lambdas=(min, max, n)` and `percentile_clip` have **no defaults**. It writes `calibration.json` and
@@ -122,9 +123,14 @@ the Kinase Library (CC BY-NC-SA 3.0) and from the curated pairs' licences: do no
 BSD code.** The API is additive: nothing that 0.1 or the context and gate functions accept has changed.
 
 `ptmlink.check(dir, calibration=None)` accepts the `calibration.json` a bundle was scored with and then compares the
-manifest's `calibration` block with it (sha256 included), as `ptmlink check --calibration` does. **`--mask-curated` of
-`ptmlink calibrate` is not exposed in Python** (`calibrate` has no `mask_curated` argument; the label-leakage guard is
-command line only in this version, see [Method](method.md)).
+manifest's `calibration` block with it (sha256 included), as `ptmlink check --calibration` does.
+
+`calibrate(..., mask_curated="held-out")` or `"all"` is `--mask-curated` of `ptmlink calibrate` (see
+[Method](method.md)): it takes the direct edge between each curated pair's kinase and its protein out of the context
+networks, so that the context cannot encode the label. It needs the networks again, given as in `score` (`omnipath`,
+`string_links`, `string_aliases`, `string_threshold`, `rwr`, `string_known`), equal to those of the bundles; these
+keywords raise `InputError` without `mask_curated`. The default (`None`) masks nothing, and `calibration.json` records
+the mode in `mask`.
 
 `fetch_calibration(version=None, cache=None, sha256=None, from_file=None, force=False, progress=None)` is the Python form
 of `ptmlink fetch calibration`: it downloads the published `calibration-<version>.json` (a GitHub release asset of

@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Python: `ptmlink.calibrate(..., mask_curated="held-out" | "all")`, the form of `ptmlink calibrate --mask-curated`, with
+  the network keywords of `score` that it needs (`omnipath`, `string_links`, `string_aliases`, `string_threshold`, `rwr`,
+  `string_known`). Additive; the default (`None`) is unchanged: nothing is masked.
+
 ## [0.2.1] - 2026-12-24
 
 A patch release: four read-only methods on the Python result bundle. Scores, models, defaults, ids, formats and

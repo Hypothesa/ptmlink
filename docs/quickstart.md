@@ -234,7 +234,7 @@ print(ptmlink.check("links/").ok, ptmlink.read("links/").manifest["counts"]["sit
 `ptmlink.score(..., expressed=detected_accessions)` adds the `gate` column (a path, a list or a pandas Series of the
 proteins detected in the study); `ptmlink.calibrate(links=[...], curated=..., out=..., lambdas=(lo, hi, n),
 percentile_clip=c)` fits a calibration; `ptmlink.score(..., calibration=...)` applies it; `ptmlink.check(dir,
-calibration=...)` and `ptmlink.fetch_calibration(...)` are the other two. `--mask-curated` is command line only. See
+calibration=...)` and `ptmlink.fetch_calibration(...)` are the other two. `--mask-curated` is `calibrate(mask_curated=...)`. See
 [Python](python.md).
 
 ## Licence of the outputs

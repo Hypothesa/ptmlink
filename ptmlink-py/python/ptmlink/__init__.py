@@ -588,6 +588,13 @@ def calibrate(
     allow_truncated: bool = False,
     progress: Callable[[dict[str, Any]], None] | None = None,
     threads: int | None = None,
+    mask_curated: str | None = None,
+    omnipath: str | _os.PathLike[str] | None = None,
+    string_links: str | _os.PathLike[str] | None = None,
+    string_aliases: str | _os.PathLike[str] | None = None,
+    string_threshold: int | None = None,
+    rwr: tuple[float, float, int] | Mapping[str, float] | None = None,
+    string_known: str | _os.PathLike[str] | None = None,
 ) -> dict[str, Any]:
     """Fit a calibration: a probability per link from curated kinase-site pairs (the Python form of ``ptmlink calibrate``).
 
@@ -635,6 +642,15 @@ def calibrate(
         As in :func:`score` (stages ``read`` for the bundles and ``calibrate`` for the folds).
     threads : int, optional
         Worker threads for this call.
+    mask_curated : {None, "held-out", "all"}, default None
+        The Python form of ``--mask-curated``: take the direct edge between a curated pair's kinase and its protein out
+        of the context networks, so that the context cannot encode the label. ``"held-out"`` masks the pairs being
+        evaluated in each outer fold (the stored model is still fitted on unmasked rows), ``"all"`` masks every curated
+        pair, in training too. None (the default) masks nothing; the metrics of a model with context are then not clean
+        estimates. ``calibration.json`` records it in ``mask``.
+    omnipath, string_links, string_aliases, string_threshold, rwr, string_known
+        Only with ``mask_curated``: the same network files and walk parameters as the bundles were made with, as in
+        :func:`score`. Giving one without ``mask_curated`` raises.
 
     Returns
     -------
@@ -678,6 +694,8 @@ def calibrate(
         allow_truncated,
         threads,
         progress,
+        mask_curated if mask_curated is None else str(mask_curated),
+        *_network_args(omnipath, string_links, string_aliases, string_threshold, rwr, string_known),
     )
 
 

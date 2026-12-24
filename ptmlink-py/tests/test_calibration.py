@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import math
 import shutil
+import subprocess
 from pathlib import Path
 
 import pyarrow as pa
@@ -18,7 +19,7 @@ import pytest
 
 import ptmlink
 
-from conftest import FIXTURES
+from conftest import FIXTURES, REPO
 from test_schema import assert_matches_schema
 
 CAL = FIXTURES / "calibration"
@@ -288,3 +289,79 @@ def test_string_known_is_strict_and_needs_string(env, tmp_path):
     )
     mapping = json.loads((out / "manifest.json").read_text())["context"]["networks"]["string"]["mapping"]
     assert mapping["known_set"]["file"] == str(good) and len(mapping["known_set"]["sha256"]) == 64
+
+
+# ---- mask_curated (the Python form of --mask-curated) ------------------------------------------------------------
+
+
+def cli_calibrate(env, out: Path, mode: str) -> dict:
+    """``ptmlink calibrate --mask-curated <mode>`` (built from this tree by cargo) on the same inputs as ``env``."""
+    if shutil.which("cargo") is None or not (REPO / "Cargo.toml").is_file():
+        pytest.skip("comparing with the command line needs cargo and the repository")
+    restart, tol, max_iter = NETWORK["rwr"]
+    flags = {
+        "links": env["links"],
+        "curated": CAL / "curated.csv",
+        "out": out,
+        "folds": 3,
+        "lambda-min": GRID[0],
+        "lambda-max": GRID[1],
+        "lambda-n": GRID[2],
+        "percentile-clip": 0.001,
+        "mask-curated": mode,
+        "omnipath": NETWORK["omnipath"],
+        "string-links": NETWORK["string_links"],
+        "string-aliases": NETWORK["string_aliases"],
+        "string-threshold": NETWORK["string_threshold"],
+        "rwr-restart": restart,
+        "rwr-tol": tol,
+        "rwr-max-iter": max_iter,
+    }
+    command = ["cargo", "run", "--locked", "--quiet", "-p", "ptmlink", "--features", "cli", "--bin", "ptmlink", "--"]
+    command.append("calibrate")
+    for name, value in flags.items():
+        command += [f"--{name}", str(value)]
+    done = subprocess.run(command, cwd=REPO, capture_output=True, text=True, check=False)
+    assert done.returncode == 0, done.stderr
+    return json.loads((out / "calibration.json").read_text())
+
+
+@pytest.mark.parametrize("mode", ["held-out", "all"])
+def test_mask_curated_gives_the_calibration_of_the_command_line(env, tmp_path, mode):
+    summary = ptmlink.calibrate(
+        env["links"],
+        CAL / "curated.csv",
+        tmp_path / "py",
+        lambdas=GRID,
+        percentile_clip=0.001,
+        folds=3,
+        mask_curated=mode,
+        **NETWORK,
+    )
+    doc = json.loads(Path(summary["calibration"]).read_text())
+    cli = cli_calibrate(env, tmp_path / "cli", mode)
+    assert doc["mask"]["mode"] == mode
+    assert doc["mask"] == cli["mask"]
+    assert doc["model"] == cli["model"]  # the intercept, the coefficients, the imputation and the standardisation
+
+
+def test_without_mask_curated_the_mask_is_off(env):
+    doc = json.loads((env["cal"] / "calibration.json").read_text())
+    assert doc["mask"]["mode"] == "off"
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "match"),
+    [
+        ({"mask_curated": "held_out", **NETWORK}, "mask_curated"),
+        ({"mask_curated": "off", **NETWORK}, "mask_curated"),
+        ({"mask_curated": True, **NETWORK}, "mask_curated"),
+        ({"omnipath": NETWORK["omnipath"]}, "without mask_curated"),
+    ],
+)
+def test_mask_curated_bad_options_are_refused(env, tmp_path, kwargs, match):
+    with pytest.raises(ptmlink.InputError, match=match):
+        ptmlink.calibrate(
+            env["links"], CAL / "curated.csv", tmp_path / "x", lambdas=GRID, percentile_clip=0.001, folds=3, **kwargs
+        )
+    assert not (tmp_path / "x").exists()

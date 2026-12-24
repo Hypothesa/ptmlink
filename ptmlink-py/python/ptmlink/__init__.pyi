@@ -92,6 +92,13 @@ def calibrate(
     allow_truncated: bool = False,
     progress: _Progress | None = None,
     threads: int | None = None,
+    mask_curated: str | None = None,
+    omnipath: _PathLike | None = None,
+    string_links: _PathLike | None = None,
+    string_aliases: _PathLike | None = None,
+    string_threshold: int | None = None,
+    rwr: tuple[float, float, int] | Mapping[str, float] | None = None,
+    string_known: _PathLike | None = None,
 ) -> dict[str, Any]: ...
 def context(
     bundle: _PathLike,
