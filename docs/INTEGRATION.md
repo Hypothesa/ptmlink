@@ -11,7 +11,7 @@ where its text and ptmweave's connector differ.
 | **I-1** `kinase_library` connector calls `ptmlink.score` instead of the `kinase-library` package | ptmweave | proposal only; for the owner of ptmweave. ptmweave's `docs/INTEGRATION.md` and its connector at `main` (0.3.0) record it as applied on 2026-12-21; ptmlink did not apply or review that change, and refreshed the text below against it on 2026-12-22 |
 | **I-2** context and the expression gate through ptmlink 0.2 (answers ptmweave's plan point by point) | ptmweave | proposal only; not applied; refreshed 2026-12-22 against `feat/v0.2` (HEAD 7917487), ptmweave 0.3.0 and the v0.2 benchmark; for the owner of ptmweave. Open for the owner: question 3 of ptmweave's plan (a bundle beside the network, or format 2) |
 | **P-score_kind** a `score_kind` column in ptmweave's edge format, for all its sources | ptmweave | proposal only; superseded in part: ptmweave 0.3.0 keeps `score_kind` per source in the manifest and format v1 stays closed; for the owner of ptmweave |
-| **P-curated-resources** per-resource names in the `source_db` of curated edges, for the calibration's pairs | ptmweave | proposal only; not applied; for the owner of ptmweave |
+| **P-curated-resources** a `resources` column on curated edges (OmniPath resource names), for the calibration's pairs | ptmweave | proposal only; not applied; for the owner of ptmweave |
 | **P-KinOpt** the v0.2 probability as an optional prior on α | KinOpt | proposal only; not applied; v0.2 (not applicable to v0.1 output); for the owner of KinOpt |
 | **P-phoskintime** carry the licence summary of network manifests into run bundles; report sites on non-canonical isoforms | phoskintime | proposal only; not applied; the isoform half is largely overtaken by phoskintime's own rules (see below); for the owner of phoskintime |
 | nothing required | ptmcurve, chronosptm, TFOpt, phoskintime-models, phoskintime-vis | no proposal |
@@ -686,17 +686,50 @@ mapping is outside ptmlink.
   `ACC-1` included, the status `isoform`, leaves the row out and lists it in the study record (`ids.unmapped`), which is
   what was proposed. Nothing remains to propose here except that ptmlink agrees with that rule.
 
-## P-curated-resources: the OmniPath resource of each curated edge, for the calibration's pairs
+## P-curated-resources: the OmniPath resource names of each curated edge, for the calibration's pairs
 
-**Proposal only; not applied; for the owner of ptmweave.** Read 2026-12-22 from `/home/abhinav/Documents/ptmweave`
-(`docs/sources/omnipath.md`, `docs/sources/kinet.md`, `src/ptmweave/connectors/omnipath.py`; `main` 67c08e4): ptmweave's
-`source_db` is `omnipath` for all curated OmniPath pairs, whatever the resource (`NAME` in the connector); the names of
-the resources behind it are in the connector's `resources` column, which is not one of the ten columns of format v1. `ptmlink calibrate` takes the curated pairs as edges restricted to
-`source_id, target_id, evidence_class, source_db, reference` (and an optional `licence`), so the owner's choice of which
-resources go into the published calibration (`benchmarks/reports/CURATED_SOURCES.md`) cannot be applied per resource
-from a ptmweave network folder. Proposal: ptmweave offers a way to write the resource names of a curated edge (for
-example in `source_db` as the OmniPath resource, or a separate table), and says in its documentation that its `curated`
-class includes text-mining resources (the ProtMapper family) and KEA.
+**Proposal only; not applied; for the owner of ptmweave.** The decision, and any change in ptmweave, belong to the owner
+and to ptmweave; ptmlink changes nothing in ptmweave.
+
+**Problem.** ptmweave's `source_db` is `omnipath` for every OmniPath edge, whatever the resources behind it. So the
+owner's choice of which resources go into the published calibration (`benchmarks/reports/CURATED_SOURCES.md`) cannot be
+applied per resource to a ptmweave network folder. The v0.2 benchmark built its pairs from OmniPath's `enzsub` table
+instead (`benchmarks/prep/make_pairs.py`), which names the resources in its `sources` column, `;`-separated (`SIGNOR`,
+`dbPTM`, `ProtMapper`, and names ending `_ProtMapper`, for example).
+
+**Recommendation.** Keep `source_db = omnipath` unchanged, and add a new per-edge column `resources`: the OmniPath
+resource names of the pair, as OmniPath writes them, sorted and `;`-joined, with a ptmweave network format version bump.
+ptmweave's connector already builds this value (`src/ptmweave/connectors/omnipath.py` `read`, the resources its licence
+mode kept), and `build.py` drops it when it cuts the frame to `EDGE_COLUMNS`.
+
+**Why not one `source_db` per resource.** A pair often has several resources, so it would need one edge per resource or
+one of them would be picked; and the consumers key on the name. Checked 2026-12-24 by reading, not running:
+
+- **phoskintime** v0.7.6 (926eb2d), `phoskintime/study/ptmweave.py` `adapt`: raises `NetworkError` for a `source_db` that
+  has no `sources.<name>` entry with a `score_kind` in the manifest. A build that renamed `source_db` and kept only the
+  `omnipath` entry would be refused.
+- **KinOpt** v0.14.0 (e2184dd), `kinopt/inputs/network.py` `read_network`: refuses such a network too (`InputError`). If
+  ptmweave added an entry per resource and also kept the `omnipath` entry, the network would be read, and
+  `kinopt/inputs/prepare.py` `_provenance`, which counts the edges whose `source_db` equals the entry's name, would record
+  0 used edges for `omnipath`, with no error.
+- **ptmweave** 0.3.1 (89064d3) itself: `Network.filter(source_db="omnipath")` and `build(min_score={"omnipath": ...})`
+  select by the same name and would no longer match.
+
+**Why a format bump.** `src/ptmweave/network.py` `_typed_edges` reindexes the edges to `EDGE_COLUMNS`, so `read` drops an
+unknown column without a message, and the edge definition of `schema/network-v1.schema.json` has
+`"additionalProperties": false`. (`docs/format.md` says that changing or removing a column needs format 2; it says
+nothing about adding one.)
+
+**What the bump costs.** The readers accept the format string `ptmweave-network/1` and refuse another one: ptmweave
+`read`, phoskintime `read`, KinOpt `read_network` and ptmlink's own network reader (`src/context/ptmweave.rs`). Each,
+ptmlink included, has to accept the new version before it can read such a network.
+
+**Using the column for a calibration.** `ptmlink calibrate` takes a curated-pairs table with exactly `source_id,
+target_id, evidence_class, source_db, reference` (and an optional `licence`); a `resources` column is an error. A
+per-resource rule is applied when that table is made: keep the pairs whose `resources` name an accepted resource (or
+write one row per accepted resource with the resource as `source_db`, as `make_pairs.py` does). `reference` in ptmweave
+is not split by resource, so this gives no per-resource references. ptmweave's documentation should also say that its
+`curated` class includes text-mining resources (the ProtMapper family) and KEA.
 
 ## Other repositories
 
