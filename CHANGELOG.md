@@ -21,6 +21,8 @@ All notable changes to this project are documented here. The format follows
 - Reason texts no longer name a version: the `detail` of `not_phospho` and `residue_not_STY` rows in `sites.csv`, the
   note of `not_phospho` in `ptmlink inspect` and two `ptmlink check` messages. Reason codes are unchanged, and bundles
   written by 0.2.x pass `ptmlink check` as before.
+- Citation: the Zenodo concept DOI 10.5281/zenodo.25507884 and the version DOIs of 0.1.0, 0.2.0 and 0.2.1 are in
+  `CITATION.cff` and the README (read from Zenodo on 2026-12-24).
 
 ## [0.2.1] - 2026-12-24
 

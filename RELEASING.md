@@ -157,7 +157,9 @@ These are accounts and settings. Nothing in the repository does them.
   prompt; do not paste it in a chat or a file).
 - **Zenodo.** Turn on the GitHub integration for `bibymaths/ptmlink` in Zenodo's GitHub settings. Zenodo archives each
   published release and reads `.zenodo.json`. After the first record exists, add its version DOI and the concept DOI to
-  `CITATION.cff` (and the README badge) in a follow-up commit.
+  `CITATION.cff` (and the README badge) in a follow-up commit. *Done:* the integration is on; Zenodo archived 0.1.0,
+  0.2.0 and 0.2.1 (checked through the Zenodo API on 2026-12-24) and the DOIs are in `CITATION.cff` and the README. For
+  each new release, add its version DOI to `CITATION.cff` once Zenodo shows the record.
 - **GitHub Pages.** (Until this is done every `bibymaths.github.io/ptmlink` link in the README and docs is dead.) Settings → Pages → Source: GitHub Actions. `docs-deploy.yml` deploys the site on pushes to `main`
   and skips itself until Pages is enabled.
 

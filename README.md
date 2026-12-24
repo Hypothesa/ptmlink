@@ -115,8 +115,9 @@ both retired.
 
 ## Citing
 
-Cite ptmlink (see [CITATION.cff](https://github.com/bibymaths/ptmlink/blob/main/CITATION.cff); a DOI will be added with
-the first release) **and** the Kinase Library:
+Cite ptmlink, doi:[10.5281/zenodo.25507884](https://doi.org/10.5281/zenodo.25507884) (all versions; each release has
+its own version DOI on Zenodo, see [CITATION.cff](https://github.com/bibymaths/ptmlink/blob/main/CITATION.cff)), **and** the
+Kinase Library:
 
 - Johnson JL et al. (2023) An atlas of substrate specificities for the human serine/threonine kinome. *Nature*
   613:759–766. doi:[10.1038/s41586-022-05575-3](https://doi.org/10.1038/s41586-022-05575-3)

@@ -18,7 +18,23 @@ keywords:
 license: "BSD-3-Clause"
 version: 0.2.1
 date-released: 2026-12-24
-# The Zenodo DOI of this version is added here once the Zenodo record exists (RELEASING.md, step 6).
+# Zenodo DOIs read from the Zenodo API (https://zenodo.org/api/records?q=ptmlink) on 2026-12-24. `doi` is the concept
+# DOI (it resolves to the latest version); the version DOIs are listed under identifiers. A version's DOI exists only
+# after Zenodo has archived its release, so it is added in a commit after the release (RELEASING.md, step 6).
+doi: "10.5281/zenodo.25507884"
+identifiers:
+  - type: doi
+    value: "10.5281/zenodo.25507884"
+    description: "Concept DOI: all versions of ptmlink"
+  - type: doi
+    value: "10.5281/zenodo.25588261"
+    description: "ptmlink 0.2.1"
+  - type: doi
+    value: "10.5281/zenodo.25530059"
+    description: "ptmlink 0.2.0"
+  - type: doi
+    value: "10.5281/zenodo.25507885"
+    description: "ptmlink 0.1.0"
 
 references:
   - type: article
