@@ -34,7 +34,9 @@ legal-code URL `https://creativecommons.org/licenses/by-nc-sa/3.0/legalcode` and
   resource whose terms do not allow it is left out of the curated file, and the release notes say which. `ptmlink
   calibrate` records a resource without a licence as `unknown` and warns; resolve every `unknown` before publishing.
 - **Fit settings (owner decision of 2026-12-24, issue #6).** Context: motif plus **STRING only** (the benchmark's arm
-  A3, the one context arm that improved on motif only once the leakage mask was on; OmniPath is not used). Walk restart
+  A3). With the leakage mask on, STRING gains over motif only in every run (`all` mask, kinase split: AUPRC 0.0379
+  against 0.0305, 5 of 5 folds); adding OmniPath to it (A4, 0.0377) does no better, and OmniPath alone (A2, 0.0307) gains
+  about nothing, so OmniPath is not used. Walk restart
   **r = 0.3**, STRING threshold **900**, `tol` 1e-9, `max_iter` 1000, **no isotonic step** (`--isotonic off`): the A3
   choices of the benchmark run with `--mask-curated all` (`benchmarks/results/v02-signor-maskall/results.json`, kinase
   split: r = 0.3 in 4 of 5 outer folds, 900 in 5 of 5, isotonic off in 5 of 5), chosen there on training folds. That

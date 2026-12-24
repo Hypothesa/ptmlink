@@ -53,7 +53,7 @@ networks did not beat STRING alone** (0.0308). Nothing else is claimed. The limi
   edge for 3,779 of the 3,794 curated pairs it masked, and without the mask the OmniPath arm looked 1.6 times and the
   both-networks arm 3.2 times better in AUPRC (0.0504 and 0.0975 against 0.0308 masked) while the gain was gone with it.
   Holding out whole kinases does not help: the held-out kinase's edges are in the graph. `--mask-curated held-out|all`
-  (opt-in, **off by default**, command line only) removes the direct kinase-protein edge only; paths through other edges of
+  (opt-in, **off by default**; `ptmlink calibrate --mask-curated`, or `ptmlink.calibrate(mask_curated=...)` in Python) removes the direct kinase-protein edge only; paths through other edges of
   the same literature remain, and so does any overlap between the motif data's own validation sets and the labels (not
   investigated). Without the mask, the AUROC and AUPRC of a model with context are **not clean estimates**, the context
   coefficient is inflated, and a novel pair with no edge is scored too low. Any gain of a context arm over motif only that
@@ -181,9 +181,11 @@ For the release this documentation belongs to, see the pull request and the rele
 - **v0.2 benchmark:** arm A5 (the expression gate); a comparable pynetworkin run; a second dataset; the `all` mask with the log
   context and the log context on dbPTM and the text-mined set (the other `all` runs, repeated seeds, a group bootstrap and the log
   context on SIGNOR were run on 2026-12-24); `cargo deny` advisories and the parity gate on that run. `--mask-curated`,
-  `--string-known` and `ptmlink-bench` were run on real data only in that benchmark; the command `ptmlink calibrate` was run only
-  on invented inputs (fixtures, and one smoke with the real library and invented sites, network and curated pairs), and
-  **no calibration was fitted for release**.
+  `--string-known` and `ptmlink-bench` were run on real data in that benchmark. The command `ptmlink calibrate` (with
+  `--mask-curated all`) was run on the real SIGNOR labels on 2026-12-24, for the CLI timings
+  (`benchmarks/reports/SPEED_CLI.md`) and a **candidate** fit with the owner's settings, kept outside the repository for
+  the owner's review. **No calibration is published**, and the Python `ptmlink.calibrate` was run on invented inputs
+  only.
 - **`ptmlink score --calibration` with a published calibration:** none exists, so nothing was run with one.
 - **Windows and macOS**: nothing was run on them (the CI matrix covers them once the branch is on GitHub). The
   aarch64 and macOS x86_64 wheels are cross-built only, not smoke-tested.
