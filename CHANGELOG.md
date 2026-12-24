@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-24
+
+A patch release: protein ids on numbered isoforms are read as ptmweave reads them, and the id rules are tested against
+ptmweave's. Scores, percentiles, ranks, site rules and the bundle format are unchanged.
+
 ### Changed
 
 - **A protein id on a numbered isoform is its protein** in lists, as ptmweave's id rules say (owner decision
