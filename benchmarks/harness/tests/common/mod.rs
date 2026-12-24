@@ -34,6 +34,7 @@ pub fn cv(folds: usize) -> CvSettings {
         weighting: ClassWeighting::None,
         isotonic: IsotonicMode::Auto,
         mask: None,
+        log_eps: None,
     }
 }
 
@@ -64,6 +65,7 @@ pub fn run_input(inv: Invented, networks: Networks, folds: usize, id: &str) -> R
         run_id: id.into(),
         settings: json!({"coverage_threshold": 0.3}),
         not_run: vec!["invented data only".into()],
+        bootstrap: None,
     }
 }
 

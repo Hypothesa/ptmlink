@@ -8,6 +8,7 @@
 use crate::arms::{
     ArmId, Candidate, ConfigRecord, CvSettings, Experiment, FoldChoice, Grids, SplitRun, plan,
 };
+use crate::bootstrap::{BootstrapSettings, arms_json as bootstrap_arms_json, group_bootstrap};
 use crate::context::Networks;
 use crate::eval::{Evaluation, View, evaluate, summary};
 use crate::pynetworkin::{self, Mapped, PynFile, ranking_scores};
@@ -132,6 +133,8 @@ pub struct RunInput {
     pub settings: Value,
     /// What was not run, in words (copied into the document and the report).
     pub not_run: Vec<String>,
+    /// A group bootstrap of the pooled held-out metrics of the fitted arms (`None`: not computed).
+    pub bootstrap: Option<BootstrapSettings>,
 }
 
 /// What a run returns.
@@ -574,6 +577,45 @@ pub fn execute(inp: &RunInput) -> Result<RunOutput, String> {
         });
     }
 
+    // group bootstrap (issue #17, item 3): kinases are the unit of the primary split, substrate proteins of the second
+    let mut bootstrap_json = Value::Null;
+    if let Some(bs) = &inp.bootstrap {
+        let mut per_split = Map::new();
+        for (si, g) in splits.iter().enumerate() {
+            let arms: Vec<(String, &[f64])> = runs
+                .iter()
+                .map(|r| (r.arm.code().to_string(), r.splits[si].oof.as_slice()))
+                .collect();
+            if arms.is_empty() {
+                continue;
+            }
+            let base = arms.iter().position(|(n, _)| n == "A1");
+            let groups: &[u32] = match g {
+                Grouping::Kinase => &table.kinase,
+                Grouping::Protein => &table.protein,
+            };
+            let b = group_bootstrap(&arms, &table.label, groups, base, bs)?;
+            per_split.insert(
+                g.name().to_string(),
+                json!({
+                    "unit": match g { Grouping::Kinase => "kinases (whole kinases, the groups held out)", Grouping::Protein => "substrate proteins (whole proteins, the groups held out)" },
+                    "groups": groups.iter().collect::<std::collections::BTreeSet<_>>().len(),
+                    "arms": bootstrap_arms_json(&b),
+                }),
+            );
+        }
+        bootstrap_json = json!({
+            "method": "percentile group bootstrap of the pooled out-of-fold predictions: groups drawn with replacement, all rows of a draw taken, the same draws for every arm (changes against A1 are paired); the interval is the value at fractions lower and upper of the sorted replicates, linearly interpolated",
+            "replicates": bs.replicates,
+            "seed": bs.seed,
+            "lower": bs.lower,
+            "upper": bs.upper,
+            "covers": "the sampling of the test groups only; nothing is refitted, so the variance of the fit and of the fold assignment is not in it (see the repeated seeds)",
+            "primary_split": "kinase",
+            "splits": Value::Object(per_split),
+        });
+    }
+
     // paired comparison with A1
     let mut paired = Map::new();
     if let Some(a1) = runs.iter().find(|r| r.arm == ArmId::A1) {
@@ -684,6 +726,7 @@ pub fn execute(inp: &RunInput) -> Result<RunOutput, String> {
         "a6": a6_json,
         "pynetworkin": pyn_json,
         "paired_vs_a1": Value::Object(paired),
+        "bootstrap": bootstrap_json,
         "context_configurations": configs,
         "timings": {"fit_seconds": fit_seconds, "total_seconds": t0.elapsed().as_secs_f64()},
         "threads": rayon::current_num_threads(),

@@ -6,6 +6,7 @@
 //! `ptmlink calibrate` (5, 3, 1); they are not tuned and are recorded.
 
 use crate::arms::{ArmId, CvSettings, Grids};
+use crate::bootstrap::BootstrapSettings;
 use crate::context::{Networks, StringSource};
 use crate::pynetworkin::{PynFile, read_pynetworkin};
 use crate::results::{check_aggregates_only, render_report};
@@ -156,6 +157,24 @@ pub struct Args {
     /// too. Off by default: without it the arms with context are NOT clean estimates (docs/limitations.md).
     #[arg(long, value_enum, value_name = "MODE")]
     pub mask_curated: Option<MaskArg>,
+    /// Evaluate a log-transformed context: every context column that enters the model (raw or degree-corrected, both
+    /// networks) becomes ln(c + EPS) before it is standardised; a null stays null. No default: EPS is chosen by the
+    /// caller before the run (benchmarks/results/GRIDS_FOLLOWUPS.toml). Off by default.
+    #[arg(long, value_name = "EPS")]
+    pub log_context_eps: Option<f64>,
+    /// A group bootstrap of the pooled held-out metrics with this many replicates (kinases are the unit of the
+    /// primary split, substrate proteins of the second). Off by default (0).
+    #[arg(long, default_value_t = 0, value_name = "N")]
+    pub bootstrap: usize,
+    /// Seed of the bootstrap draws.
+    #[arg(long, default_value_t = 1, value_name = "S")]
+    pub bootstrap_seed: u64,
+    /// Lower fraction of the bootstrap interval.
+    #[arg(long, default_value_t = 0.025, value_name = "Q")]
+    pub bootstrap_lower: f64,
+    /// Upper fraction of the bootstrap interval.
+    #[arg(long, default_value_t = 0.975, value_name = "Q")]
+    pub bootstrap_upper: f64,
     /// Worker threads (default: one per core).
     #[arg(long, value_name = "N")]
     pub threads: Option<usize>,
@@ -258,6 +277,23 @@ fn check_grids(a: &Args) -> Result<(), String> {
         }
     } else if !a.string_threshold_grid.is_empty() {
         return Err("--string-threshold-grid given, but no STRING files".into());
+    }
+    if let Some(e) = a.log_context_eps {
+        if !(e.is_finite() && e > 0.0) {
+            return Err("--log-context-eps must be a positive number".into());
+        }
+        if !nets {
+            return Err("--log-context-eps given, but no network".into());
+        }
+    }
+    if a.bootstrap > 0
+        && !(0.0 <= a.bootstrap_lower
+            && a.bootstrap_lower < a.bootstrap_upper
+            && a.bootstrap_upper <= 1.0)
+    {
+        return Err(
+            "--bootstrap-lower and --bootstrap-upper must satisfy 0 <= lower < upper <= 1".into(),
+        );
     }
     if a.folds < 2 || a.inner_folds < 2 {
         return Err("--folds and --inner-folds must be at least 2".into());
@@ -453,6 +489,7 @@ fn run_in_pool(a: &Args) -> Result<Done, String> {
             MaskArg::HeldOut => ptmlink::calibrate::mask::MaskMode::HeldOut,
             MaskArg::All => ptmlink::calibrate::mask::MaskMode::All,
         }),
+        log_eps: a.log_context_eps,
     };
     let created = ptmlink::io::utc_now();
     let inputs = json!({
@@ -482,8 +519,16 @@ fn run_in_pool(a: &Args) -> Result<Done, String> {
         "mask_curated": cv.mask.map_or("off", |m| m.name()),
         "candidate_order": "STRING threshold ascending, then r ascending, then OmniPath variant (raw first), then STRING variant (raw first); a tie in the inner score goes to the earlier candidate",
         "threads_requested": a.threads,
+        "context_transform": a.log_context_eps.map_or(json!("none (the context as the walk gives it)"), |e| json!({"transform": "ln(c + eps)", "eps": e, "applies_to": "every context column that enters the model, raw and degree-corrected, both networks; a null stays null"})),
+        "bootstrap": (a.bootstrap > 0).then(|| json!({"replicates": a.bootstrap, "seed": a.bootstrap_seed, "lower": a.bootstrap_lower, "upper": a.bootstrap_upper})),
     });
     let input = RunInput {
+        bootstrap: (a.bootstrap > 0).then_some(BootstrapSettings {
+            replicates: a.bootstrap,
+            seed: a.bootstrap_seed,
+            lower: a.bootstrap_lower,
+            upper: a.bootstrap_upper,
+        }),
         table,
         networks,
         grids,
