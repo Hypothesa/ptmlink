@@ -9,7 +9,7 @@
 [![licence: BSD-3-Clause](https://img.shields.io/badge/licence-BSD--3--Clause-1f2a44)](https://github.com/bibymaths/ptmlink/blob/main/LICENSE)
 
 <!-- --8<-- [start:body] -->
-Kinase Library motif scores, percentiles and ranks for PTM sites from sequence, with optional network context (OmniPath, STRING), an expression gate and a calibration you fit yourself (0.3.0; no calibration is published).
+Kinase Library motif scores, percentiles and ranks for PTM sites from sequence, with optional network context (OmniPath, STRING), an expression gate and a calibration you fit yourself (0.3.1; no calibration is published).
 
 ptmlink links each post-translational modification site to the enzymes likely to modify it. **Version 0.1 scores
 each phospho-Ser/Thr/Tyr site against the Kinase Library's measured specificity matrices** (311 Ser/Thr and 93
@@ -20,8 +20,9 @@ writes a result bundle: links, edges in [ptmweave](https://github.com/bibymaths/
 every input row with its reason if it was not scored, and a manifest with every input's sha256, the counts and the
 licences. Version 0.2 adds network context, an expression gate and a calibrated probability.
 
-**Status.** Version **0.3.0** (this README) adds `mask_curated` to the Python `calibrate` and reports
-`isoform_not_canonical` for site ids on isoform `-2` and higher; 0.2.1 added four read-only table methods on the Python
+**Status.** Version **0.3.1** (this README) reads a protein id on a numbered isoform (`P12345-2`) as its protein in
+lists, as ptmweave's id rules say, and tests ptmlink's id rules against ptmweave's; 0.3.0 added `mask_curated` to the
+Python `calibrate` and reports `isoform_not_canonical` for site ids on isoform `-2` and higher; 0.2.1 added four read-only table methods on the Python
 result bundle, and 0.2.0 added network context, an expression gate and a calibration to the 0.1.0 motif scores. Version 0.1.0 was released earlier (GitHub release `v0.1.0`, crates.io and PyPI `ptmlink` 0.1.0, checked
 2026-12-22). Without the optional inputs ptmlink is **sequence only**: no cell, expression or network information, and a
 percentile is a rank against a reference, not a probability. The optional inputs add context and, if you fit one, a
@@ -34,6 +35,7 @@ probability; read what they do and do not show in the [limitations](https://biby
 | 0.2.0 | network context from OmniPath and STRING v12 (random walk with restart), an expression gate, calibrated probabilities (`ptmlink calibrate`; **no calibration is published**, and when it is, it is a separate CC BY-NC-SA 3.0 asset), a benchmark, and a stricter rule for numbered-isoform sites (`ACC-1` is refused: breaking for callers who relied on `-1`) |
 | 0.2.1 | Python: `LinksBundle.scores()`, `.unmapped()`, `.licences()` and `.context()` return a read bundle as `pandas.DataFrame` (read-only; needs `ptmlink[pandas]`) |
 | 0.3.0 | Python: `ptmlink.calibrate(mask_curated=...)` with the network keywords it needs; site ids on isoform `-2` and higher report `isoform_not_canonical` instead of `site_format` (a changed reason code); the owner's settings for a published calibration and the benchmark follow-ups are documented (**still no calibration is published**) |
+| 0.3.1 | a protein id `ACC-n` in an expression list, a network or edge list or a curated pair is the protein `ACC`, as in ptmweave's id rules (0.3.0 refused `-2` and higher there); `src/ids.rs` is tested against a copy of ptmweave 0.4.0's `schema/id-rules-v1.json`; sites and scores unchanged |
 
 **What v0.2 adds, and what the first benchmark found.** `ptmlink score` takes a network you bring (a ptmweave network folder
 of OmniPath, and/or the STRING v12 human files) and adds four context columns (a random walk with restart from the kinase to

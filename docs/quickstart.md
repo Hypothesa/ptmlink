@@ -3,7 +3,7 @@
 ## 1. Install
 
 !!! note "Versions"
-    This page describes ptmlink 0.3.0. Everything marked **(v0.2)** below (network context, the expression gate,
+    This page describes ptmlink 0.3.1. Everything marked **(v0.2)** below (network context, the expression gate,
     calibration, `ptmlink context`, `ptmlink calibrate`, `fetch calibration`) is new in 0.2.0; 0.1.0 has none of it.
     `cargo install ptmlink --features cli` and `pip install ptmlink` install it; for development, build from a checkout.
     No calibration is published, so `fetch calibration` has nothing to download yet.

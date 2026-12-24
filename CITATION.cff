@@ -16,7 +16,7 @@ keywords:
   - signalling-networks
   - bioinformatics
 license: "BSD-3-Clause"
-version: 0.3.0
+version: 0.3.1
 date-released: 2026-12-24
 # Zenodo DOIs read from the Zenodo API (https://zenodo.org/api/records?q=ptmlink) on 2026-12-24. `doi` is the concept
 # DOI (it resolves to the latest version); the version DOIs are listed under identifiers. A version's DOI exists only
@@ -26,6 +26,9 @@ identifiers:
   - type: doi
     value: "10.5281/zenodo.25507884"
     description: "Concept DOI: all versions of ptmlink"
+  - type: doi
+    value: "10.5281/zenodo.25608661"
+    description: "ptmlink 0.3.0"
   - type: doi
     value: "10.5281/zenodo.25588261"
     description: "ptmlink 0.2.1"
