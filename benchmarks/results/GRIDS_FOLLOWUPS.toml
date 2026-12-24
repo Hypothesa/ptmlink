@@ -1,0 +1,59 @@
+# Pre-registration of the benchmark follow-ups of issue #17 (items 3, 4 and 5), written 2026-12-24 and committed BEFORE
+# any of these runs was started and before any outer-fold result of them was seen (CLAUDE.md rule 5). Items 1 (arm A5,
+# the expression gate; it needs a defensible expression list from the owner) and 2 (a comparable pynetworkin run) are
+# not run. The grids, folds, inner folds and label sets of GRIDS.toml are unchanged and apply to every run below; the
+# harness commands differ only in the flags named here. No value below comes from looking at a result of these runs.
+
+[inputs]
+# The inputs of the 2026-12-22 benchmark were rebuilt on 2026-12-24 from the same live sources with the same scripts
+# (benchmarks/prep/README.md). The sources are live resources: the rebuilt counts are compared with the old ones in the
+# report; a difference is a finding, not corrected.
+
+[mask_all]
+# Item 4: --mask-curated all (training rows masked too), which was run on SIGNOR only. Same grids, seed 1.
+runs = ["v02-dbptm-maskall", "v02-sensitivity-maskall"]
+label_sets = ["dbptm", "sensitivity"]
+mask_curated = "all"
+seed = 1
+
+[seeds]
+# Item 3, part 1: the SIGNOR headline (v02-signor-masked: held-out masking, the grids of GRIDS.toml) run again with
+# five CV seeds in total. The seed shuffles the assignment of whole groups to outer folds and of the inner folds.
+# Five seeds is a count chosen for the run time (about 20 minutes each on 96 threads), not from a result. Seed 1 is a
+# rerun of the headline on the rebuilt inputs: it is the reproducibility check and it carries the bootstrap.
+mask_curated = "held-out"
+seeds = [1, 2, 3, 4, 5]
+runs = ["v02-signor-masked-seed1", "v02-signor-masked-seed2", "v02-signor-masked-seed3", "v02-signor-masked-seed4", "v02-signor-masked-seed5"]
+# Reported per arm across the seeds: mean, sample sd, min and max of the pooled held-out AUPRC, AUROC and Brier of the
+# primary (kinase) split and of the secondary (protein) split, and of the paired change against A1. Nothing is selected
+# among the seeds and nothing is tuned on them.
+
+[bootstrap]
+# Item 3, part 2: a group bootstrap of the pooled out-of-fold predictions of every run of [seeds] and [log_context].
+# Resampling unit: whole kinases for the primary split (the unit that is held out), whole substrate proteins for the
+# secondary split. A replicate draws as many groups as there are with replacement and takes all rows of each draw
+# (a group drawn twice counts twice). The same replicates are used for every arm, so the change against A1 is paired.
+# Interval: the 2.5th and 97.5th percentile of the replicates (percentile bootstrap). It resamples held-out
+# predictions only: nothing is refitted, so it covers the sampling of the test groups and NOT the variance of the fit
+# or of the fold assignment (that is what the seeds show).
+replicates = 1000
+bootstrap_seed = 1
+lower = 0.025
+upper = 0.975
+
+[log_context]
+# Item 5: log-transformed context, an evaluation inside the harness (src/ is not changed). The value of every context
+# column that enters the model (raw or degree-corrected, OmniPath and STRING) becomes ln(c + eps) before it is
+# standardised; a null stays null (counted, imputed and flagged by the missing indicator exactly as before). The
+# candidate list and the grids are those of GRIDS.toml; the choice of r, threshold, variant and lambda is made inside
+# the outer folds as before; A1 is unchanged.
+# eps = 1e-9, the walk's own L1 tolerance (tol in GRIDS.toml): a context value below it cannot be told from 0 by the
+# solver, so it is the smallest floor that is not below the resolution of the quantity. The reason does not come from a result.
+# eps = 1e-6 is a second, labelled sensitivity of the same transform (a floor 1000 times higher, so that the many
+# values near the solver's resolution are compressed); it is not a selection: both runs are reported and neither is
+# chosen over the other.
+setting = "SIGNOR, --mask-curated held-out, seed 1, the grids of GRIDS.toml (the configuration of v02-signor-masked)"
+transform = "ln(c + eps)"
+eps_primary = 1e-9
+eps_sensitivity = 1e-6
+runs = ["v02-signor-masked-log1e-9", "v02-signor-masked-log1e-6"]
