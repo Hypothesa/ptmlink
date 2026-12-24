@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Python: `LinksBundle.scores()`, `.unmapped()`, `.licences()` and `.context()` return the contents of a bundle read by
+  `ptmlink.read` as `pandas.DataFrame` (scores per link, unused input rows with their reason, the terms and citations of
+  the manifest, the network context columns). Read-only: no score, default, id, file or output changes. pandas stays an
+  optional extra (`ptmlink[pandas]`); the methods raise `PtmlinkError` without it.
+
 ## [0.2.0] - 2026-12-22
 
 Network context (OmniPath, STRING v12), an expression gate, a calibration you fit yourself (`ptmlink calibrate`) and a first

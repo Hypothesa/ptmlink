@@ -41,6 +41,7 @@ from ._ptmlink import (
 )
 
 if TYPE_CHECKING:  # pragma: no cover
+    import pandas as pd
     import pyarrow as pa
 
 __all__ = [
@@ -82,6 +83,85 @@ def _pa():
     except ImportError as e:  # pragma: no cover - pyarrow is a declared dependency
         raise PtmlinkError(f"pyarrow is required: {e}") from e
     return pyarrow
+
+
+def _pandas(what: str):
+    """pandas, an optional extra, imported only by the methods that return a DataFrame."""
+    try:
+        import pandas
+    except ImportError as e:
+        raise PtmlinkError(f"pandas is required for {what}: pip install 'ptmlink[pandas]'") from e
+    return pandas
+
+
+_ID_COLUMNS = ("site_id", "enzyme_id", "enzyme_gene", "matrix", "kin_type", "input_row")
+_SCORE_COLUMNS = ("log2_score", "percentile", "rank_percentile", "rank_score", "probability")
+_CONTEXT_COLUMNS = ("context_omnipath", "context_omnipath_dc", "context_string", "context_string_dc")
+_CITATION_FIELDS = ("authors", "title", "journal", "year", "volume", "pages", "doi")
+_LICENCE_COLUMNS = ("kind", "name", "licence", "note", "flag", "url", *_CITATION_FIELDS)
+
+
+def _json_text(value: Any) -> str:
+    return _json.dumps(value, sort_keys=True, ensure_ascii=False)
+
+
+def _licence_rows(manifest: dict[str, Any]) -> list[dict[str, Any]]:
+    """One dict per term or citation the manifest states, in the order of :meth:`LinksBundle.licences`."""
+    rows: list[dict[str, Any]] = []
+
+    def add(kind: str, **fields: Any) -> None:
+        rows.append({"kind": kind, **fields})
+
+    block = manifest["licences"]
+    for licence in block["licences"]:
+        add("licence", licence=licence)
+    for flag in ("non_commercial", "no_redistribution"):
+        add("flag", name=flag, flag=block[flag])
+    for note in block["notes"]:
+        add("note", note=note)
+    for item in block["inputs"]:
+        add("input", name=item["name"], licence=item["licence"], note=item["note"])
+    library = manifest["inputs"]["library"]
+    add("library", name=library["package"], licence=library["licence"], url=library["url"])
+    for citation in manifest["citations"]:
+        add("citation", **{k: citation[k] for k in _CITATION_FIELDS})
+
+    def network(prefix: str, name: str, net: dict[str, Any]) -> None:
+        add(f"{prefix}network", name=name, licence=net.get("licence"), url=net.get("licence_url"), note=net.get("credit"))
+        for change in net.get("changes") or []:
+            add(f"{prefix}network_change", name=name, note=change)
+        if net.get("licences_block") is not None:
+            add(f"{prefix}network_licences_block", name=name, note=_json_text(net["licences_block"]))
+
+    for name, net in ((manifest.get("context") or {}).get("networks") or {}).items():
+        if net is not None:
+            network("", name, net)
+
+    terms = (manifest.get("calibration") or {}).get("licence")
+    if terms is not None:
+        attribution = terms.get("attribution") or {}
+        add("calibration", name="calibration", licence=terms.get("licence"), note=attribution.get("text"))
+        for citation in attribution.get("citations") or []:
+            add("calibration_citation", **{k: citation.get(k) for k in _CITATION_FIELDS})
+        for name in ("omnipath", "string"):
+            if terms.get(name) is not None:
+                network("calibration_", name, terms[name])
+        for resource in terms.get("curated_resources") or []:
+            for licence in resource.get("licences") or [None]:
+                add(
+                    "calibration_resource",
+                    name=resource.get("source_db"),
+                    licence=licence,
+                    note=_json_text(resource),
+                    flag=resource.get("licence_unknown"),
+                )
+        if "no_redistribution" in terms:
+            add("calibration_flag", name="no_redistribution", flag=terms["no_redistribution"])
+        if terms.get("not_for_redistribution_inside_crate") is not None:
+            add("calibration_note", note=terms["not_for_redistribution_inside_crate"])
+        for warning in terms.get("warnings") or []:
+            add("calibration_warning", note=warning)
+    return rows
 
 
 def _table_of(obj: Any, what: str) -> "pa.Table | None":
@@ -723,6 +803,12 @@ class LinksBundle:
         ``manifest.json``.
     path : pathlib.Path
         The folder.
+
+    Notes
+    -----
+    :meth:`scores`, :meth:`unmapped`, :meth:`licences` and :meth:`context` are read-only views of the attributes above
+    as ``pandas.DataFrame``. They compute and write nothing. pandas is an optional dependency
+    (``pip install 'ptmlink[pandas]'``); without it they raise :class:`PtmlinkError`.
     """
 
     links: "pa.Table"
@@ -730,6 +816,114 @@ class LinksBundle:
     sites: "pa.Table"
     manifest: dict[str, Any]
     path: _Path
+
+    def scores(self) -> "pd.DataFrame":
+        """The scores of every link.
+
+        Returns
+        -------
+        pandas.DataFrame
+            One row per row of ``links``, in the same order, with these columns in the order of the file:
+            ``site_id``, ``enzyme_id``, ``enzyme_gene``, ``matrix``, ``kin_type``, ``log2_score``, ``percentile``,
+            ``rank_percentile``, ``rank_score``, ``input_row``, and last ``probability`` only when the run applied a
+            calibration. The values are those of ``links.to_pandas()``; a missing value stays missing.
+
+        Raises
+        ------
+        PtmlinkError
+            pandas is not installed.
+        """
+        _pandas("LinksBundle.scores()")
+        wanted = {*_ID_COLUMNS, *_SCORE_COLUMNS}
+        return self.links.select([c for c in self.links.column_names if c in wanted]).to_pandas()
+
+    def unmapped(self) -> "pd.DataFrame":
+        """The input rows that were not scored: the rows of ``sites`` with ``status == "unused"``.
+
+        Returns
+        -------
+        pandas.DataFrame
+            The columns of ``sites.csv``: ``input_row``, ``site_id``, ``uniprot``, ``residue``, ``position``, ``ptm``,
+            ``status``, ``reason`` (a stable code), ``detail`` (the sentence) and ``links``. Empty, with the same
+            columns, when every row was used. A used row that has no link (for example after ``min_percentile``) is
+            not listed here: it has ``links == 0`` in ``sites``.
+
+        Raises
+        ------
+        PtmlinkError
+            pandas is not installed.
+        """
+        _pandas("LinksBundle.unmapped()")
+        import pyarrow.compute as pc
+
+        return self.sites.filter(pc.equal(self.sites["status"], "unused")).to_pandas()
+
+    def licences(self) -> "pd.DataFrame":
+        """The terms and citations that the manifest states, one per row.
+
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``kind``, ``name``, ``licence``, ``note``, ``flag`` (nullable boolean), ``url``, ``authors``,
+            ``title``, ``journal``, ``year``, ``volume`` (both nullable integers), ``pages``, ``doi``; a cell that
+            does not apply to a row is missing. ``kind`` says what the row is:
+
+            * ``licence``: one distinct licence of the data in the outputs (``licences.licences``).
+            * ``flag``: ``non_commercial`` and ``no_redistribution``, the value in ``flag``.
+            * ``note``: one of ``licences.notes``.
+            * ``input``: one of ``licences.inputs`` (``name``, ``licence``, ``note``).
+            * ``library``: the Kinase Library (``inputs.library``: package, licence, url).
+            * ``citation``: one of ``citations``.
+            * ``network``, ``network_change``, ``network_licences_block``: only for a run with network context, per
+              network (``name`` is ``omnipath`` or ``string``): its licence, licence url and credit (in ``note``);
+              each recorded change; the ``licences`` block of a ptmweave network, as JSON text in ``note``.
+            * ``calibration``, ``calibration_citation``, ``calibration_network``, ``calibration_network_change``,
+              ``calibration_network_licences_block``, ``calibration_resource``, ``calibration_flag``,
+              ``calibration_note``, ``calibration_warning``: only for a calibrated run, from
+              ``calibration.licence``. ``calibration_resource`` has one row per licence of a curated resource
+              (``licence`` missing when none was stated), its record as JSON text in ``note`` and ``licence_unknown``
+              in ``flag``.
+
+            The ``gate`` block of the manifest states no terms and adds no row.
+
+        Raises
+        ------
+        PtmlinkError
+            pandas is not installed.
+        """
+        pd = _pandas("LinksBundle.licences()")
+        frame = pd.DataFrame(_licence_rows(self.manifest), columns=list(_LICENCE_COLUMNS))
+        return frame.astype({"flag": "boolean", "year": "Int64", "volume": "Int64"})
+
+    def context(self) -> "pd.DataFrame":
+        """The network context columns of every link.
+
+        This reads the columns that ``score(omnipath=..., rwr=...)`` or :func:`ptmlink.context` wrote. It is not the
+        module-level function :func:`ptmlink.context`, which computes them and writes a new bundle; the two do not
+        shadow each other.
+
+        Returns
+        -------
+        pandas.DataFrame
+            One row per row of ``links``, in the same order: ``site_id``, ``enzyme_id``, ``enzyme_gene``, ``matrix``,
+            ``kin_type``, ``input_row``, ``context_omnipath``, ``context_omnipath_dc``, ``context_string``,
+            ``context_string_dc``. A value is missing, never zero, where the context does not exist.
+
+        Raises
+        ------
+        BundleError
+            The run had no network context.
+        PtmlinkError
+            pandas is not installed.
+        """
+        if not any(c in self.links.column_names for c in _CONTEXT_COLUMNS):
+            raise BundleError(
+                f"{self.path}: the run had no network context: add it with `ptmlink context` "
+                "(ptmlink.context in Python) or score with a network, score(omnipath=..., rwr=...)"
+            )
+        _pandas("LinksBundle.context()")
+        wanted = {*_ID_COLUMNS, *_CONTEXT_COLUMNS}
+        return self.links.select([c for c in self.links.column_names if c in wanted]).to_pandas()
 
 
 def read(dir: str | _os.PathLike[str]) -> LinksBundle:  # noqa: A002 - the documented name

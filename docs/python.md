@@ -152,6 +152,38 @@ report = ptmlink.check("links/")     # CheckReport: .ok, .findings (Finding: sev
   unreadable file or another format. It does not validate; use `check` for that.
 - `check` never raises for a malformed bundle: that is a finding. It is the same validation as `ptmlink check`.
 
+## Result tables
+
+Four methods of the `LinksBundle` that `read` returns give its contents as `pandas.DataFrame`. They only read: nothing is
+recomputed, renamed or written. pandas is optional (`pip install "ptmlink[pandas]"`); without it each method raises
+`PtmlinkError` with that command.
+
+```python
+bundle = ptmlink.read("links/")
+bundle.scores()      # one row per link
+bundle.unmapped()    # input rows that were not scored, with the reason
+bundle.licences()    # terms and citations
+bundle.context()     # network context per link
+```
+
+- `scores()` has `site_id, enzyme_id, enzyme_gene, matrix, kin_type, log2_score, percentile, rank_percentile,
+  rank_score, input_row`, in that order (the file's), and a last column `probability` only for a calibrated run. The rows
+  are in the order of `links.parquet`.
+- `unmapped()` has the rows of `sites.csv` with `status` `unused`, with all its columns (`reason` is a stable code,
+  `detail` the sentence). It is empty, with the same columns, when every row was used. A used row without a link is not
+  in it.
+- `licences()` has one row per term or citation of `manifest.json`, with the columns `kind, name, licence, note, flag,
+  url, authors, title, journal, year, volume, pages, doi`. `kind` is `licence`, `flag` (`non_commercial` and
+  `no_redistribution`, the value in `flag`), `note`, `input`, `library`, `citation`; with network context also `network`,
+  `network_change` and `network_licences_block`; with a calibration also the `calibration*` kinds. Cells that do not
+  apply are missing. A ptmweave `licences` block and a curated resource's record are JSON text in `note`.
+- `context()` has `site_id, enzyme_id, enzyme_gene, matrix, kin_type, input_row` and the four `context_*` columns. A
+  bundle without network context raises `BundleError`, which says how to add it (`ptmlink context`, or
+  `score(omnipath=...)`). The method reads the columns; the function `ptmlink.context` computes them.
+
+`unmapped()` and `licences()` mean the same as `Network.unmapped()` and `Network.licences()` of ptmweave 0.3.1: the
+inputs that were not resolved and why, and the terms and citations of the sources. The columns are each tool's own.
+
 ## API stability
 
 ptmweave 0.2.0 calls `ptmlink.score` and was built against ptmlink commit 604dc15 (the v0.1.0 code). **For 0.1.x these
