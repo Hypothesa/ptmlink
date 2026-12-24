@@ -25,16 +25,22 @@ legal-code URL `https://creativecommons.org/licenses/by-nc-sa/3.0/legalcode` and
 ## Before you start
 
 - **Curated-pair resources (owner decision of 2026-12-22).** The calibration uses only resources whose terms were
-  verified at their source and allow redistribution of a derived model: **SIGNOR** (CC BY 4.0) so far. dbPTM is
-  unresolved (its licence is read differently by OmniPath and by ptmweave), text-mined and INDRA-derived pairs (the
+  verified at their source and allow redistribution of a derived model: **SIGNOR** (CC BY 4.0) so far. dbPTM is left
+  out (no licence could be read at its source; owner, 2026-12-24, issue #7), a licence known only from OmniPath's
+  `license` field is not enough (issue #8), iPTMNet (CC BY-NC-SA 4.0, non-commercial) is left out, and the fitted
+  coefficients are treated as an adaptation of the Kinase Library, hence CC BY-NC-SA 3.0 (issue #9), text-mined and INDRA-derived pairs (the
   ProtMapper family, KEA) are a sensitivity analysis only, and phosphoELM, HPRD, EPSD and every `sign = -1` pair are left
-  out (`benchmarks/reports/CURATED_SOURCES.md`, `benchmarks/reports/BENCHMARK_v0.2.md`). A resource whose terms do not
-  allow it is left out of the curated file, and the release notes say which. `ptmlink calibrate` records a resource
-  without a licence as `unknown` and warns; resolve every `unknown` before publishing.
-- **Open (the owner's), not decided by any document here:** the walk parameters and the STRING threshold of the files the
-  calibration is fitted on (v0.2.0 has no defaults; the benchmark's candidate values are weakly determined, see
-  [Benchmarks](benchmarks.md)), the lambda grid and the percentile clip (no defaults), and whether the fit uses the
-  leakage mask. Only `--mask-curated all` fits the stored model on masked context; `held-out` masks the evaluation and
+  out (`benchmarks/reports/CURATED_SOURCES.md`, `benchmarks/repo- **Fit settings (owner decision of 2026-12-24, issue #6).** Context: motif plus **STRING only** (the benchmark's arm
+  A3, the one context arm that improved on motif only once the leakage mask was on; OmniPath is not used). Walk restart
+  **r = 0.3**, STRING threshold **900**, **raw** (not degree-corrected) STRING context, `tol` 1e-9, `max_iter` 1000:
+  the A3 choices of the benchmark run with `--mask-curated all` (`benchmarks/results/v02-signor-maskall/results.json`,
+  r = 0.3 in 4 of 5 outer folds of the kinase split, 900 and raw in 5 of 5), chosen there on training folds. Leakage mask
+  **`--mask-curated all`**, so the stored model is fitted on masked context (`held-out` would store a model fitted on
+  unmasked context, whose context coefficients are inflated by the leak, see [Method](method.md)). Lambda grid
+  `--lambda-min 0.001 --lambda-max 1000 --lambda-n 7`, chosen by the inner folds; `--percentile-clip 0.001` (both from
+  `benchmarks/results/GRIDS.toml`). These are the settings of the published fit, not defaults of `ptmlink calibrate`,
+  which still has none. `report.md` and `calibration.json` (`mask`) record the mode used.
+on masked context; `held-out` masks the evaluation and
   stores a model fitted on unmasked context, whose context coefficients are then inflated by the leak (see
   [Method](method.md)). `report.md` and `calibration.json` (`mask`) record which mode was used.
 - **Nothing has been published.** No calibration has been fitted for release, no asset exists, and `CALIBRATION_PINS`
@@ -48,7 +54,7 @@ legal-code URL `https://creativecommons.org/licenses/by-nc-sa/3.0/legalcode` and
 1. **Fit locally.** Run `ptmlink calibrate --links ... --curated ... --out ~/calibration-X.Y.Z/ --lambda-min ...
    --lambda-max ... --lambda-n ... --percentile-clip ...` (see `ptmlink calibrate --help`; there are no defaults for the
    grid or the clip; lambda is chosen by the inner folds on training rows from your grid and recorded per outer fold, hard
-   rule 5; `--mask-curated all` and the walk parameters of the bundles are the open points above).
+   rule 5; use the fit settings above).
 2. **Review `report.md`.** It holds aggregate metrics only (AUROC, AUPRC, Brier, log-loss, reliability, counts, the
    closed-world statement). Read the `licence.warnings` and `licence.curated_resources` of the JSON as well. No per-link
    score is in either file.

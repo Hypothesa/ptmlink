@@ -137,3 +137,18 @@ quality as well as of licence.
 8. Should ptmweave write the OmniPath resource names into the pairs file (a `resources` or `source_db` per resource), so
    that the rule can be applied per resource? Today `source_db` is `omnipath` for all of them. This is a proposal for
    ptmweave, to go in `docs/INTEGRATION.md`; ptmlink does not change ptmweave.
+
+## The owner's answers
+
+The questions above are kept as they were asked. The owner's answers, with their dates:
+
+| question | answer | date | where it is applied |
+|---|---|---|---|
+| 1. Which rule for the published calibration | Only directly named resources whose terms allow commercial use, verified at the source: **SIGNOR** today | 2026-12-22 | `docs/calibration-release.md` |
+| 2. Text-mined and INDRA-derived pairs | Not labels of the published calibration; a sensitivity analysis only | 2026-12-22 | `BENCHMARK_v0.2.md` (sensitivity set) |
+| 3. Is OmniPath's `license` field enough | **No.** A licence known only from OmniPath's field does not qualify a resource; it follows from the rule of question 1 (issue #8) | 2026-12-24 | `docs/calibration-release.md` |
+| 4. Is a fitted model an adaptation; iPTMNet 4.0 next to the Kinase Library's 3.0 | The fitted coefficients are **treated as an adaptation** of the Kinase Library, so the calibration is released under CC BY-NC-SA 3.0 (spec section 5.4); iPTMNet (CC BY-NC-SA 4.0, non-commercial) does not meet the rule of question 1 and is **not used**, so the two share-alike licences never meet in one release (issue #9). Not legal advice | 2026-12-24 | `docs/calibration-release.md` |
+| 5. Exclude phosphoELM, HPRD, EPSD and `sign = -1` pairs | Yes | 2026-12-22 | `benchmarks/prep/make_pairs.py`, `docs/calibration-release.md` |
+| 6. dbPTM | **Left out:** no licence could be read at its source, so it does not meet the rule of question 1 whichever reading of OmniPath's field is right (issue #7). Reopen if the rule is widened | 2026-12-24 | `docs/calibration-release.md` |
+| 7. Mask a held-out pair's own edges | Yes, in every reported run; the published fit uses `--mask-curated all` (issue #6) | 2026-12-22, 2026-12-24 | `BENCHMARK_v0.2.md`, `docs/calibration-release.md` |
+| 8. Resource names in ptmweave's pairs | Open: a proposal for ptmweave (a new per-edge `resources` column, `source_db` unchanged), in `docs/INTEGRATION.md`; the decision belongs to the owner and ptmweave (issue #10) | - | `docs/INTEGRATION.md` |
