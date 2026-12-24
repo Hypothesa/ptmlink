@@ -22,7 +22,10 @@ it also looks at everything ever committed on any ref. It checks:
 4b. by content: any .json file (outside tests/fixtures/) whose top level is a calibration (`"format":
    "ptmlink-calibration/1"`), whatever its name: renaming a fitted file to `model.json` does not get it past rule 4;
 5. any file in tests/fixtures/ (other than its README) that has no README row which names it, or a glob covering it,
-   and whose "how it was made" cell (the last cell) says, as a whole word and not negated, that it is invented.
+   and whose "how it was made" cell (the last cell) says, as a whole word and not negated, that it is invented;
+5b. the one exception to rule 5: a file under tests/fixtures/ptmweave/ (verbatim copies of ecosystem rule files, no
+   data; CLAUDE.md rule 1) passes if a README row names it exactly (no glob) and its last cell says "verbatim copy"
+   and gives the file's sha256, which is recomputed here and must match. Rules 2 and 3 still scan these files.
 
 With `--history`, every file name that ever existed is checked against rule 4 as well, and `git log -p --all` is scanned line by line with rules 2 and 3 (rule 3 skipped for diffs of
 tests/fixtures/), and every file name that ever existed is checked against rule 1's extension list (outside
@@ -35,6 +38,7 @@ Exit 0 if clean, 1 otherwise. This file never contains the literal header line: 
 import argparse
 import bz2
 import fnmatch
+import hashlib
 import io
 import json
 import lzma
@@ -49,6 +53,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = "tests/fixtures/"
 README = FIXTURES + "README.md"
+# Rule 5b: the only folder of verbatim copies (ecosystem rule files, no data).
+COPIES = FIXTURES + "ptmweave/"
+SHA256 = re.compile(r"\b[0-9a-f]{64}\b")
 ALWAYS_FLAGGED_SUFFIXES = (
     ".gz", ".tgz", ".tar", ".zip", ".bz2", ".xz", ".7z",
     ".parquet", ".xlsx", ".feather", ".arrow", ".h5", ".hdf5", ".sqlite", ".db",
@@ -117,6 +124,24 @@ def covered_by_readme(rel: str, readme_text: str) -> bool:
             continue
         pattern = cells[0].strip("`")
         if pattern and (fnmatch.fnmatchcase(rel, pattern) or fnmatch.fnmatchcase(rel, FIXTURES + pattern)):
+            return True
+    return False
+
+
+def covered_by_copy_row(rel: str, readme_text: str, data: bytes) -> bool:
+    """Rule 5b: True if `rel` is under COPIES and a README row that names it exactly (repo-relative or relative to
+    tests/fixtures/, no glob) says in its last cell "verbatim copy" and gives the sha256 of `data`."""
+    if not rel.startswith(COPIES):
+        return False
+    digest = hashlib.sha256(data).hexdigest()
+    for line in readme_text.splitlines():
+        if not line.lstrip().startswith("|"):
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) < 2 or cells[0].strip("`") not in (rel, rel[len(FIXTURES):]):
+            continue
+        last = cells[-1].lower()
+        if "verbatim copy" in last and digest in SHA256.findall(last):
             return True
     return False
 
@@ -219,7 +244,16 @@ def problems(root: Path, paths: list[str]) -> list[str]:
         in_fixtures = rel.startswith(FIXTURES)
         lower = rel.lower()
         if in_fixtures:
-            if rel != README and not covered_by_readme(rel, readme_text):
+            if rel == README or covered_by_readme(rel, readme_text):
+                pass
+            elif rel.startswith(COPIES):
+                if not covered_by_copy_row(rel, readme_text, path.read_bytes()):
+                    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+                    found.append(
+                        f"{rel}: fixture has no row in {README} that names it and says it is invented, or that it is "
+                        f"a verbatim copy with this file's sha256 ({digest})"
+                    )
+            else:
                 found.append(f"{rel}: fixture has no row in {README} that names it and says it is invented")
         elif lower.endswith(ALWAYS_FLAGGED_SUFFIXES):
             found.append(f"{rel}: archive or data file outside {FIXTURES} (flagged by extension, whatever its size)")

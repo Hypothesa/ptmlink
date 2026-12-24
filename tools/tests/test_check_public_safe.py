@@ -430,3 +430,73 @@ def test_a_fitted_calibration_under_another_name_fails(tmp_path):
     ok["tests/fixtures/README.md"] = README_OK
     proc = run_check(make_repo(tmp_path / "ok", ok))
     assert "fitted calibration" not in proc.stdout, proc.stdout
+
+
+# Rule 5b: verbatim copies of ecosystem rule files under tests/fixtures/ptmweave/, pinned by sha256.
+COPY = "tests/fixtures/ptmweave/id-rules-v1.json"
+COPY_TEXT = '{"format": "ptmweave-id-rules/1"}\n'
+
+
+def copy_row(path: str, text: str, how: str = "not invented: a verbatim copy of ptmweave's file, sha256 `{}`") -> str:
+    import hashlib
+
+    return f"| `{path}` | the rules | {how.format(hashlib.sha256(text.encode()).hexdigest())} |\n"
+
+
+def test_a_verbatim_copy_with_its_sha256_passes(tmp_path):
+    files = clean_files(**{COPY: COPY_TEXT})
+    files["tests/fixtures/README.md"] = README_OK + copy_row(COPY, COPY_TEXT)
+    proc = run_check(make_repo(tmp_path, files))
+    assert proc.returncode == 0, proc.stdout
+
+
+def test_a_copy_row_relative_to_the_fixtures_dir_passes(tmp_path):
+    files = clean_files(**{COPY: COPY_TEXT})
+    files["tests/fixtures/README.md"] = README_OK + copy_row("ptmweave/id-rules-v1.json", COPY_TEXT)
+    proc = run_check(make_repo(tmp_path, files))
+    assert proc.returncode == 0, proc.stdout
+
+
+def test_a_copy_whose_content_changed_fails_and_names_its_sha256(tmp_path):
+    import hashlib
+
+    files = clean_files(**{COPY: COPY_TEXT + " "})
+    files["tests/fixtures/README.md"] = README_OK + copy_row(COPY, COPY_TEXT)
+    proc = run_check(make_repo(tmp_path, files))
+    assert proc.returncode == 1
+    assert COPY in proc.stdout
+    assert hashlib.sha256((COPY_TEXT + " ").encode()).hexdigest() in proc.stdout
+
+
+def test_a_copy_row_must_say_verbatim_copy(tmp_path):
+    files = clean_files(**{COPY: COPY_TEXT})
+    files["tests/fixtures/README.md"] = README_OK + copy_row(COPY, COPY_TEXT, how="copied, sha256 `{}`")
+    proc = run_check(make_repo(tmp_path, files))
+    assert proc.returncode == 1
+    assert COPY in proc.stdout
+
+
+def test_a_glob_row_does_not_cover_a_copy(tmp_path):
+    files = clean_files(**{COPY: COPY_TEXT})
+    files["tests/fixtures/README.md"] = README_OK + copy_row("tests/fixtures/ptmweave/*", COPY_TEXT)
+    proc = run_check(make_repo(tmp_path, files))
+    assert proc.returncode == 1
+    assert COPY in proc.stdout
+
+
+def test_a_verbatim_copy_outside_the_ptmweave_folder_fails(tmp_path):
+    other = "tests/fixtures/other/rules.json"
+    files = clean_files(**{other: COPY_TEXT})
+    files["tests/fixtures/README.md"] = README_OK + copy_row(other, COPY_TEXT)
+    proc = run_check(make_repo(tmp_path, files))
+    assert proc.returncode == 1
+    assert other in proc.stdout
+
+
+def test_the_kinase_library_header_inside_a_pinned_copy_still_fails(tmp_path):
+    text = f"# leaked\n{HEADER}\n"
+    files = clean_files(**{COPY: text})
+    files["tests/fixtures/README.md"] = README_OK + copy_row(COPY, text)
+    proc = run_check(make_repo(tmp_path, files))
+    assert proc.returncode == 1
+    assert COPY in proc.stdout

@@ -1,7 +1,8 @@
 # Test fixtures
 
 Every file here is **invented**: it copies a source's file layout, never its values. No Kinase Library matrix,
-reference score or annotation is in this folder (see `DATA_LICENSE.md`). Each fixture gets a row below.
+reference score or annotation is in this folder (see `DATA_LICENSE.md`). Each fixture gets a row below. The one
+exception is `ptmweave/`: a verbatim copy of ptmweave's id rules, which hold no data (patterns and spellings only).
 
 | path | what | how it was made |
 |---|---|---|
@@ -33,3 +34,5 @@ reference score or annotation is in this folder (see `DATA_LICENSE.md`). Each fi
 | `calibration/omnipath/**` | a ptmweave network directory (`manifest.json`, `nodes.csv`, `edges.csv`) over the invented kinases and proteins, with random edges and scores | invented: made-up edges and scores in ptmweave's layout only |
 | `calibration/string/**` | STRING-layout links and aliases for the same invented proteins (ids `9606.ENSP9990002....`) with a different random graph | invented: made-up ids, accessions and scores; only the file layout was read from the real STRING files (2026-12-21) |
 | `calibration/expressed.csv` | the expressed list for the gate: one column `uniprot` with three of the five invented kinases and every invented substrate | invented: made-up accessions |
+| `ptmweave/id-rules-v1.json` | ptmweave's id rules (`format: ptmweave-id-rules/1`: accession, isoform and site id patterns, residues, PTM spellings), read by `tests/id_rules.rs` | **not invented**: a verbatim copy (byte for byte) of `schema/id-rules-v1.json` at ptmweave's tag v0.4.0 (bdcb63c), copied 2026-12-24, sha256 `ec521521b006396fe440b8832982cb67f59f6e3f505224b8bfab659295ba5896`; BSD-3-Clause, see `ptmweave/LICENSE`. To follow a newer ptmweave, copy its file over this one, update this row and run the test |
+| `ptmweave/LICENSE` | ptmweave's licence, kept with the copy above as BSD-3-Clause asks | **not invented**: a verbatim copy of `LICENSE` at the same tag, sha256 `99431c78f28b5ce0ec93676baa3f094a59ec7d64bc185bbacf5e910b2375427e` |

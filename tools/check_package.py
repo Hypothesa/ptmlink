@@ -70,6 +70,12 @@ FIXTURE_ALLOWED = (
     "tests/fixtures/networks/",
     "tests/fixtures/calibration/",
 )
+# Verbatim copies of ecosystem rule files (no data), by exact path; tools/check_public_safe.py (rule 5b) checks their
+# sha256 against tests/fixtures/README.md. Any other file under tests/fixtures/ptmweave/ is refused.
+FIXTURE_COPIES = (
+    "tests/fixtures/ptmweave/id-rules-v1.json",
+    "tests/fixtures/ptmweave/LICENSE",
+)
 # Invented parquet files: the fake library's scored tables and the invented ptmweave network folders.
 INVENTED_PARQUET = ("tests/fixtures/fake_kl/", "tests/fixtures/networks/")
 CALIBRATION_SCHEMA = "schema/calibration.schema.json"
@@ -112,7 +118,7 @@ def check_package(paths: list[str], root: Path | None = None) -> list[str]:
             problems.append(f"calibration file in the package (a fitted calibration is never inside the crate): {path}")
         if name.endswith(".json") and not path.startswith(FIXTURE_ROOT) and is_fitted_calibration(root, path):
             problems.append(f"fitted calibration ({CALIBRATION_FORMAT}) under another name in the package: {path}")
-        if path.startswith(FIXTURE_ROOT) and not path.startswith(FIXTURE_ALLOWED):
+        if path.startswith(FIXTURE_ROOT) and not path.startswith(FIXTURE_ALLOWED) and path not in FIXTURE_COPIES:
             problems.append(f"fixture outside the folders its README describes: {path}")
     return problems
 

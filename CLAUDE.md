@@ -12,7 +12,9 @@ Start with `docs/superpowers/specs/2026-12-21-ptmlink-design.md` (the authority)
 ## Hard rules
 1. **No Kinase Library data in git, packages or binaries.** It is CC BY-NC-SA 3.0. No matrix, favorability,
    reference score, per-link score or percentile from it is committed, embedded, packaged or uploaded. Fixtures are
-   **invented** and say so in `tests/fixtures/README.md`. `tools/check_public_safe.py` must pass.
+   **invented** and say so in `tests/fixtures/README.md`; the one exception is `tests/fixtures/ptmweave/`, verbatim
+   copies of ecosystem rule files (no data) whose README row gives the sha256 that `tools/check_public_safe.py`
+   verifies. `tools/check_public_safe.py` must pass.
 2. **Write from the published method, verify by parity.** Read the `kinase-library` source to learn its conventions,
    never translate it line by line. Parity with `kinase-library==1.8.0` is a gate: a mismatch is a finding to report,
    never a tolerance to widen.

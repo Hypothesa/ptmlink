@@ -149,3 +149,10 @@ def test_a_fitted_calibration_under_another_name_fails(tmp_path):
     assert not any("other.json" in p for p in problems)
     # without a root the content is not read (the file list alone cannot show it)
     assert not any("another name" in p for p in check_package.check_package(["src/model.json"]))
+
+
+def test_the_verbatim_copies_are_packaged_by_exact_path_only():
+    copies = ["tests/fixtures/ptmweave/id-rules-v1.json", "tests/fixtures/ptmweave/LICENSE"]
+    assert not check_package.check_package(CLEAN + copies)
+    problems = check_package.check_package(CLEAN + ["tests/fixtures/ptmweave/other.json"])
+    assert any("tests/fixtures/ptmweave/other.json" in p for p in problems)
