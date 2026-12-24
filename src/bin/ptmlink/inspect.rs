@@ -16,7 +16,7 @@ fn reason_note(code: &str) -> &'static str {
         "residue_mismatch" => "the residue is not at that position in the sequence",
         "position_beyond_sequence" => "the position is past the end of the sequence",
         "not_phospho" => {
-            "the modification is not phosphorylation (v0.1 scores phosphorylation only)"
+            "the modification is not phosphorylation (ptmlink scores phosphorylation only)"
         }
         "residue_not_STY" => "the residue is not Ser, Thr or Tyr",
         "duplicate_site_id" => "the same site appeared earlier; the first row is kept",

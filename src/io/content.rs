@@ -766,10 +766,7 @@ impl EdgesAcc {
             }
             if sign.value(i) != 1 {
                 self.issues.add("edges.values", "sign", || {
-                    format!(
-                        "sign {} is not +1 (ptmlink v0.1 writes only +1)",
-                        sign.value(i)
-                    )
+                    format!("sign {} is not +1 (ptmlink writes only +1)", sign.value(i))
                 });
             }
             let top = if self.facts.calibrated { 1.0 } else { 100.0 };
@@ -780,7 +777,7 @@ impl EdgesAcc {
                         if self.facts.calibrated {
                             "the probability of a calibrated run"
                         } else {
-                            "v0.1: the percentile"
+                            "the percentile"
                         }
                     )
                 });

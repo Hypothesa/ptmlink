@@ -20,7 +20,7 @@
 //! or guessed: it carries a stable reason code (and a human sentence in ptmweave's wording where ptmweave has the same
 //! case, see `ptmweave/ids.py`), and [`SiteReport`] counts them so that `used + sum(unused) == input_rows`.
 //!
-//! ptmlink v0.1 scores phosphorylation of Ser, Thr and Tyr only. Other PTMs are `not_phospho`, other residues
+//! ptmlink scores phosphorylation of Ser, Thr and Tyr only. Other PTMs are `not_phospho`, other residues
 //! `residue_not_STY`. When the table has no `ptm` column the rows are taken as phosphorylation and
 //! [`SiteReport::ptm_assumed`] says so; an empty cell in a `ptm` column is `ptm_missing`, not an assumption.
 //!
@@ -170,7 +170,7 @@ pub struct SiteReport {
     pub unused: Vec<(String, usize)>,
     /// How the columns were read.
     pub shape: Shape,
-    /// True when the table has no `ptm` column and phosphorylation was assumed (ptmlink v0.1 scores nothing else).
+    /// True when the table has no `ptm` column and phosphorylation was assumed (ptmlink scores nothing else).
     pub ptm_assumed: bool,
 }
 
@@ -689,7 +689,7 @@ fn fill(
         if ptm != PtmKind::Phospho {
             return Err((
                 "not_phospho",
-                format!("PTM '{ptm}' is not phosphorylation; ptmlink v0.1 scores phospho only"),
+                format!("PTM '{ptm}' is not phosphorylation; ptmlink scores phosphorylation only"),
             ));
         }
     }
@@ -697,7 +697,9 @@ fn fill(
         if !is_sty(residue) {
             return Err((
                 "residue_not_STY",
-                format!("residue {residue} is not Ser, Thr or Tyr; ptmlink v0.1 scores S/T/Y only"),
+                format!(
+                    "residue {residue} is not Ser, Thr or Tyr; ptmlink scores Ser, Thr and Tyr only"
+                ),
             ));
         }
     }
@@ -1147,6 +1149,24 @@ mod tests {
             "id,kind,uniprot,residue,position,ptm\nQ0SEQ1-S-13-phospho,site,Q0SEQ1,S,13,phospho\n",
         );
         assert!(!r.ptm_assumed);
+    }
+
+    #[test]
+    fn unused_reason_texts_name_no_version() {
+        let t = read_fixture("sites/shape1.csv", true);
+        let detail = |code: &str| {
+            t.records
+                .iter()
+                .find_map(|r| match &r.status {
+                    SiteStatus::Unused { reason, detail } if *reason == code => {
+                        Some(detail.clone())
+                    }
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("no {code} row"))
+        };
+        assert!(detail("not_phospho").ends_with("; ptmlink scores phosphorylation only"));
+        assert!(detail("residue_not_STY").ends_with("; ptmlink scores Ser, Thr and Tyr only"));
     }
 
     #[test]

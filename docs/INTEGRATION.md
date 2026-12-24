@@ -94,8 +94,9 @@ What I-1 asked of ptmweave, as of this version of ptmlink:
 
 - **Sites on `-1` are refused (ptmlink 0.2.0, commit d5fbff5, owner decision 2026-12-22).** A site `ACC-1-RES-POS-PTM` is
   an unused row with reason `isoform_not_canonical` (v0.1.0 accepted `-1` and stripped it), because UniProt's canonical
-  isoform can carry another number (ptmweave W-4; run 2026-12-22 on an invented id). A site on `-2` or higher is refused
-  too, today with reason `site_format`, which is a known small inconsistency. ptmweave passes only its own canonical ids
+  isoform can carry another number (ptmweave W-4; run 2026-12-22 on an invented id). A site id on `-2` or higher is refused
+  too: with reason `site_format` up to ptmlink 0.2.1, and with `isoform_not_canonical` after it (not yet released, checked
+  2026-12-24); ptmweave's connector already maps that code. ptmweave passes only its own canonical ids
   (ptmweave 0.3.0 gives `-1` sites no id), so the connector is not affected.
   Protein accessions (`ACC-1` as a protein, kinase enzymes, network nodes) are unchanged: `-1` is stripped.
 - **Dedupe is done in ptmlink.** `edges.parquet` has one row per (kinase accession, site id); the connector's
@@ -304,21 +305,28 @@ python chk_e.py                         # Python 3.12 env with kinase-library==1
 
 ### Licence and manifest handling
 
-- **Per edge:** every row keeps `licence = "CC BY-NC-SA 3.0"`. This stays under I-1, as it is today.
-- **Network manifest:** ptmlink's `manifest.json` has a `licences` block in the shape of ptmweave's:
-  `licences: ["CC BY-NC-SA 3.0"]`, `non_commercial: true`, `no_redistribution: false`, notes, and `inputs`
-  (`schema/manifest.schema.json`). The adapter merges it into the network's `licences`: the licence lists are united,
-  `non_commercial` and `no_redistribution` are OR-ed with the network's own values. ptmlink sets `no_redistribution`
-  to `false` for its own output; ptmweave's owner decides whether to accept that for this source.
-- **Source entry:** `sources.kinase_library` keeps its `version`, `licence` and `non_commercial` keys, and adds the
-  provenance that ptmlink records: its `generator` (`name`, `version`, `git_commit`), the library's `url`, `sha256` of the sdist
-  (`inputs.library.sdist_sha256`), `cache_key`, and `retrieved`, plus `options.parity_library_verified`. Before this is
-  done, the adapter must check that `schema/network-v1.schema.json` allows extra keys in a source entry. That file was not
-  read for this proposal.
-- **A check that ptmlink's manifest says is safe to do:** `ptmlink check <bundle>` (or `ptmlink.check(dir)`) before the
-  edges are merged. It verifies every output's sha256 and the sum identities.
+The proposal was: keep the licence on every edge, merge ptmlink's `licences` block into the network's, add ptmlink's
+provenance to `sources.kinase_library`, and run `ptmlink check` before the edges are merged. ptmweave has since built its
+connector. What it does, checked 2026-12-24 in the local ptmweave checkout (`main` 89064d3, release 0.3.1; files
+`src/ptmweave/connectors/kinase_library.py`, `src/ptmweave/build.py`, `src/ptmweave/sources.toml`,
+`schema/network-v1.schema.json`; read, not run):
+
+- **Per edge:** ptmlink's rows keep their `licence` (`CC BY-NC-SA 3.0`); the rows ptmweave adds for kinases it resolves
+  by gene name get the same text from its source registry.
+- **Network manifest:** the connector does not read ptmlink's `licences` block. `build.py` (`licence_summary`) makes the
+  network's `licences` from each source's own entry; for `kinase_library` the flags come from `sources.toml`
+  (`non_commercial = true`, `redistribution = "share-alike"`, so no `no_redistribution`), which agrees with what ptmlink
+  writes.
+- **Source entry:** `sources.kinase_library` gets `ptmlink_version`, `ptmlink_commit`, `kinase_library_sha256` and
+  `parity_library_verified` (the connector's `provenance`). The source definition of `schema/network-v1.schema.json` does
+  not forbid other keys. ptmlink's library `url`, `cache_key` and `retrieved` are not among the copied fields.
+- **`ptmlink check`:** the connector runs `ptmlink.check` on the bundle and refuses one that does not pass, before it
+  reads the edges.
 
 ### What ptmweave's tests would change
+
+This list is the proposal as written. ptmweave has since rewritten `tests/test_kinase_library.py` against ptmlink (read
+2026-12-24 at `main` 89064d3, not run here), so it is history, not a request.
 
 - `tests/test_kinase_library.py` injects a fake `kinase_library` module into `sys.modules` and asserts the fake's calls,
   the reason strings, and the `kinase_library.json` record. Those tests change. The fake-module approach goes; a
@@ -337,8 +345,9 @@ python chk_e.py                         # Python 3.12 env with kinase-library==1
 `feat/v0.2` branch before ptmlink 0.2.0 was released (HEAD 7917487). Every API statement below was run on 2026-12-22 against an extension built
 from that tree, on the invented fixtures (`tests/fixtures/fake_kl`, `tests/fixtures/networks/context`,
 `tests/fixtures/calibration`), not on real data. The benchmark facts come from `benchmarks/reports/BENCHMARK_v0.2.md` and
-are copied from it. **Everything in this section may still change until ptmlink 0.2.0 is released** (see "What ptmweave
-must not rely on" at the end).
+are copied from it. ptmlink 0.2.0 has since been released (2026-12-22), and 0.2.1 after it; see "What ptmweave must not
+rely on" at the end. As of ptmweave 0.3.1 (`main` 89064d3, read 2026-12-24) its connector passes no network, expression
+list or calibration to `ptmlink.score`, so I-2 is not built.
 
 ptmweave's side, as read on 2026-12-22: the connector `src/ptmweave/connectors/kinase_library.py` at `main` (the call sites
 of `ptmlink.fetch`, `score`, `check`, `read`), the plan above, `docs/format.md` ("format at 1. Changing or removing a
@@ -471,8 +480,8 @@ edges had `score_kind = percentile`, and `ptmlink.context(base, omnipath=..., rw
 written without context gave the four context columns, without `gate`, with `context.parent` set.
 
 **Defaults.** *There are no published defaults* for `restart`, `tol`, `max_iter` or the STRING threshold. The v0.2
-benchmark ran (see below) but its choices are weakly determined, and ptmlink 0.2.0's release notes are where any default
-will be published, with the fold records it was chosen on; if they publish none, they say so. **Until then ptmweave must
+benchmark ran (see below) but its choices are weakly determined, and ptmlink 0.2.0 was released with no default for them
+(`release-notes/v0.2.0.md` says so; 0.2.1 added none). **ptmweave must therefore
 pass the walk parameters explicitly** and must not invent a default (a value that looks reasonable is still a tuning
 choice, CLAUDE.md rule 5). Any default ptmweave wants must come from those folds only. The example values above are for
 the fixture only.
@@ -607,8 +616,8 @@ ptmweave does not write today: see "P-curated-resources" below, a separate propo
 - Context and the gate are new in ptmlink 0.2.0, which is released. They follow the API-stability rule (only additions
   from here), but the error texts and the fields of the `context` and `gate` blocks were checked against the branch
   before release (HEAD 7917487); re-check them against the released 0.2.0 before relying on a wording.
-- **No default exists** for `rwr` or the STRING threshold. ptmweave passes them explicitly until ptmlink 0.2.0's release
-  notes publish defaults.
+- **No default exists** for `rwr` or the STRING threshold: ptmlink 0.2.0 and 0.2.1 publish none. ptmweave passes them
+  explicitly.
 - **Unmasked benchmark numbers are leaked** and are not to be quoted; the masked numbers are one benchmark on one label
   set (SIGNOR) and are small.
 - **Calibrated scoring (`score_kind = "probability"`) is not to be enabled** in ptmweave yet (above).

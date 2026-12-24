@@ -18,6 +18,9 @@ All notable changes to this project are documented here. The format follows
   instead of `site_format`; counts by reason in a manifest change accordingly (ptmweave already maps that code). The
   same ids in a curated-pairs table are counted as `target_id_isoform_not_canonical` instead of
   `target_id_site_format`. Protein accessions are read as before.
+- Reason texts no longer name a version: the `detail` of `not_phospho` and `residue_not_STY` rows in `sites.csv`, the
+  note of `not_phospho` in `ptmlink inspect` and two `ptmlink check` messages. Reason codes are unchanged, and bundles
+  written by 0.2.x pass `ptmlink check` as before.
 
 ## [0.2.1] - 2026-12-24
 
