@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Documentation
+
+- `docs/INTEGRATION.md`: P-curated-resources is superseded by ptmweave 0.4.0's opt-in `edge_resources.parquet`
+  (format 1 unchanged), and I-2's question 3 is recorded as decided (ptmweave network format 2, written only for
+  builds with context; ptmlink's reader needs no change). `CURATED_SOURCES.md` question 8 answered (#10).
+
 ## [0.3.0] - 2026-12-24
 
 A minor release: one changed reason code (isoform `-2` and higher site ids), `mask_curated` in the Python `calibrate`,

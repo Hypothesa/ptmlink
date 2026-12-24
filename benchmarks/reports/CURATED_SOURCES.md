@@ -26,8 +26,9 @@ pairs file for `ptmlink calibrate` must be made from rows with `edge_type = enzy
 dephosphorylation, a phosphatase pair; OmniPath's human `enzsub` had 1,072 such rows of 41,506 on 2026-12-22) and
 `evidence_class = curated`, and then reduced to the columns the strict reader accepts (`source_id, target_id,
 evidence_class, source_db, reference`, optionally `licence`). `source_db` of an OmniPath edge is `omnipath`, **not** the
-OmniPath resource: the per-resource names are in ptmweave's `resources` column, so the file must carry the resource names
-if the owner wants the per-resource choice below to be possible.
+OmniPath resource. Since ptmweave 0.4.0 (2026-12-24) the per-resource names are in its opt-in `edge_resources.parquet`
+(`ptmweave build --edge-resources`; one row per edge and resource), so the file must be made with it if the
+per-resource choice below is to be applied (`docs/INTEGRATION.md`, P-curated-resources).
 
 ## OmniPath: the resources of the human enzyme-PTM table
 
@@ -151,4 +152,4 @@ The questions above are kept as they were asked. The owner's answers, with their
 | 5. Exclude phosphoELM, HPRD, EPSD and `sign = -1` pairs | Yes | 2026-12-22 | `benchmarks/prep/make_pairs.py`, `docs/calibration-release.md` |
 | 6. dbPTM | **Left out:** no licence could be read at its source, so it does not meet the rule of question 1 whichever reading of OmniPath's field is right (issue #7). Reopen if the rule is widened | 2026-12-24 | `docs/calibration-release.md` |
 | 7. Mask a held-out pair's own edges | Yes, in every reported run; the published fit uses `--mask-curated all` (issue #6) | 2026-12-22, 2026-12-24 | `BENCHMARK_v0.2.md`, `docs/calibration-release.md` |
-| 8. Resource names in ptmweave's pairs | Open: a proposal for ptmweave (a new per-edge `resources` column, `source_db` unchanged), in `docs/INTEGRATION.md`; the decision belongs to the owner and ptmweave (issue #10) | - | `docs/INTEGRATION.md` |
+| 8. Resource names in ptmweave's pairs | Answered by ptmweave 0.4.0 (its issue #16): an opt-in `edge_resources.parquet` beside the network names the resources of each edge; `source_db` stays `omnipath` and the format stays 1. ptmlink's proposal of a `resources` column with a format bump is superseded (issue #10) | 2026-12-24 | `docs/INTEGRATION.md` |
