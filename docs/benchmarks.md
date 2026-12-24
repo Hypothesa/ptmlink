@@ -430,8 +430,46 @@ OmniPath or STRING. The walk parameters in that report are the benchmark's own, 
 The 48-thread run is slower than 16 on this two-socket machine; this was not investigated. The table of an `rwr_many`
 call holds 8 bytes x sources x nodes (45.8 MiB here). `ptmlink context` end to end, reading OmniPath or STRING files, and
 the Python route were not measured in that report. The real-data runs above give the end-to-end figures for the
-harness, not for `ptmlink score`; the only `ptmlink score` figure on the real sites is 8.3 s and 0.86 GB for the 11,414
-sites without network context.
+harness, not for `ptmlink score`; the only `ptmlink score` figure on the real sites of that run is 8.3 s and 0.86 GB for the
+11,414 sites without network context.
+
+**End to end on the command line, 2026-12-24** (`benchmarks/reports/SPEED_CLI.md`; an AMD EPYC 7451 machine with 96 threads and
+503 GiB, not the machine above; one run each; real inputs: 11,414 sites, 3,131,519 links, OmniPath 20,429 nodes and STRING v12.0
+at 900):
+
+| command | threads | wall | max RSS |
+|---|---:|---:|---:|
+| `ptmlink score` | 96 (default) / 48 / 1 | 11.4 s / 7.7 s / 11.4 s | 0.80 / 0.82 / 0.79 GiB |
+| `ptmlink context`, both networks | 96 / 48 / 1 | 22.7 s / 23.3 s / 48.4 s | 132 MiB |
+| `ptmlink calibrate`, SIGNOR 1.18 million rows, both networks, no mask | 96 | 286 s | 3.6 GiB |
+| `ptmlink calibrate`, STRING, `--mask-curated all` | 96 / 48 / 1 | 83 s / 83 s / 340 s | 2.7 / 2.8 GiB / 620 MiB |
+
+### Follow-ups (2026-12-24)
+
+The questions left open by the first benchmark, run on the same inputs rebuilt that day (every count and every input checksum
+recorded in the results was the same; seed 1 reproduced the headline exactly). The runs were fixed in advance
+(`benchmarks/results/GRIDS_FOLLOWUPS.toml`); the tables and the reading are in `benchmarks/reports/BENCHMARK_v0.2.md`
+("Follow-ups (2026-12-24)"). Held-out kinases, pooled, SIGNOR, held-out masking:
+
+| arm | AUPRC over 5 seeds (mean +/- sd, min to max) | change against motif only (A1), AUPRC | seed 1: change and its bootstrap 95 % interval (whole kinases resampled) |
+|---|---|---|---|
+| A1 motif only | 0.0321 +/- 0.0018 (0.0304 to 0.0345) | - | - |
+| A2 + OmniPath | 0.0313 +/- 0.0008 (0.0306 to 0.0326) | -0.0008 +/- 0.0013 | +0.0003 (-0.0016 to +0.0046) |
+| A3 + STRING | 0.0362 +/- 0.0018 (0.0341 to 0.0385) | +0.0041 +/- 0.0004 (+0.0036 to +0.0047; 25 of 25 folds better) | +0.0042 (+0.0020 to +0.0076) |
+| A4 + both | 0.0321 +/- 0.0009 (0.0308 to 0.0331) | -0.0000 +/- 0.0015 | +0.0002 (-0.0026 to +0.0054) |
+
+- **Seeds and bootstrap:** the level of every arm moves with the seed more than the effect of STRING does, but the paired gain
+  of STRING is steady, and the bootstrap interval of it excludes zero; OmniPath and both networks do not beat motif only.
+  The bootstrap resamples the held-out predictions (kinases for the primary split, substrate proteins for the second); it does
+  not cover the variance of the fit.
+- **`--mask-curated all` on dbPTM and the text-mined set:** the same pattern as on SIGNOR (STRING +0.0026 and +0.0045 AUPRC,
+  better than motif only in 5 of 5 folds; OmniPath about zero; both networks no better than STRING alone).
+- **Log-transformed context** `ln(c + eps)` (eps 1e-9 and 1e-6, fixed in advance; harness only, not a ptmlink feature):
+  AUROC of the arms with context rises (OmniPath 0.809 to 0.871, both 0.816 to 0.877, STRING 0.832 to 0.854), AUPRC does not
+  clearly (STRING falls to 0.0297, below motif only; OmniPath and both networks +0.003 and +0.007, intervals at or around
+  zero), and the probabilities are worse (Brier 0.0054 to 0.0061, log-loss 0.030 to 0.038). Why was not investigated.
+- **Not run:** arm A5 (needs an expression list from the owner) and a comparable pynetworkin run (it needs its motif data and
+  STRING v9 context masked against the labels, which means changing pynetworkin).
 
 ### Limits
 
@@ -441,7 +479,7 @@ sites without network context.
 - **Study bias.** Curated pairs over-represent well-studied kinases and sites, and hub kinases dominate the positives.
   The results hold for well-studied sites, not for unexplored ones.
 - **Hubs and heavy tails.** Context values are heavy-tailed and hubs get high walk mass. The degree-corrected variant is
-  the only guard; it was chosen for OmniPath in every headline fold. A log transform of the context was **not** evaluated.
+  the only guard; it was chosen for OmniPath in every headline fold. A log transform `ln(c + eps)` of the context was evaluated on 2026-12-24 (see "Follow-ups" below): better AUROC, no clear AUPRC gain, worse probabilities.
 - **One headline label set of SIGNOR size** (6,465 usable positives, 4,293 sites, 389 kinases; 1,096 of 7,561 SIGNOR pairs
   have a kinase that has no Kinase Library matrix).
 - **Leakage is only partly removed:** the direct kinase-protein edge, not indirect paths, and not any overlap between the
@@ -450,8 +488,9 @@ sites without network context.
 - **Few sites have a confident link.** Coverage at 0.5 is the share of sites with at least one link of probability 0.5 or
   more: 0.0005 for A1, 0.0035 for A3 and 0.0305 for A4 in the masked headline run (metrics table above). The Brier scores
   are 0.0054 to 0.0055 against a prevalence of 0.0055.
-- **Not run:** arm A5 (expression gate); the `all` mask on dbPTM and the text-mined set; repeated seeds; bootstrap
-  intervals; a second dataset; `cargo deny` advisories; the parity gate on this run. Nothing was run on Windows or macOS.
+- **Not run:** arm A5 (expression gate); a comparable pynetworkin run; a second dataset; the `all` mask and the log context
+  together; `cargo deny` advisories; the parity gate on this run. Nothing was run on Windows or macOS. (Run on 2026-12-24, see
+  below: `all` on dbPTM and the text-mined set, five seeds, a group bootstrap, the log context on SIGNOR.)
 
 ### The harness
 

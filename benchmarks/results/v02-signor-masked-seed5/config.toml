@@ -1,0 +1,20 @@
+# Settings of run v02-signor-masked-seed5 (copied from its results.json; the grids were fixed in ../GRIDS.toml, the follow-up settings in ../GRIDS_FOLLOWUPS.toml, before any run)
+mask_curated = "held-out"
+r_grid = [0.1, 0.3, 0.5, 0.7]
+tol = 1e-09
+max_iter = 1000
+string_threshold_grid = [400, 700, 900]
+lambda = { max = 1000.0, min = 0.001, n = 7 }
+percentile_clip = 0.001
+coverage_threshold = 0.5
+folds = 5
+inner_folds = 3
+seed = 5
+class_weighting = "none"
+isotonic = "auto"
+context_transform = "none (the context as the walk gives it)"
+bootstrap = { lower = 0.025, replicates = 1000, seed = 1, upper = 0.975 }
+git_commit = "5fb588ded51f7f51b967a2129ec1ebcd4fb42c17"
+git_dirty = false
+# git_commit above is that of the harness' working directory when it ran, not of the binary; the binary was built from:
+binary_git_commit = "4bdf6263f461c3d2ba7f4c58d79b99be9183f5ed"

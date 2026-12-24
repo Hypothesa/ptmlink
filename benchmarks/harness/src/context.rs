@@ -242,3 +242,29 @@ impl MaskCache {
 pub fn opt(v: f64) -> Option<f64> {
     v.is_finite().then_some(v)
 }
+
+/// The log transform of a context column (issue #17, item 5): `ln(c + eps)` for a value, null (`NaN`) stays null.
+///
+/// `eps` must be positive and finite, so that a context of exactly 0 (a node the walk does not reach) maps to
+/// `ln(eps)`, not to minus infinity.
+pub fn log_context(values: &[f64], eps: f64) -> Vec<f64> {
+    values
+        .iter()
+        .map(|v| if v.is_nan() { *v } else { (v + eps).ln() })
+        .collect()
+}
+
+#[cfg(test)]
+mod log_tests {
+    use super::log_context;
+
+    #[test]
+    fn ln_of_the_value_plus_eps_and_null_stays_null() {
+        let out = log_context(&[0.0, 1.0, f64::NAN, 1e-9], 1e-9);
+        assert!((out[0] - 1e-9f64.ln()).abs() < 1e-12);
+        assert!((out[1] - (1.0f64 + 1e-9).ln()).abs() < 1e-15);
+        assert!(out[2].is_nan());
+        assert!((out[3] - (2e-9f64).ln()).abs() < 1e-12);
+        assert!(out.iter().filter(|v| !v.is_nan()).all(|v| v.is_finite()));
+    }
+}

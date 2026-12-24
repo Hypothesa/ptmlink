@@ -319,3 +319,106 @@ fn results_are_aggregates_only_and_the_report_is_made_from_them() {
     assert!(report.contains(&v), "{v}");
     assert!(!out.log.is_empty());
 }
+
+// ---- follow-ups of issue #17: the log context and the group bootstrap -------------------------------------------
+
+fn run_with(
+    signal: Signal,
+    log_eps: Option<f64>,
+    bootstrap: Option<ptmlink_bench::bootstrap::BootstrapSettings>,
+) -> Value {
+    let d = tempfile::tempdir().unwrap();
+    let inv = generate(24, 120, signal, 7);
+    let nets = networks(&inv, d.path(), true);
+    let mut input = run_input(inv, nets, 4, "t");
+    input.cv.log_eps = log_eps;
+    input.bootstrap = bootstrap;
+    execute(&input).unwrap().results
+}
+
+#[test]
+fn the_log_context_changes_the_arms_with_context_and_leaves_motif_only_alone() {
+    let plain = run_with(Signal::Planted, None, None);
+    let logged = run_with(Signal::Planted, Some(1e-9), None);
+    for split in ["kinase", "protein"] {
+        assert_eq!(
+            pooled(&plain, "A1", split, "auprc"),
+            pooled(&logged, "A1", split, "auprc"),
+            "A1 has no context: the transform must not touch it"
+        );
+        for arm in ["A2", "A3", "A4"] {
+            assert_ne!(
+                pooled(&plain, arm, split, "auprc"),
+                pooled(&logged, arm, split, "auprc"),
+                "{arm} {split}: the transform changed nothing"
+            );
+        }
+    }
+    assert!(plain["bootstrap"].is_null());
+    // a planted signal is still found after the transform: it is a monotone map of the same context
+    let d = pooled(&logged, "A2", "kinase", "auprc") - pooled(&logged, "A1", "kinase", "auprc");
+    assert!(d > 0.1, "A2 gained only {d} with the log context");
+}
+
+#[test]
+fn the_log_context_is_deterministic() {
+    // the same eps twice gives the same numbers
+    let a = run_with(Signal::Planted, Some(1e-6), None);
+    let b = run_with(Signal::Planted, Some(1e-6), None);
+    for arm in ["A2", "A3", "A4"] {
+        assert_eq!(
+            pooled(&a, arm, "kinase", "auprc"),
+            pooled(&b, arm, "kinase", "auprc")
+        );
+    }
+}
+
+#[test]
+fn the_bootstrap_is_in_the_document_aggregates_only_and_paired_with_a1() {
+    let bs = ptmlink_bench::bootstrap::BootstrapSettings {
+        replicates: 60,
+        seed: 3,
+        lower: 0.025,
+        upper: 0.975,
+    };
+    let doc = run_with(Signal::Planted, None, Some(bs));
+    check_aggregates_only(&doc).unwrap();
+    let b = &doc["bootstrap"];
+    assert_eq!(b["replicates"], 60);
+    assert_eq!(b["primary_split"], "kinase");
+    for split in ["kinase", "protein"] {
+        let arms = &b["splits"][split]["arms"];
+        for arm in ["A1", "A2", "A3", "A4"] {
+            let i = &arms[arm]["auprc"];
+            let (p, lo, hi) = (
+                i["point"].as_f64().unwrap(),
+                i["lo"].as_f64().unwrap(),
+                i["hi"].as_f64().unwrap(),
+            );
+            assert!(lo <= hi);
+            // the point estimate is the pooled value of the run itself
+            assert_eq!(p, pooled(&doc, arm, split, "auprc"));
+        }
+        assert!(arms["A1"]["delta_auprc_vs_base"].is_null());
+        let d = &arms["A2"]["delta_auprc_vs_base"];
+        let p = d["point"].as_f64().unwrap();
+        assert!(
+            (p - (pooled(&doc, "A2", split, "auprc") - pooled(&doc, "A1", split, "auprc"))).abs()
+                < 1e-12
+        );
+    }
+    // kinases are the unit of the primary split, proteins of the second
+    assert!(
+        b["splits"]["kinase"]["unit"]
+            .as_str()
+            .unwrap()
+            .starts_with("kinases")
+    );
+    assert!(
+        b["splits"]["protein"]["unit"]
+            .as_str()
+            .unwrap()
+            .starts_with("substrate proteins")
+    );
+    assert_eq!(b["splits"]["kinase"]["groups"], 24);
+}

@@ -41,8 +41,13 @@ networks did not beat STRING alone** (0.0308). Nothing else is claimed. The limi
   well-connected protein is also better studied, so context and curation are entangled. The degree-corrected variant was
   chosen for OmniPath in every headline fold of the benchmark.
 - **The context is heavy-tailed.** The raw context spans many decades and the degree-corrected one is unbounded for hubs,
-  so a linear term can be dominated by a few rows. A log-transformed variant is **not implemented and was not evaluated**
-  by the benchmark, so nothing is known about whether it would help.
+  so a linear term can be dominated by a few rows. A log-transformed variant `ln(c + eps)` is **not implemented** in ptmlink. The
+  benchmark harness evaluated it on 2026-12-24 (SIGNOR, held-out masking, eps 1e-9 and 1e-6, fixed in advance): it raised
+  the AUROC of the arms with context a lot (OmniPath arm 0.809 to 0.871, both networks 0.816 to 0.877, STRING 0.832 to
+  0.854) but not clearly their AUPRC (the STRING arm fell from 0.0348 to 0.0297, below motif only), and it made the
+  probabilities worse (Brier 0.0054 to 0.0061, log-loss 0.030 to 0.038 for the OmniPath and both-network arms); the restart
+  probability moved to 0.7, the upper edge of its grid. Why was not investigated. It is a benchmark evaluation, not a
+  feature, and nothing in it is a default ([Benchmarks](benchmarks.md), BENCHMARK_v0.2.md "Follow-ups").
 - **Label leakage and masking.** The OmniPath and STRING networks can contain the very kinase-substrate edges that are the
   curated positives of `ptmlink calibrate` and of the benchmark. In the benchmark, OmniPath held a direct kinase-protein
   edge for 3,779 of the 3,794 curated pairs it masked, and without the mask the OmniPath arm looked 1.6 times and the
@@ -73,7 +78,10 @@ networks did not beat STRING alone** (0.0308). Nothing else is claimed. The limi
   EPSD and every dephosphorylation (sign -1) pair are excluded.
 - **One headline label set, five folds.** SIGNOR gives 6,465 usable positives, 4,293 sites and 389 kinases (1,096 of its
   7,561 pairs have a kinase with no Kinase Library matrix); the fold spread of A1's AUPRC is 0.02 (sd) in the kinase split.
-  The spread is not a confidence interval. No repeated seeds, no bootstrap, no second dataset were run, and the three
+  The spread is not a confidence interval. Five seeds of the headline (2026-12-24) moved A1's AUPRC from 0.0304 to 0.0345
+  but the gain of STRING over motif only stayed between +0.0036 and +0.0047 and was positive in 25 of 25 folds; a group
+  bootstrap over whole kinases gave +0.0042 AUPRC with a 95 percent interval of +0.0020 to +0.0076 (benchmarks report,
+  "Follow-ups"). No second dataset was run, and the three
   label sets (SIGNOR, dbPTM, text-mined) are not comparable with each other.
 - **Per kinase family the picture is uneven.** The motif ranking is below chance on some tyrosine families (AUROC below 0.5
   for EPHR, FGFR, FRK, PDGFR) and the STRING gain is absent or negative for several of them; families with few positives
@@ -144,15 +152,23 @@ networks did not beat STRING alone** (0.0308). Nothing else is claimed. The limi
 
 - One machine, one run of each figure: a 2 x 12-core Xeon with 48 hardware threads ([Benchmarks](benchmarks.md)).
   Other hardware, and **Windows and macOS, were not benchmarked**.
-- **CPU and memory figures of v0.2 come from the reports only** (`benchmarks/reports/SPEED_CONTEXT.md`: an invented
+- **End to end on real data (2026-12-24, one run each, one AMD EPYC 7451 machine with 96 threads and 503 GiB, not the machine
+  of the 2026-12-22 benchmark; `benchmarks/reports/SPEED_CLI.md`).** Inputs: 11,414 sites, 3,131,519 links, the OmniPath
+  network (20,429 nodes, 55,436 edge rows) and STRING v12.0 at threshold 900 (13.7 million link rows read, 96,935 edges kept).
+  `ptmlink score` of the 11,414 sites: 11.4 s and 0.80 GiB at the default thread count (7.7 s at 48 threads, 11.4 s at 1).
+  `ptmlink context` with both networks: 22.7 s and 132 MiB at the default (48.4 s on 1 thread; 23.3 s on 48).
+  `ptmlink calibrate` on the 1.18 million SIGNOR rows: 286 s and 3.6 GiB with both networks and no mask (default threads);
+  83 s and 2.7 GiB with STRING only and `--mask-curated all` (340 s and 620 MiB on 1 thread, 83 s and 2.8 GiB on 48). More threads
+  buy time with memory; 96 threads were no faster than 48 for `calibrate`. Other hardware, larger site tables and **Windows
+  and macOS were not measured**, and the Python route was not timed.
+- **Other CPU and memory figures of v0.2 come from the reports only** (`benchmarks/reports/SPEED_CONTEXT.md`: an invented
   20,000-node graph, 300 walks in 5.84 s on 1 thread and 0.442 s on 16 threads, 104 to 121 MiB peak; `BENCHMARK_v0.2.md`:
-  the real-data harness runs, 4 to 44 minutes and 2.1 to 19.6 GB peak, and `ptmlink score` of 11,414 sites in 8.3 s and 0.86 GB). A
-  real network may be faster or slower per iteration, 48 threads were slower than 16 for the walks on that machine, and
-  `ptmlink context` end to end, reading OmniPath or STRING files, and the Python route were not measured. The table of
-  walks holds 8 bytes times kinases times nodes per network, so memory grows with both.
-- **The memory of `ptmlink calibrate` on real data was not measured.** The benchmark harness, a different program, peaked
-  at 10.4 GB on the 1.18 million-row SIGNOR run and 19.6 GB on the 2.85 million-row text-mined run, both with the masking
-  walks; the only `ptmlink calibrate` timing is on an invented smoke (see the changelog).
+  the harness runs, 4 to 44 minutes and 2.1 to 19.6 GB peak on the earlier machine; the 2026-12-24 harness runs took 5 to 45
+  minutes and up to 17.6 GiB with two running at once). A real network may be faster or slower per iteration, and 48 threads
+  were slower than 16 for the walks on the earlier machine. The table of walks holds 8 bytes times kinases times nodes per
+  network, so memory grows with both.
+- **The benchmark harness needs about three times the memory of `ptmlink calibrate`** on the same SIGNOR rows (10 GB against
+  2.7 to 3.6 GiB), because it evaluates every candidate setting of every arm.
 - The memory of a run was measured once (about 0.3 GB resident with a warm cache for 1 000 sites and `--top-k 10`),
   not systematically. With no `top-k` a site has about 311 (Ser/Thr) or 78 (Tyr) links, 36 bytes each in memory, so a
   million sites without a limit hold gigabytes; use `--top-k` or `--min-percentile`.
@@ -162,8 +178,9 @@ networks did not beat STRING alone** (0.0308). Nothing else is claimed. The limi
 
 For the release this documentation belongs to, see the pull request and the release notes; at the time of writing:
 
-- **v0.2 benchmark:** arm A5 (the expression gate); the `all` mask on dbPTM and the text-mined set; repeated seeds, bootstrap
-  intervals and a second dataset; `cargo deny` advisories and the parity gate on that run. `--mask-curated`,
+- **v0.2 benchmark:** arm A5 (the expression gate); a comparable pynetworkin run; a second dataset; the `all` mask with the log
+  context and the log context on dbPTM and the text-mined set (the other `all` runs, repeated seeds, a group bootstrap and the log
+  context on SIGNOR were run on 2026-12-24); `cargo deny` advisories and the parity gate on that run. `--mask-curated`,
   `--string-known` and `ptmlink-bench` were run on real data only in that benchmark; the command `ptmlink calibrate` was run only
   on invented inputs (fixtures, and one smoke with the real library and invented sites, network and curated pairs), and
   **no calibration was fitted for release**.

@@ -528,7 +528,8 @@ its context, so the context feature is partly the label and held-out AUROC/AUPRC
 --mask-curated held-out|all` (opt-in, needs the network folder again) removes that direct edge while evaluating (and, for
 `all`, fitting); without it a calibration says so in `mask.label_leakage`. See `docs/method.md`. (2) *The context is
 heavy-tailed* (a probability over many decades; the degree-corrected value is unbounded for hubs); a log-transformed variant
-is a candidate for the benchmark, not implemented.
+is not implemented; the benchmark harness evaluated it on 2026-12-24 (AUROC up, AUPRC not clearly, probabilities worse; see
+`benchmarks/reports/BENCHMARK_v0.2.md`).
 
 ### (d) The outputs
 

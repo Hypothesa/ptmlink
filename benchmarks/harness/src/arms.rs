@@ -22,7 +22,8 @@
 //! proteins and the network. Only the *choice* between settings uses labels, and only training labels.
 
 use crate::context::{
-    ContextCounts, MaskCache, Networks, RowContext, curated_drop, masked_values, row_context,
+    ContextCounts, MaskCache, Networks, RowContext, curated_drop, log_context, masked_values,
+    row_context,
 };
 use crate::table::Table;
 use ptmlink::calibrate::mask::MaskMode;
@@ -161,6 +162,9 @@ pub struct CvSettings {
     pub isotonic: IsotonicMode,
     /// Take the curated kinase-protein edges out of the context networks (`--mask-curated`; off when `None`).
     pub mask: Option<MaskMode>,
+    /// `Some(eps)`: every context column that enters the model is `ln(c + eps)` (issue #17, item 5; `None` = the
+    /// context as it is, the benchmark of 2026-12-22).
+    pub log_eps: Option<f64>,
 }
 
 /// The candidates of an arm, in the order that breaks ties (earlier wins): STRING threshold ascending, then `r`
@@ -506,6 +510,7 @@ struct HeldOutEval<'e> {
     nets: &'e [NetMask<'e>],
     grouping: Grouping,
     cache: &'e MaskCache,
+    log_eps: Option<f64>,
 }
 
 impl EvalFeatures for HeldOutEval<'_> {
@@ -527,14 +532,17 @@ impl EvalFeatures for HeldOutEval<'_> {
             let m = self.cache.get(key, || {
                 masked_values(nm.graph, self.table, &nm.params, test_rows)
             });
-            cols.push(
-                m.iter()
-                    .map(|v| match nm.variant {
-                        Variant::Raw => v.0,
-                        Variant::Dc => v.1,
-                    })
-                    .collect(),
-            );
+            let col: Vec<f64> = m
+                .iter()
+                .map(|v| match nm.variant {
+                    Variant::Raw => v.0,
+                    Variant::Dc => v.1,
+                })
+                .collect();
+            cols.push(match self.log_eps {
+                Some(eps) => log_context(&col, eps),
+                None => col,
+            });
         }
         let rows: Vec<LinkRow> = test_rows
             .iter()
@@ -593,7 +601,16 @@ type TaskResult = (
 
 impl Experiment<'_> {
     fn eval_task(&self, t: &Task<'_>) -> TaskResult {
-        let ds = match dataset(self.table, t.arm, &t.ctx, self.grids.percentile_clip) {
+        let logged: Vec<Vec<f64>> = match self.cv.log_eps {
+            Some(eps) => t.ctx.iter().map(|c| log_context(c, eps)).collect(),
+            None => Vec::new(),
+        };
+        let ctx: Vec<&[f64]> = if self.cv.log_eps.is_some() {
+            logged.iter().map(Vec::as_slice).collect()
+        } else {
+            t.ctx.clone()
+        };
+        let ds = match dataset(self.table, t.arm, &ctx, self.grids.percentile_clip) {
             Ok(d) => d,
             Err(e) => {
                 let n = self.splits.len();
@@ -621,6 +638,7 @@ impl Experiment<'_> {
                 nets: &t.held_out,
                 grouping: *g,
                 cache: t.cache,
+                log_eps: self.cv.log_eps,
             });
             reports.push(cross_validate_with(
                 &ds,

@@ -8,6 +8,7 @@
 //! * [`arms`]: arms A1 to A5 and the selection of their settings **inside each outer fold, on the training groups
 //!   only**.
 //! * [`pynetworkin`]: arm A6, a strict reader for pynetworkin's own output.
+//! * [`bootstrap`]: a group bootstrap of pooled held-out metrics (kinases or substrate proteins are the unit).
 //! * [`eval`]: AUPRC, AUROC, precision at k per site, coverage, per-family metrics, fold-wise summaries.
 //! * [`run`]: one run and the `results.json` document (aggregates only).
 //! * [`results`]: the aggregates-only check and the Markdown report generated from the document.
@@ -21,6 +22,7 @@
 #![deny(missing_docs)]
 
 pub mod arms;
+pub mod bootstrap;
 pub mod cli;
 pub mod context;
 pub mod eval;
