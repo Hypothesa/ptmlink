@@ -216,7 +216,7 @@ fn is_accession(text: &str) -> bool {
     let upper_alnum = |c: u8| c.is_ascii_uppercase() || c.is_ascii_digit();
     // [OPQ][0-9][A-Z0-9]{3}[0-9]
     if b.len() == 6
-        && matches!(b[0], b'O' | b'P' | b'Q')
+        && matches!(b[0], b'O'..=b'Q')
         && b[1].is_ascii_digit()
         && b[2..5].iter().all(|&c| upper_alnum(c))
         && b[5].is_ascii_digit()
@@ -226,7 +226,7 @@ fn is_accession(text: &str) -> bool {
     // [A-NR-Z][0-9](?:[A-Z][A-Z0-9]{2}[0-9]){1,2}
     if (b.len() == 6 || b.len() == 10)
         && b[0].is_ascii_uppercase()
-        && !matches!(b[0], b'O' | b'P' | b'Q')
+        && !matches!(b[0], b'O'..=b'Q')
         && b[1].is_ascii_digit()
     {
         return b[2..].chunks(4).all(|g| {

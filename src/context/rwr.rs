@@ -412,7 +412,7 @@ pub fn stationary_no_restart(graph: &Graph) -> Vec<f64> {
 
 /// `c / pi`; `None` when `pi` is not positive. A missing value is never turned into zero.
 pub fn degree_corrected(c: f64, pi: f64) -> Option<f64> {
-    (pi > 0.0).then(|| c / pi)
+    (pi > 0.0).then_some(c / pi)
 }
 
 #[cfg(test)]

@@ -220,7 +220,7 @@ impl Calibration {
         }
         let requires =
             RunFacts::from_value(doc.get("requires").ok_or(bad("no `requires`".into()))?)
-                .map_err(&bad)?;
+                .map_err(bad)?;
         let m = doc.get("model").ok_or(bad("no `model`".into()))?;
         let num = |v: &Value, what: &str| {
             v.as_f64()
