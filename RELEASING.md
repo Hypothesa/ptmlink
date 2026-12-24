@@ -90,7 +90,8 @@ a failure instead of a skip.
 
 - [ ] `version` in `Cargo.toml` and in `ptmlink-py/Cargo.toml` (`pyproject.toml` takes it from there, dynamic), and in
       `benchmarks/harness/Cargo.toml` (`publish = false`; `check_release.py` does not check it, keep it equal), then
-      `cargo update --workspace --offline` so that `Cargo.lock` follows, and the package path in `ci.yml` (`ptmlink-<version>`).
+      `cargo update --workspace --offline` so that `Cargo.lock` follows. No workflow names the version (`ci.yml` reads it
+      from `Cargo.toml` for the package path).
 - [ ] `CHANGELOG.md`: a `## [X.Y.Z] - YYYY-MM-DD` heading, the first released heading, with an empty `## [Unreleased]`
       above it.
 - [ ] `CITATION.cff`: `version` and `date-released`, the same date as the CHANGELOG heading. Add the Zenodo DOIs only
@@ -141,8 +142,8 @@ squash can change the commit. The cost is that the suite runs once more per work
 
 Checked for 0.2.0 on 2026-12-22 (read, not run): `release.yml` and `publish.yml` read the version only from `Cargo.toml` and
 `tools/check_release.py`, and both need `ci.yml` and `checks.yml` green on the tag, so they need no change. The only version
-literal in a workflow was the package path in `ci.yml` (`ptmlink-<version>`), which the 0.2.0 commit updates; update it with
-every version bump.
+literal in a workflow was then the package path in `ci.yml` (`ptmlink-<version>`); since 2026-12-24 that step reads the
+version from `[package]` in `Cargo.toml`, so a version bump changes no workflow.
 
 ## 6. One-time setup (owner, before the first release)
 

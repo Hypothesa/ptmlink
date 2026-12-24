@@ -177,7 +177,10 @@ jobs:
       - name: packaged crate builds and its tests pass
         run: |
           cargo package --locked -p ptmlink
-          cargo test --locked --all-features --no-fail-fast --manifest-path target/package/ptmlink-0.2.1/Cargo.toml
+          # The folder cargo unpacks into carries the version, read here from [package] of Cargo.toml only.
+          v=$(sed -n '/^\[package\]/,/^\[/s/^version *= *"\(.*\)"/\1/p' Cargo.toml)
+          test -n "$v" || { echo "[package] version missing from Cargo.toml"; exit 1; }
+          cargo test --locked --all-features --no-fail-fast --manifest-path "target/package/ptmlink-$v/Cargo.toml"
       # --dry-run only: this workflow never publishes.
       - run: cargo publish --locked --dry-run -p ptmlink
 
