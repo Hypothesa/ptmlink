@@ -555,7 +555,7 @@ fn auroc_brute(s: &[f64], y: &[bool]) -> Option<f64> {
             }
         }
     }
-    (den > 0.0).then(|| num / den)
+    (den > 0.0).then_some(num / den)
 }
 
 #[test]

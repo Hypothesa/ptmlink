@@ -233,7 +233,7 @@ impl Net {
         };
         let raw = self.rwr(k)[s];
         let pi = self.pi()[s];
-        (Some(raw), (pi > 0.0).then(|| raw / pi))
+        (Some(raw), (pi > 0.0).then_some(raw / pi))
     }
 }
 

@@ -170,7 +170,7 @@ pub fn coverage(view: &View, threshold: f64) -> Coverage {
         threshold,
         sites: sites.len(),
         covered,
-        fraction: (!sites.is_empty()).then(|| covered as f64 / sites.len() as f64),
+        fraction: (!sites.is_empty()).then_some(covered as f64 / sites.len() as f64),
     }
 }
 
